@@ -1,5 +1,5 @@
 {
-  "originHash" : "ccbc9892883009171279de88eff4e28745e587dad25b760e85a0830aa889294e",
+  "originHash" : "08035f64904fd2f071e0bfde78904725b09476f8a28f876e04ce33e555eaa4ba",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kean/Nuke.git",
       "state" : {
-        "revision" : "67493b99728ad1fc9fdaa3c7c8269e27a8a5e89b",
-        "version" : "13.2.2"
+        "revision" : "c240552c973374c25dc32dd4b8a426754449b5d3",
+        "version" : "14.0.0"
       }
     }
   ],
