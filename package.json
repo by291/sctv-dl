@@ -28,15 +28,15 @@
     "ci:lint": "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
   },
   "dependencies": {
-    "@lucide/vue": "^1.69.0",
-    "@tauri-apps/api": "2.12.4",
-    "@vueuse/core": "^15.0.0",
+    "@lucide/vue": "^1.94.0",
+    "@tauri-apps/api": "2.13.0",
+    "@vueuse/core": "^15.1.0",
     "artplayer": "^5.4.0",
     "naive-ui": "^2.45.3",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "sirv": "^3.0.2",
-    "vue": "^3.5.45",
-    "vue-router": "^5.4.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
