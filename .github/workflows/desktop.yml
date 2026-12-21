@@ -69,7 +69,7 @@ jobs:
             bundles: app,dmg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           runtime: node@26
           cache: true
@@ -100,7 +100,7 @@ jobs:
         shell: pwsh
         run: ./tooling/windows-signing.test.ps1
       - name: Build validation packages
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         with:
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
       - name: Check Windows installer cleanup
