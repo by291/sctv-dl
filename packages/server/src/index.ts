@@ -27,9 +27,10 @@ function parsePort(rawPort: string | undefined): number {
 const hostname = process.env.HOST ?? DEFAULT_HOST;
 const port = parsePort(process.env.PORT);
 
-// Resolve relative to the compiled server module so both `pnpm --filter @sctv/server start`
-// and `node packages/server/dist/index.js` locate the built frontend regardless of cwd.
-const staticDir = fileURLToPath(new URL('../../web/dist', import.meta.url));
+// Resolve relative to the compiled server module (`packages/server/dist/index.js`)
+// so both `pnpm --filter @sctv/server start` and `node packages/server/dist/index.js`
+// locate `<repo>/web/dist` regardless of cwd.
+const staticDir = fileURLToPath(new URL('../../../web/dist', import.meta.url));
 const app = createApp({ staticDir });
 
 serve(

@@ -5,8 +5,8 @@
   "packageManager": "pnpm@11.28.0",
   "scripts": {
     "dev": "pnpm --parallel --filter @sctv/server --filter @sctv/web dev",
-    "build": "pnpm -r build",
-    "start": "pnpm --filter @sctv/server start",
+    "build": "pnpm --filter @sctv/core build && pnpm --filter @sctv/server --filter @sctv/web build",
+    "start": "PORT=${PORT:-3000} node packages/server/dist/index.js",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
   }
