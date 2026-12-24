@@ -131,13 +131,12 @@
   background-color: rgba(255, 255, 255, 0.2);
 }
 
-/* Flush Bilibili-style action toolbar directly beneath the player. */
+/* Flush action toolbar directly beneath the player. */
 .toolbar {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
+  padding-top: var(--space-3);
 }
 
 .titleBlock {

@@ -5,8 +5,6 @@ import type { Option as ArtplayerOption } from 'artplayer';
 import {
   AlertCircle,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileCode2,
   Film,
@@ -94,10 +92,6 @@ export interface CinemaPlayerProps {
   broadcastDate: string | null;
   /** Active clip or full episode to render, or `null` when none is selected. */
   content: ProgrammeContent | null;
-  /** Whether a previous playable episode exists for `上一条`. */
-  hasPrev?: boolean | undefined;
-  /** Moves playback to the previous playable episode. */
-  onPrev?: (() => void) | undefined;
   /** Whether a subsequent playable episode exists for `下一条` / auto-play-next. */
   hasNext?: boolean | undefined;
   /** Advances playback to the next playable episode. */
@@ -215,8 +209,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       dateId,
       broadcastDate,
       content,
-      hasPrev = false,
-      onPrev,
       hasNext = false,
       onNext,
       hideTitle = false,
@@ -856,31 +848,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   {linkCopied ? '已复制' : '复制链接'}
                 </Button>
               </div>
-
-              {(hasPrev || hasNext) && (
-                <div className={styles.stepActions}>
-                  <Button
-                    variant="ghost"
-                    pill
-                    size="sm"
-                    disabled={!hasPrev || !onPrev}
-                    leftIcon={<ChevronLeft size={15} aria-hidden="true" />}
-                    onClick={onPrev}
-                  >
-                    上一条
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    pill
-                    size="sm"
-                    disabled={!hasNext || !onNext}
-                    rightIcon={<ChevronRight size={15} aria-hidden="true" />}
-                    onClick={onNext}
-                  >
-                    下一条
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
         )}
