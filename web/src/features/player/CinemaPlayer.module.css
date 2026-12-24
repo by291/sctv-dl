@@ -10,7 +10,7 @@
   isolation: isolate;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 70vh;
+  max-height: max(420px, calc(100dvh - 220px));
   border-radius: var(--radius-lg);
   overflow: hidden;
   background-color: var(--bg-cinema);
