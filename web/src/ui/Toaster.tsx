@@ -42,31 +42,39 @@ function renderToastIcon(type: string | undefined): ReactNode {
 export function AppToaster() {
   return (
     <Toaster toaster={appToaster} label="通知消息" className={styles.group}>
-      {(toast) => (
-        <Toast.Root key={toast.id} className={styles.root}>
-          <div className={styles.iconSlot}>{renderToastIcon(toast.type)}</div>
+      {(toast) => {
+        const hasBody = Boolean(toast.description || toast.action);
 
-          <div className={styles.content}>
-            {toast.title && (
-              <Toast.Title className={styles.title}>{toast.title}</Toast.Title>
-            )}
-            {toast.description && (
-              <Toast.Description className={styles.description}>
-                {toast.description}
-              </Toast.Description>
-            )}
-            {toast.action && (
-              <Toast.ActionTrigger className={styles.action}>
-                {toast.action.label}
-              </Toast.ActionTrigger>
-            )}
-          </div>
+        return (
+          <Toast.Root
+            key={toast.id}
+            className={styles.root}
+            data-has-body={hasBody ? 'true' : undefined}
+          >
+            <div className={styles.iconSlot}>{renderToastIcon(toast.type)}</div>
 
-          <Toast.CloseTrigger className={styles.close} aria-label="关闭通知">
-            <X size={16} aria-hidden="true" />
-          </Toast.CloseTrigger>
-        </Toast.Root>
-      )}
+            <div className={styles.content}>
+              {toast.title && (
+                <Toast.Title className={styles.title}>{toast.title}</Toast.Title>
+              )}
+              {toast.description && (
+                <Toast.Description className={styles.description}>
+                  {toast.description}
+                </Toast.Description>
+              )}
+              {toast.action && (
+                <Toast.ActionTrigger className={styles.action}>
+                  {toast.action.label}
+                </Toast.ActionTrigger>
+              )}
+            </div>
+
+            <Toast.CloseTrigger className={styles.close} aria-label="关闭通知">
+              <X size={16} aria-hidden="true" />
+            </Toast.CloseTrigger>
+          </Toast.Root>
+        );
+      }}
     </Toaster>
   );
 }

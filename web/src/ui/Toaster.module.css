@@ -5,7 +5,7 @@
 .root {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: var(--space-3);
   width: min(360px, calc(100vw - var(--space-8)));
   padding: var(--space-3) var(--space-4);
@@ -29,6 +29,10 @@
     height 300ms var(--ease-out);
 }
 
+.root[data-has-body='true'] {
+  align-items: start;
+}
+
 .root[data-type='success'] {
   border-color: color-mix(in srgb, var(--status-success) 32%, var(--border-default));
 }
@@ -40,6 +44,9 @@
 .iconSlot {
   display: flex;
   align-items: center;
+}
+
+.root[data-has-body='true'] .iconSlot {
   padding-top: 2px;
 }
 
