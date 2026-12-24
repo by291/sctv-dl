@@ -33,6 +33,8 @@ export interface UsePlayerShortcutsOptions {
   enabled?: boolean | undefined;
   /** Disable media playback shortcuts (e.g. while a modal dialog or drawer is open). */
   mediaEnabled?: boolean | undefined;
+  /** Disable `/` search focus shortcut (e.g. while a modal dialog or drawer is open). */
+  searchEnabled?: boolean | undefined;
 }
 
 /**
@@ -97,11 +99,12 @@ export function usePlayerShortcuts(
   handlers: PlayerShortcutHandlers,
   options: UsePlayerShortcutsOptions = {},
 ): void {
-  const { enabled = true, mediaEnabled = true } = options;
+  const { enabled = true, mediaEnabled = true, searchEnabled = true } = options;
 
   // Store latest handlers in a ref so the window listener attaches only once.
   const handlersRef = useRef<PlayerShortcutHandlers>(handlers);
   const mediaEnabledRef = useRef<boolean>(mediaEnabled);
+  const searchEnabledRef = useRef<boolean>(searchEnabled);
 
   useEffect(() => {
     handlersRef.current = handlers;
@@ -110,6 +113,10 @@ export function usePlayerShortcuts(
   useEffect(() => {
     mediaEnabledRef.current = mediaEnabled;
   }, [mediaEnabled]);
+
+  useEffect(() => {
+    searchEnabledRef.current = searchEnabled;
+  }, [searchEnabled]);
 
   useEffect(() => {
     if (!enabled) {
@@ -133,7 +140,7 @@ export function usePlayerShortcuts(
       }
 
       if (event.key === '/') {
-        if (activeHandlers.onFocusSearch) {
+        if (searchEnabledRef.current && activeHandlers.onFocusSearch) {
           event.preventDefault();
           activeHandlers.onFocusSearch();
         }

@@ -44,6 +44,8 @@ export interface WatchViewProps {
   playerRef: RefObject<CinemaPlayerHandle | null>;
   /** Initial `?refresh=1` flag bypassing short server caches on first load. */
   initialRefresh?: boolean | undefined;
+  /** Called once the initial `?refresh=1` flag has been consumed. */
+  onInitialRefreshConsumed?: (() => void) | undefined;
   /** Returns to the home programme gallery. */
   onGoHome: () => void;
   /** Updates query parameters for resolved dates and selected episodes. */
@@ -95,6 +97,7 @@ export function WatchView({
   videoId,
   playerRef,
   initialRefresh = false,
+  onInitialRefreshConsumed,
   onGoHome,
   onUpdateWatch,
   onOpenExport,
@@ -109,17 +112,32 @@ export function WatchView({
   const favoriteIds = useFavoritesStore((state) => state.ids);
   const toggleFavorite = useFavoritesStore((state) => state.toggle);
 
-  // Track manual cache-bypass refreshes triggered by the refresh button or `?refresh=1`.
+  // One-shot cache-bypass flags consumed by their respective queries so manual
+  // refresh or `?refresh=1` never stays sticky on subsequent navigations.
   const [refreshNonce, setRefreshNonce] = useState<number>(initialRefresh ? 1 : 0);
-  const bypassCacheRef = useRef<boolean>(initialRefresh);
+  const datesBypassRef = useRef<boolean>(initialRefresh);
+  const contentsBypassRef = useRef<boolean>(initialRefresh);
+  const lastProgrammeIdRef = useRef<string>(programmeId);
+
+  if (lastProgrammeIdRef.current !== programmeId) {
+    lastProgrammeIdRef.current = programmeId;
+    datesBypassRef.current = false;
+    contentsBypassRef.current = false;
+  }
+
+  useEffect(() => {
+    if (initialRefresh) {
+      onInitialRefreshConsumed?.();
+    }
+  }, [initialRefresh, onInitialRefreshConsumed]);
 
   const datesQuery = useQuery({
     queryKey: ['dates', programmeId, refreshNonce],
-    queryFn: ({ signal }) =>
-      programmeApi.getDates(programmeId, {
-        signal,
-        refresh: bypassCacheRef.current,
-      }),
+    queryFn: ({ signal }) => {
+      const refresh = datesBypassRef.current;
+      datesBypassRef.current = false;
+      return programmeApi.getDates(programmeId, { signal, refresh });
+    },
   });
 
   const dates = useMemo(() => datesQuery.data ?? [], [datesQuery.data]);
@@ -171,11 +189,14 @@ export function WatchView({
   const contentsQuery = useQuery({
     queryKey: ['contents', programmeId, resolvedDateId, refreshNonce],
     enabled: Boolean(resolvedDateId),
-    queryFn: ({ signal }) =>
-      programmeApi.getContents(programmeId, resolvedDateId!, {
+    queryFn: ({ signal }) => {
+      const refresh = contentsBypassRef.current;
+      contentsBypassRef.current = false;
+      return programmeApi.getContents(programmeId, resolvedDateId!, {
         signal,
-        refresh: bypassCacheRef.current,
-      }),
+        refresh,
+      });
+    },
   });
 
   const contents = useMemo(() => contentsQuery.data ?? [], [contentsQuery.data]);
@@ -250,7 +271,6 @@ export function WatchView({
         return;
       }
 
-      bypassCacheRef.current = false;
       onUpdateWatch(
         { dateId: nextDateId, dateFallback: null, videoId: null },
         { replace: false },
@@ -315,7 +335,8 @@ export function WatchView({
   );
 
   const handleRefresh = () => {
-    bypassCacheRef.current = true;
+    datesBypassRef.current = true;
+    contentsBypassRef.current = true;
     setRefreshNonce((prev) => prev + 1);
     appToaster.create({
       type: 'info',

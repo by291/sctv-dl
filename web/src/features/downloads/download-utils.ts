@@ -15,9 +15,12 @@ export function triggerBrowserDownload(url: string, filename: string): void {
   anchor.remove();
 }
 
+const OBJECT_URL_REVOKE_DELAY_MS = 1_000;
+
 /**
  * Downloads generated plain-text content (`.txt` / `.sh`) using a temporary
- * Blob URL and revokes it immediately on the next tick.
+ * Blob URL and defers revocation so Safari/WebKit and Firefox finish reading
+ * the download stream before the URL is invalidated.
  */
 export function triggerTextFileDownload(
   content: string,
@@ -30,6 +33,8 @@ export function triggerTextFileDownload(
   try {
     triggerBrowserDownload(objectUrl, filename);
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl);
+    }, OBJECT_URL_REVOKE_DELAY_MS);
   }
 }

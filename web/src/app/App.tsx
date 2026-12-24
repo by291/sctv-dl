@@ -49,7 +49,12 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function AppShell() {
   const { route, goHome, openWatch, updateWatch } = useUrlState();
-  const [initialRefresh] = useState<boolean>(readInitialRefreshFlag);
+  // Consume `?refresh=1` once on initial load so subsequent refetches and
+  // navigations return to normal server caching.
+  const programmesBypassRef = useRef<boolean>(readInitialRefreshFlag());
+  const [initialWatchRefresh, setInitialWatchRefresh] = useState<boolean>(
+    readInitialRefreshFlag,
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
@@ -97,12 +102,12 @@ function AppShell() {
   }, []);
 
   const programmesQuery = useQuery({
-    queryKey: ['programmes', initialRefresh],
-    queryFn: ({ signal }) =>
-      programmeApi.getProgrammes({
-        signal,
-        refresh: initialRefresh,
-      }),
+    queryKey: ['programmes'],
+    queryFn: ({ signal }) => {
+      const refresh = programmesBypassRef.current;
+      programmesBypassRef.current = false;
+      return programmeApi.getProgrammes({ signal, refresh });
+    },
   });
 
   const programmes = useMemo(
@@ -180,6 +185,12 @@ function AppShell() {
     }
   }, [batchMode, exportDialogOpen, historyOpen]);
 
+  const handleConsumeInitialRefresh = useCallback(() => {
+    setInitialWatchRefresh(false);
+  }, []);
+
+  const isOverlayOpen = historyOpen || exportDialogOpen;
+
   usePlayerShortcuts(
     {
       onTogglePlay: () => playerRef.current?.togglePlay(),
@@ -196,8 +207,8 @@ function AppShell() {
     },
     {
       enabled: true,
-      mediaEnabled:
-        route.view === 'watch' && !historyOpen && !exportDialogOpen,
+      mediaEnabled: route.view === 'watch' && !isOverlayOpen,
+      searchEnabled: !isOverlayOpen,
     },
   );
 
@@ -221,7 +232,8 @@ function AppShell() {
           dateFallback={route.dateFallback}
           videoId={route.videoId}
           playerRef={playerRef}
-          initialRefresh={initialRefresh}
+          initialRefresh={initialWatchRefresh}
+          onInitialRefreshConsumed={handleConsumeInitialRefresh}
           onGoHome={() => goHome()}
           onUpdateWatch={updateWatch}
           onOpenExport={handleOpenExport}

@@ -1,25 +1,32 @@
 import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEDIA_REFERER, sanitizeVideoFilename } from '@sctv/core';
 import type { DownloadExportItem, ProgrammeContent } from '@sctv/core';
 
+import { WatchView } from '../src/app/WatchView.js';
 import { BatchActionPill } from '../src/features/downloads/BatchActionPill.js';
+import { triggerTextFileDownload } from '../src/features/downloads/download-utils.js';
 import { ExportCommandsDialog } from '../src/features/downloads/ExportCommandsDialog.js';
 import { CinemaPlayer } from '../src/features/player/CinemaPlayer.js';
 import type {
   CinemaPlayerFactory,
+  CinemaPlayerHandle,
   CinemaPlayerInstance,
 } from '../src/features/player/CinemaPlayer.js';
 import { usePlayerShortcuts } from '../src/features/player/use-player-shortcuts.js';
 import type { PlayerShortcutHandlers } from '../src/features/player/use-player-shortcuts.js';
+import { programmeApi } from '../src/services/api/programme-api.js';
 import { usePreferencesStore } from '../src/services/storage/preferences-store.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
 import { AppToaster } from '../src/ui/Toaster.js';
@@ -73,8 +80,10 @@ interface FakePlayerHarness {
   factory: CinemaPlayerFactory;
   instances: Array<{
     video: HTMLVideoElement;
+    option: Parameters<CinemaPlayerFactory>[0];
     url: string;
     switchedUrls: string[];
+    setPlaybackRate: (rate: number) => void;
     emit: (event: string, ...args: unknown[]) => void;
     destroy: ReturnType<typeof vi.fn>;
   }>;
@@ -99,10 +108,21 @@ function createFakePlayerHarness(): FakePlayerHarness {
     const destroy = vi.fn(() => {
       video.remove();
     });
+    let currentTime = 0;
+    let duration = 600;
+    let volume = 1;
+    let muted = false;
+    let playbackRate = 1;
+    let fullscreen = false;
+
     const record = {
       video,
+      option,
       url: option.url,
       switchedUrls: [] as string[],
+      setPlaybackRate(rate: number) {
+        playbackRate = rate;
+      },
       emit(event: string, ...args: unknown[]) {
         for (const listener of listeners.get(event) ?? []) {
           listener(...args);
@@ -112,13 +132,6 @@ function createFakePlayerHarness(): FakePlayerHarness {
     };
 
     instances.push(record);
-
-    let currentTime = 0;
-    let duration = 600;
-    let volume = 1;
-    let muted = false;
-    let playbackRate = 1;
-    let fullscreen = false;
 
     Object.defineProperty(video, 'currentTime', {
       configurable: true,
@@ -201,11 +214,15 @@ function createFakePlayerHarness(): FakePlayerHarness {
 function ShortcutHarness({
   handlers,
   enabled = true,
+  mediaEnabled = true,
+  searchEnabled = true,
 }: {
   handlers: PlayerShortcutHandlers;
   enabled?: boolean;
+  mediaEnabled?: boolean;
+  searchEnabled?: boolean;
 }) {
-  usePlayerShortcuts(handlers, { enabled });
+  usePlayerShortcuts(handlers, { enabled, mediaEnabled, searchEnabled });
 
   return (
     <div>
@@ -326,6 +343,40 @@ describe('ExportCommandsDialog', () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
   });
+  it('defers URL.revokeObjectURL by 1000ms after triggering a Blob download', () => {
+    vi.useFakeTimers();
+
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:sctv-deferred-test');
+    const revokeSpy = vi.fn();
+    URL.revokeObjectURL = revokeSpy;
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    try {
+      triggerTextFileDownload('echo test', 'sctv.sh', 'text/x-shellscript');
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(revokeSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(revokeSpy).toHaveBeenCalledTimes(1);
+      expect(revokeSpy).toHaveBeenCalledWith('blob:sctv-deferred-test');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('CinemaPlayer', () => {
@@ -422,6 +473,8 @@ describe('CinemaPlayer', () => {
     expect(screen.getByRole('button', { name: '原画' })).toBeInTheDocument();
     const sdButton = screen.getByRole('button', { name: '标清' });
     expect(sdButton).toBeInTheDocument();
+    // Single authoritative quality switcher: do not pass duplicate Artplayer `quality` menu.
+    expect(harness.instances[0]!.option.quality).toBeUndefined();
 
     await user.click(sdButton);
     expect(harness.instances[0]!.switchedUrls).toEqual([
@@ -490,6 +543,50 @@ describe('CinemaPlayer', () => {
 
     expect(onNext).toHaveBeenCalledTimes(1);
   });
+
+  it('guards saved playbackRate against pre-metadata browser resets and persists user changes', () => {
+    const harness = createFakePlayerHarness();
+    usePreferencesStore.getState().update({ playbackRate: 1.5 });
+
+    render(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    const playerRecord = harness.instances[0]!;
+    // Simulate a browser resetting playbackRate to 1x during initialization before loadedmetadata.
+    act(() => {
+      playerRecord.setPlaybackRate(1);
+      playerRecord.emit('video:ratechange');
+    });
+    expect(usePreferencesStore.getState().playbackRate).toBe(1.5);
+
+    // Once metadata loads, saved 1.5x speed is re-applied without clobbering.
+    act(() => {
+      playerRecord.emit('video:loadedmetadata');
+    });
+    expect(usePreferencesStore.getState().playbackRate).toBe(1.5);
+
+    // Programmatic ratechange echo matching the saved 1.5x rate is absorbed cleanly.
+    const updateSpy = vi.spyOn(usePreferencesStore.getState(), 'update');
+    act(() => {
+      playerRecord.emit('video:ratechange');
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Real user rate change after metadata loads persists to store.
+    act(() => {
+      playerRecord.setPlaybackRate(2);
+      playerRecord.emit('video:ratechange');
+    });
+    expect(usePreferencesStore.getState().playbackRate).toBe(2);
+  });
 });
 
 describe('usePlayerShortcuts', () => {
@@ -551,6 +648,160 @@ describe('usePlayerShortcuts', () => {
     expect(handlers.onTogglePlay).toHaveBeenCalledTimes(1);
     expect(handlers.onToggleMute).toHaveBeenCalledTimes(1);
     expect(handlers.onToggleFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('suppresses / search shortcut when searchEnabled is false (modal/drawer open)', () => {
+    const handlers = {
+      onFocusSearch: vi.fn(),
+      onTogglePlay: vi.fn(),
+    };
+
+    render(
+      <ShortcutHarness
+        handlers={handlers}
+        mediaEnabled={false}
+        searchEnabled={false}
+      />,
+    );
+
+    fireEvent.keyDown(document.body, { key: '/' });
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+
+    expect(handlers.onFocusSearch).not.toHaveBeenCalled();
+    expect(handlers.onTogglePlay).not.toHaveBeenCalled();
+  });
+});
+
+describe('WatchView refresh bypass lifecycle', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('consumes initialRefresh once and resets cache bypass for subsequent date switches', async () => {
+    const user = userEvent.setup();
+    const datesRefreshFlags: Array<boolean | undefined> = [];
+    const contentsRefreshFlags: Array<{ dateId: string; refresh: boolean | undefined }> = [];
+    const onInitialRefreshConsumed = vi.fn();
+
+    vi.spyOn(programmeApi, 'getDates').mockImplementation(async (_programmeId, opts) => {
+      datesRefreshFlags.push(opts?.refresh);
+      return [
+        { id: 'd1', date: '2026-12-24' },
+        { id: 'd2', date: '2026-12-23' },
+      ];
+    });
+    vi.spyOn(programmeApi, 'getContents').mockImplementation(
+      async (_programmeId, dateId, opts) => {
+        contentsRefreshFlags.push({ dateId, refresh: opts?.refresh });
+        return [
+          {
+            ...UNPLAYABLE_CONTENT,
+            id: `c-${dateId}`,
+            title: `期次 ${dateId} 节目`,
+          },
+        ];
+      },
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const playerRef = createRef<CinemaPlayerHandle | null>();
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <WatchView
+          programme={{ id: '1', name: '四川新闻联播', coverUrl: null }}
+          programmeId="1"
+          dateId="d1"
+          dateFallback={null}
+          videoId={null}
+          playerRef={playerRef}
+          initialRefresh
+          onInitialRefreshConsumed={onInitialRefreshConsumed}
+          onGoHome={vi.fn()}
+          onUpdateWatch={vi.fn()}
+          onOpenExport={vi.fn()}
+          batchMode={false}
+          onBatchModeChange={vi.fn()}
+          selectedIds={new Set()}
+          onSelectedIdsChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(contentsRefreshFlags).toHaveLength(1);
+    });
+    expect(datesRefreshFlags).toEqual([true]);
+    expect(contentsRefreshFlags[0]).toEqual({ dateId: 'd1', refresh: true });
+    expect(onInitialRefreshConsumed).toHaveBeenCalledTimes(1);
+
+    // Switching to another date must NOT reuse `refresh: true`.
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <WatchView
+          programme={{ id: '1', name: '四川新闻联播', coverUrl: null }}
+          programmeId="1"
+          dateId="d2"
+          dateFallback={null}
+          videoId={null}
+          playerRef={playerRef}
+          initialRefresh={false}
+          onInitialRefreshConsumed={onInitialRefreshConsumed}
+          onGoHome={vi.fn()}
+          onUpdateWatch={vi.fn()}
+          onOpenExport={vi.fn()}
+          batchMode={false}
+          onBatchModeChange={vi.fn()}
+          selectedIds={new Set()}
+          onSelectedIdsChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(contentsRefreshFlags).toHaveLength(2);
+    });
+    expect(contentsRefreshFlags[1]).toEqual({ dateId: 'd2', refresh: false });
+
+    // Manual refresh button triggers one-shot `refresh: true` for both queries.
+    await user.click(screen.getByRole('button', { name: '刷新节目数据' }));
+    await waitFor(() => {
+      expect(datesRefreshFlags).toHaveLength(2);
+      expect(contentsRefreshFlags).toHaveLength(3);
+    });
+    expect(datesRefreshFlags[1]).toBe(true);
+    expect(contentsRefreshFlags[2]).toEqual({ dateId: 'd2', refresh: true });
+
+    // Switching back to a previously uncached dateId uses normal cache (`refresh: false`).
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <WatchView
+          programme={{ id: '1', name: '四川新闻联播', coverUrl: null }}
+          programmeId="1"
+          dateId="d1"
+          dateFallback={null}
+          videoId={null}
+          playerRef={playerRef}
+          initialRefresh={false}
+          onInitialRefreshConsumed={onInitialRefreshConsumed}
+          onGoHome={vi.fn()}
+          onUpdateWatch={vi.fn()}
+          onOpenExport={vi.fn()}
+          batchMode={false}
+          onBatchModeChange={vi.fn()}
+          selectedIds={new Set()}
+          onSelectedIdsChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(contentsRefreshFlags).toHaveLength(4);
+    });
+    expect(contentsRefreshFlags[3]).toEqual({ dateId: 'd1', refresh: false });
   });
 });
 

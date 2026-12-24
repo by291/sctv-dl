@@ -224,6 +224,8 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       duration: 0,
     });
     const hasResumedRef = useRef<boolean>(false);
+    const metadataLoadedRef = useRef<boolean>(false);
+    const expectedRateRef = useRef<number | null>(null);
 
     // Select primitive preference fields so React 19 + Zustand v5 stay stable.
     const playbackRate = usePreferencesStore((state) => state.playbackRate);
@@ -360,16 +362,14 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       }
 
       hasResumedRef.current = false;
+      metadataLoadedRef.current = false;
+      expectedRateRef.current = null;
       lastSavedAtRef.current = 0;
       lastPositionRef.current = { time: 0, duration: 0 };
 
-      const qualityList = sdStreamUrl
-        ? [
-            { default: true, html: '原画', url: hdStreamUrl },
-            { default: false, html: '标清', url: sdStreamUrl },
-          ]
-        : [];
-
+      // Keep the custom `原画 / 标清` toggle below the stage as the single
+      // authoritative quality switcher so React state can never desync from an
+      // internal Artplayer control-bar menu.
       const option: ArtplayerOption = {
         container,
         url: hdStreamUrl,
@@ -386,16 +386,27 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         playsInline: true,
         mutex: true,
         backdrop: true,
-        ...(qualityList.length > 0 ? { quality: qualityList } : {}),
       };
 
       const instance = createPlayer(option);
       playerRef.current = instance;
 
-      // Sync persisted speed preference onto the newly created player.
-      instance.playbackRate = latestRef.current.playbackRate;
+      // Apply persisted speed preference defensively before and after metadata
+      // load; guard programmatic assignments so they do not echo back into storage.
+      const applySavedPlaybackRate = () => {
+        const savedRate = latestRef.current.playbackRate;
+        if (instance.playbackRate !== savedRate) {
+          expectedRateRef.current = savedRate;
+          instance.playbackRate = savedRate;
+        }
+      };
+
+      applySavedPlaybackRate();
 
       const handleLoadedMetadata = () => {
+        metadataLoadedRef.current = true;
+        applySavedPlaybackRate();
+
         const duration = instance.duration;
         lastPositionRef.current.duration = duration;
 
@@ -451,7 +462,19 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       };
 
       const handleRateChange = () => {
+        // Ignore browser resets fired before metadata is ready (e.g. reverting to 1x
+        // during media initialization) so persisted user speed is never clobbered.
+        if (!metadataLoadedRef.current) {
+          return;
+        }
+
         const nextRate = instance.playbackRate;
+        if (expectedRateRef.current !== null && nextRate === expectedRateRef.current) {
+          expectedRateRef.current = null;
+          return;
+        }
+        expectedRateRef.current = null;
+
         if (
           Number.isFinite(nextRate) &&
           nextRate >= 0.5 &&
@@ -512,6 +535,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
     useEffect(() => {
       const instance = playerRef.current;
       if (instance && instance.playbackRate !== playbackRate) {
+        expectedRateRef.current = playbackRate;
         instance.playbackRate = playbackRate;
       }
     }, [playbackRate]);
