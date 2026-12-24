@@ -155,6 +155,20 @@ describe('TtlSingleflightCache', () => {
     expect(recoveryLoader).toHaveBeenCalledTimes(1);
   });
 
+  it('does not cache entries when ttlMs is non-finite or non-positive', async () => {
+    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
+    const loader = vi.fn(async () => 'v');
+
+    await cache.getOrLoad('nan', Number.NaN, loader);
+    await cache.getOrLoad('nan', Number.NaN, loader);
+    await cache.getOrLoad('inf', Number.POSITIVE_INFINITY, loader);
+    await cache.getOrLoad('inf', Number.POSITIVE_INFINITY, loader);
+    await cache.getOrLoad('zero', 0, loader);
+    await cache.getOrLoad('zero', 0, loader);
+
+    expect(loader).toHaveBeenCalledTimes(6);
+  });
+
   it('rejects non-positive or non-integer maxEntries', () => {
     expect(() => new TtlSingleflightCache({ maxEntries: 0 })).toThrow(RangeError);
     expect(() => new TtlSingleflightCache({ maxEntries: 1.5 })).toThrow(RangeError);

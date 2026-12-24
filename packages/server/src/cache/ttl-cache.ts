@@ -128,7 +128,7 @@ export class TtlSingleflightCache<T> {
     ttlMs: number,
     version: number,
   ): void {
-    if (ttlMs <= 0) {
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
       return;
     }
 

@@ -96,6 +96,7 @@ describe('GET/HEAD /media/video', () => {
     expect(res.headers.get('etag')).toBe('"v1"');
     expect(res.headers.get('last-modified')).toBe('Wed, 24 Dec 2026 12:00:00 GMT');
     expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(res.headers.get('x-upstream-secret')).toBeNull();
     expect(res.headers.get('content-disposition')).toBeNull();
@@ -139,6 +140,7 @@ describe('GET/HEAD /media/video', () => {
     expect(res.headers.get('content-type')).toBe('video/mp4');
     expect(res.headers.get('content-length')).toBe('2048');
     expect(res.headers.get('accept-ranges')).toBe('bytes');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('content-disposition')).toBe(
       "attachment; filename=\"ep1.mp4\"; filename*=UTF-8''ep1.mp4",
     );
@@ -184,6 +186,26 @@ describe('GET/HEAD /media/video', () => {
     expect(fallbackRes.status).toBe(200);
     expect(fallbackRes.headers.get('content-disposition')).toBe(
       `attachment; filename="video.mp4"; filename*=UTF-8''video.mp4`,
+    );
+
+    // Trailing whitespace after `.mp4` is trimmed before stripping the extension.
+    const trailingSpaceRes = await app.request(
+      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}&download=1&filename=${encodeURIComponent('2026-12-24_标题.mp4 ')}`,
+    );
+
+    expect(trailingSpaceRes.status).toBe(200);
+    expect(trailingSpaceRes.headers.get('content-disposition')).toBe(
+      `attachment; filename="2026-12-24_video.mp4"; filename*=UTF-8''2026-12-24_%E6%A0%87%E9%A2%98.mp4`,
+    );
+
+    // Non-ISO prefix before `_` must not be parsed as a broadcast date prefix.
+    const nonIsoPrefixRes = await app.request(
+      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}&download=1&filename=${encodeURIComponent('ep_标题.mp4')}`,
+    );
+
+    expect(nonIsoPrefixRes.status).toBe(200);
+    expect(nonIsoPrefixRes.headers.get('content-disposition')).toBe(
+      `attachment; filename="ep_.mp4"; filename*=UTF-8''ep_%E6%A0%87%E9%A2%98.mp4`,
     );
   });
 

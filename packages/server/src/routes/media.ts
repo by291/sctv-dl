@@ -25,7 +25,7 @@ const ALLOWED_RESPONSE_HEADERS = [
 ] as const;
 
 const MP4_EXTENSION_PATTERN = /\.mp4$/i;
-const LEADING_ASCII_DATE_PREFIX_PATTERN = /^([A-Za-z0-9-]+)_(.*)\.mp4$/s;
+const LEADING_ASCII_DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})_(.*)\.mp4$/s;
 
 /**
  * Dependencies injected into {@link createMediaRoutes}.
@@ -84,6 +84,7 @@ function buildDownstreamResponseHeaders(upstreamHeaders: Headers): Headers {
     }
   }
 
+  headers.set('x-content-type-options', 'nosniff');
   return headers;
 }
 
@@ -104,9 +105,9 @@ function encodeRfc5987ValueChars(value: string): string {
  * `@sctv/core` filename sanitizers to block header injection and illegal path characters.
  */
 function buildContentDisposition(rawFilename: string | undefined): string {
-  // Strip one trailing `.mp4` before sanitizing so callers passing `foo.mp4`
-  // do not receive `foo.mp4.mp4`.
-  const stem = (rawFilename ?? '').replace(MP4_EXTENSION_PATTERN, '');
+  // Trim whitespace before stripping one trailing `.mp4` so callers passing
+  // `foo.mp4 ` do not receive `foo.mp4.mp4`.
+  const stem = (rawFilename ?? '').trim().replace(MP4_EXTENSION_PATTERN, '');
   const sanitizedFilename = sanitizeVideoFilename(stem);
   const datePrefixMatch = LEADING_ASCII_DATE_PREFIX_PATTERN.exec(sanitizedFilename);
 
