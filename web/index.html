@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="四川广播电视台节目点播、回看与下载" />
+    <title>四川观察 · 节目点播</title>
+    <script>
+      // Apply persisted theme before first paint to prevent a light/dark flash.
+      try {
+        var raw = localStorage.getItem('sctv.preferences.v1');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+            document.documentElement.dataset.theme = parsed.theme;
+          }
+        }
+      } catch (_err) {
+        // Ignore unavailable or corrupted localStorage and fall back to default light theme.
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
