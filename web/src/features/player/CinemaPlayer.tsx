@@ -6,7 +6,6 @@ import {
   AlertCircle,
   Check,
   Download,
-  FileCode2,
   Film,
   Link2,
   RotateCcw,
@@ -103,8 +102,6 @@ export interface CinemaPlayerProps {
   hideTitle?: boolean | undefined;
   /** Optional retry hook invoked when retrying an upstream-unplayable entry. */
   onRetry?: (() => void) | undefined;
-  /** Opens the `ExportCommandsDialog` pre-populated with the active item. */
-  onOpenExport?: ((content: ProgrammeContent) => void) | undefined;
   /** Optional callback overriding the default single-file browser download. */
   onDownloadSingle?:
     | ((content: ProgrammeContent, filename: string) => void)
@@ -217,7 +214,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       onNext,
       hideTitle = false,
       onRetry,
-      onOpenExport,
       onDownloadSingle,
       streamUrlBuilder = (url) => programmeApi.buildVideoStreamUrl(url),
       downloadUrlBuilder = (url, filename) =>
@@ -836,17 +832,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   onClick={handleDownloadVideo}
                 >
                   下载视频
-                </Button>
-
-                <Button
-                  variant="secondary"
-                  pill
-                  size="sm"
-                  disabled={!isPlayable}
-                  leftIcon={<FileCode2 size={15} aria-hidden="true" />}
-                  onClick={() => content && onOpenExport?.(content)}
-                >
-                  下载命令
                 </Button>
 
                 <Button

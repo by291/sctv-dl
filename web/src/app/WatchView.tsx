@@ -443,7 +443,6 @@ export function WatchView({
                 hasNext={Boolean(nextPlayableContent)}
                 onNext={handlePlayNext}
                 onRetry={() => void contentsQuery.refetch()}
-                onOpenExport={(content) => handleOpenExportForItems([content])}
                 onDownloadSingle={handleDownloadSingle}
               />
             </div>
