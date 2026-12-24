@@ -200,7 +200,7 @@ Two top-level views synced via URL query parameters:
   - Multi-edition disambiguation pills (`第 1 档 / 第 2 档`) automatically appear beside the strip whenever the active calendar date has multiple `dateId` entries (e.g. `2021-06-08`).
   - Right-aligned `历史日历` button opens an `@ark-ui/react` **`Popover` + `DatePicker`** supporting instant year/month jumping across 2017–2026 while disabling non-broadcast dates (`isDateUnavailable`).
 - **Cinema 16:9 video stage & primary actions:**
-  - Dark theater HTML5 `<video>` player streaming via `/media/video?url=...`, with `Range` seeking, Ark UI **`Select`** playback speed (`0.75x / 1x / 1.25x / 1.5x / 2x`), `原画 / 标清` toggle whenever `standardVideoUrl` is present, Picture-in-Picture, fullscreen, auto-play-next toggle, throttled watch-progress persistence, and automatic resume with toast notification.
+  - Dark theater player powered by **`artplayer`** (wrapped in a clean React component) streaming via `/media/video?url=...`, with `Range` seeking, playback speed (`0.75x / 1x / 1.25x / 1.5x / 2x`), `原画 / 标清` quality switching whenever `standardVideoUrl` is present, Picture-in-Picture, web-fullscreen & native fullscreen, auto-play-next toggle, throttled watch-progress persistence, and automatic resume with toast notification.
   - Global keyboard shortcuts (`Space` play/pause, `←/→` ±10s, `↑/↓` volume, `M` mute, `F` fullscreen, `/` focus search, `Esc` exit batch mode or close overlays), automatically suppressed when focus is inside text inputs.
   - Inline recovery overlay (retry + jump to next clip) when a legacy video is unplayable or returns `404`.
   - Clean pill actions below the stage: `下载视频` (direct same-origin attachment download with sanitized filename) and `下载命令` (opens export modal for the active clip).
@@ -254,7 +254,7 @@ web/src/
 ### Designer Calls (Confirmed / Open to Override)
 - State & data fetching: `@tanstack/react-query` for caching and automatic request cancellation; URL query parameters keyed by `dateId` (with `?date=` fallback); `localStorage` for local persistence.
 - Historical data resilience: multi-edition pills for duplicate calendar dates; per-item degradation (`playable: false`) for dirty/missing video URLs; optional `standardVideoUrl` quality switch.
-- Video player: enhanced native HTML5 `<video>` (all upstream videos are standard MP4).
+- Video player: **`artplayer`** wrapped in a clean React `CinemaPlayer` component (consumer-grade controls, quality switch, web/native fullscreen, PiP, and shortcuts over standard MP4 streams).
 - Tooling & icons: `Vitest` + `lucide-react`.
 
 ### Left to Implementation
