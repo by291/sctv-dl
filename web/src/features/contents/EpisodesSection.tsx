@@ -56,6 +56,14 @@ export interface EpisodesSectionProps {
   onBatchDownload?: ((items: ProgrammeContent[]) => void) | undefined;
   /** Optional section heading. Defaults to `'本期节目'`. */
   heading?: string | undefined;
+  /** Optional controlled batch selection mode flag. */
+  batchMode?: boolean | undefined;
+  /** Callback fired when toggling batch selection mode in controlled usage. */
+  onBatchModeChange?: ((next: boolean) => void) | undefined;
+  /** Optional controlled set of selected episode IDs. */
+  selectedIds?: ReadonlySet<string> | undefined;
+  /** Callback fired when selected episode IDs change in controlled usage. */
+  onSelectedIdsChange?: ((next: Set<string>) => void) | undefined;
   /** Optional extra CSS class applied to the section wrapper. */
   className?: string | undefined;
 }
@@ -109,14 +117,47 @@ export function EpisodesSection({
   onDownloadSingle,
   onBatchDownload,
   heading = '本期节目',
+  batchMode: batchModeProp,
+  onBatchModeChange,
+  selectedIds: selectedIdsProp,
+  onSelectedIdsChange,
   className,
 }: EpisodesSectionProps) {
   // Read the stable array reference from Zustand v5 so selectors never allocate.
   const storeEntries = useWatchHistoryStore((state) => state.entries);
   const sourceHistory = historyEntriesProp ?? storeEntries;
 
-  const [batchMode, setBatchMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [internalBatchMode, setInternalBatchMode] = useState(false);
+  const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  // Support both uncontrolled (isolated) and controlled (WatchView + BatchActionPill)
+  // batch selection so Escape and date resets stay synchronized cleanly.
+  const batchMode = batchModeProp ?? internalBatchMode;
+  const selectedIds = selectedIdsProp ?? internalSelectedIds;
+
+  const setBatchMode = (next: boolean) => {
+    if (onBatchModeChange) {
+      onBatchModeChange(next);
+    } else {
+      setInternalBatchMode(next);
+    }
+  };
+
+  const setSelectedIds = (
+    updater: Set<string> | ((prev: ReadonlySet<string>) => Set<string>),
+  ) => {
+    if (onSelectedIdsChange) {
+      const next = typeof updater === 'function' ? updater(selectedIds) : updater;
+      onSelectedIdsChange(next);
+      return;
+    }
+
+    setInternalSelectedIds((prev) =>
+      typeof updater === 'function' ? updater(prev) : updater,
+    );
+  };
 
   const historyByContentId = useMemo(() => {
     const map = new Map<string, WatchHistoryEntry>();
