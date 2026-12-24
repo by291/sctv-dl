@@ -356,3 +356,30 @@
     gap: var(--space-1);
   }
 }
+
+/* On narrow phones (320-520px), collapse the brand wordmark to its logo mark
+ * so brand, view pills, history badge, and theme toggle fit comfortably on one
+ * row without overflow or pushing the page down with a third header row. */
+@media (max-width: 520px) {
+  .inner {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .brandText {
+    display: none;
+  }
+
+  .navTab {
+    padding: 0 10px;
+  }
+
+  .historyButton {
+    height: 36px;
+    gap: var(--space-1);
+  }
+
+  .themeButton {
+    width: 36px;
+    height: 36px;
+  }
+}
