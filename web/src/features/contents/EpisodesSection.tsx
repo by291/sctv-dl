@@ -12,6 +12,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
@@ -56,6 +57,8 @@ export interface EpisodesSectionProps {
   onBatchDownload?: ((items: ProgrammeContent[]) => void) | undefined;
   /** Optional section heading. Defaults to `'本期节目'`. */
   heading?: string | undefined;
+  /** Optional control row rendered directly beneath the section header (e.g. DateNavigator). */
+  subHeader?: ReactNode;
   /** Optional controlled batch selection mode flag. */
   batchMode?: boolean | undefined;
   /** Callback fired when toggling batch selection mode in controlled usage. */
@@ -117,6 +120,7 @@ export function EpisodesSection({
   onDownloadSingle,
   onBatchDownload,
   heading = '本期节目',
+  subHeader,
   batchMode: batchModeProp,
   onBatchModeChange,
   selectedIds: selectedIdsProp,
@@ -306,6 +310,8 @@ export function EpisodesSection({
           </div>
         )}
       </div>
+
+      {subHeader && <div className={styles.subHeader}>{subHeader}</div>}
 
       {loading ? (
         <div

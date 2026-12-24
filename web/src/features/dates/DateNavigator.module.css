@@ -16,7 +16,7 @@
   height: 36px;
   padding: 2px;
   border-radius: var(--radius-sm);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
 }
 
@@ -36,7 +36,7 @@
 }
 
 .stepButton:hover:not(:disabled) {
-  background-color: var(--bg-surface-subtle);
+  background-color: var(--bg-surface);
   color: var(--text-primary);
 }
 

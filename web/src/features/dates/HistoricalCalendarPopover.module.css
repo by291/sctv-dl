@@ -20,7 +20,7 @@
 }
 
 .trigger:hover:not(:disabled) {
-  background-color: var(--bg-surface-subtle);
+  background-color: var(--bg-surface);
 }
 
 .trigger[data-state='open'] {

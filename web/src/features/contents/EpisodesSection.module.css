@@ -68,6 +68,12 @@
   gap: var(--space-2);
 }
 
+.subHeader {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 /* =========================================================================
  * Side playlist column (YouTube / Bilibili style)
  * ========================================================================= */
@@ -97,7 +103,7 @@
 }
 
 .sideItem:hover:not(.itemUnavailable) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-subtle);
   border-color: var(--border-subtle);
 }
 

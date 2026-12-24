@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { DownloadExportItem, Programme, ProgrammeContent } from '@sctv/core';
-import { Heart, RefreshCw } from 'lucide-react';
+import { ChevronLeft, Heart, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
@@ -77,12 +77,12 @@ function getErrorMessage(error: unknown, fallback: string): string {
 }
 
 /**
- * Balanced single-screen watch layout:
- * - Header row: video title + timestamp on the left, clean typographic
- *   programme header + favorite/refresh actions on the right.
- * - Stage row: 16:9 Artplayer + action bar on the left; contained playlist pod
- *   on the right stretched to the exact pixel height of the left column with
- *   internal scrolling so there is zero empty space beneath the video.
+ * Airy, balanced 2-column watch workspace:
+ * - Quiet top context strip with back-to-gallery breadcrumb, programme name,
+ *   archive count, favorite, and refresh.
+ * - Left column: rounded 16:9 Artplayer stage + separate elevated info/download card.
+ * - Right column: matching elevated white playlist card with header, recessed
+ *   date navigator, and internally scrolling episode list.
  */
 export function WatchView({
   programme,
@@ -93,6 +93,7 @@ export function WatchView({
   playerRef,
   initialRefresh = false,
   onInitialRefreshConsumed,
+  onGoHome,
   onUpdateWatch,
   onOpenExport,
   batchMode,
@@ -362,68 +363,70 @@ export function WatchView({
     onSelectedIdsChange(new Set());
   };
 
-  const displayTitle = activeContent?.title ?? programmeName;
-  const pubTime = activeContent?.pubTime?.trim() ?? null;
-
   return (
     <main className={styles.main}>
       <div className={styles.container}>
-        {/* Aligned header row: video title (left) & clean programme bar (right) */}
-        <div className={styles.headerRow}>
-          <div className={styles.videoHeader}>
-            <h1 className={styles.videoTitle} title={displayTitle}>
-              {displayTitle}
-            </h1>
-            {pubTime && <span className={styles.videoMeta}>{pubTime}</span>}
+        {/* Quiet top programme context strip */}
+        <div className={styles.contextBar}>
+          <div className={styles.breadcrumb}>
+            <button
+              type="button"
+              className={styles.backButton}
+              onClick={onGoHome}
+            >
+              <ChevronLeft size={15} aria-hidden="true" />
+              <span>节目广场</span>
+            </button>
+
+            <span className={styles.divider} aria-hidden="true">
+              /
+            </span>
+
+            <span className={styles.channelName}>{programmeName}</span>
+
+            {dateIndex.uniqueDates.length > 0 && (
+              <span className={styles.channelMeta}>
+                {dateIndex.uniqueDates.length.toLocaleString('zh-CN')} 期
+              </span>
+            )}
           </div>
 
-          <div className={styles.channelBar}>
-            <div className={styles.channelText}>
-              <span className={styles.channelName}>{programmeName}</span>
-              {dateIndex.uniqueDates.length > 0 && (
-                <span className={styles.channelMeta}>
-                  {dateIndex.uniqueDates.length.toLocaleString('zh-CN')} 期
-                </span>
-              )}
-            </div>
+          <div className={styles.channelActions}>
+            <button
+              type="button"
+              aria-pressed={isFavorite}
+              className={
+                isFavorite
+                  ? `${styles.favoriteButton} ${styles.favoriteButtonActive}`
+                  : styles.favoriteButton
+              }
+              onClick={handleToggleFavorite}
+            >
+              <Heart
+                size={14}
+                fill={isFavorite ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+              <span>{isFavorite ? '已收藏' : '收藏'}</span>
+            </button>
 
-            <div className={styles.channelActions}>
-              <button
-                type="button"
-                aria-pressed={isFavorite}
-                className={
-                  isFavorite
-                    ? `${styles.favoriteButton} ${styles.favoriteButtonActive}`
-                    : styles.favoriteButton
-                }
-                onClick={handleToggleFavorite}
-              >
-                <Heart
-                  size={14}
-                  fill={isFavorite ? 'currentColor' : 'none'}
-                  aria-hidden="true"
-                />
-                <span>{isFavorite ? '已收藏' : '收藏'}</span>
-              </button>
-
-              <button
-                type="button"
-                className={styles.refreshButton}
-                onClick={handleRefresh}
-                aria-label="刷新节目数据"
-                title="刷新"
-              >
-                <RefreshCw
-                  size={15}
-                  className={isRefreshing ? styles.spin : undefined}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
+            <button
+              type="button"
+              className={styles.refreshButton}
+              onClick={handleRefresh}
+              aria-label="刷新节目数据"
+              title="刷新"
+            >
+              <RefreshCw
+                size={15}
+                className={isRefreshing ? styles.spin : undefined}
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </div>
 
-        {/* Equal-height stage row: right playlist pod matches player + toolbar height exactly */}
+        {/* Balanced 2-column stage: right playlist card matches left player + info card */}
         {datesQuery.isError ? (
           <StateView
             variant="error"
@@ -445,7 +448,6 @@ export function WatchView({
                 dateId={resolvedDateId ?? ''}
                 broadcastDate={activeDate}
                 content={activeContent}
-                hideTitle
                 hasNext={Boolean(nextPlayableContent)}
                 onNext={handlePlayNext}
                 onRetry={() => void contentsQuery.refetch()}
@@ -456,16 +458,6 @@ export function WatchView({
 
             <aside className={styles.podSlot}>
               <div className={styles.episodePod}>
-                <div className={styles.podDateBar}>
-                  <DateNavigator
-                    dates={dates}
-                    dateIndex={dateIndex}
-                    activeDateId={resolvedDateId}
-                    loading={datesQuery.isPending}
-                    onSelectDateId={handleSelectDateId}
-                  />
-                </div>
-
                 <div className={styles.podListWrap}>
                   <EpisodesSection
                     key={resolvedDateId ?? 'none'}
@@ -473,6 +465,15 @@ export function WatchView({
                     layout="side"
                     activeContentId={activeContent?.id ?? null}
                     broadcastDate={activeDate}
+                    subHeader={
+                      <DateNavigator
+                        dates={dates}
+                        dateIndex={dateIndex}
+                        activeDateId={resolvedDateId}
+                        loading={datesQuery.isPending}
+                        onSelectDateId={handleSelectDateId}
+                      />
+                    }
                     loading={datesQuery.isPending || contentsQuery.isPending}
                     error={
                       contentsQuery.isError
