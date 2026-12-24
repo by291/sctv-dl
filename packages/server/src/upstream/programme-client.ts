@@ -271,6 +271,16 @@ export class UpstreamProgrammeClient {
 
         const { done, value } = await reader.read();
 
+        // Web Streams resolves pending reads with `{ done: true }` when cancelled,
+        // so re-check abort state before treating `done` as a complete body.
+        if (combinedSignal.aborted) {
+          throw this.classifyTransportError(
+            combinedSignal.reason,
+            timeoutSignal,
+            userSignal,
+          );
+        }
+
         if (done) {
           break;
         }

@@ -138,6 +138,23 @@ describe('TtlSingleflightCache', () => {
     expect(longReload).not.toHaveBeenCalled();
   });
 
+  it('does not poison inFlight when loader throws synchronously', async () => {
+    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
+    const syncBoom = new Error('sync boom');
+
+    await expect(
+      cache.getOrLoad('sync-key', 5_000, () => {
+        throw syncBoom;
+      }),
+    ).rejects.toBe(syncBoom);
+
+    const recoveryLoader = vi.fn(async () => 'recovered-after-sync-throw');
+    expect(await cache.getOrLoad('sync-key', 5_000, recoveryLoader)).toBe(
+      'recovered-after-sync-throw',
+    );
+    expect(recoveryLoader).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects non-positive or non-integer maxEntries', () => {
     expect(() => new TtlSingleflightCache({ maxEntries: 0 })).toThrow(RangeError);
     expect(() => new TtlSingleflightCache({ maxEntries: 1.5 })).toThrow(RangeError);
@@ -509,6 +526,74 @@ describe('/api/v1 metadata routes', () => {
       name: 'ProgrammeFailure',
       kind: 'network',
     });
+  });
+
+  it('returns 504 timeout when upstream sends partial JSON headers/body and stalls mid-stream', async () => {
+    const cancelSpy = vi.fn(async () => {});
+    let sentPartial = false;
+
+    const stalledBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sentPartial) {
+          sentPartial = true;
+          controller.enqueue(new TextEncoder().encode('{"rs":200,"data":'));
+        }
+        // Leave the stream open without closing so only timeout cancellation ends read().
+      },
+      cancel: cancelSpy,
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(stalledBody, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+
+    const { app } = createTestApp({ fetchImpl: fetchMock, timeoutMs: 25 });
+    const res = await app.request('/api/v1/programmes');
+
+    expect(res.status).toBe(504);
+    const payload = (await res.json()) as ApiErrorPayload;
+    expect(payload.error.kind).toBe('timeout');
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies caller abort mid-stream as network rather than malformed', async () => {
+    const controller = new AbortController();
+    const cancelSpy = vi.fn(async () => {});
+    let sentPartial = false;
+
+    const stalledBody = new ReadableStream<Uint8Array>({
+      pull(controllerObj) {
+        if (!sentPartial) {
+          sentPartial = true;
+          controllerObj.enqueue(new TextEncoder().encode('{"rs":200,"data":'));
+        }
+      },
+      cancel: cancelSpy,
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(stalledBody, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+
+    const client = new UpstreamProgrammeClient({ fetchImpl: fetchMock, timeoutMs: 5_000 });
+    const pending = client.programmes(controller.signal);
+
+    // Abort after the initial chunk starts flowing so abort triggers mid-read.
+    setTimeout(() => controller.abort(), 15);
+
+    await expect(pending).rejects.toMatchObject({
+      name: 'ProgrammeFailure',
+      kind: 'network',
+    });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
   it('validates entity IDs inside UpstreamProgrammeClient before issuing fetch', async () => {

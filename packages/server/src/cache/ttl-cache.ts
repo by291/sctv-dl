@@ -91,12 +91,16 @@ export class TtlSingleflightCache<T> {
     const version = this.sequence + 1;
     this.sequence = version;
 
+    let settled = false;
+
     const promise = (async () => {
       try {
         const value = await loader();
         this.commitIfLatest(key, value, ttlMs, version);
         return value;
       } finally {
+        settled = true;
+
         // Only clear the slot if no newer load (for instance a bypass refresh)
         // has replaced it while this invocation was running.
         if (this.inFlight.get(key)?.version === version) {
@@ -105,7 +109,12 @@ export class TtlSingleflightCache<T> {
       }
     })();
 
-    this.inFlight.set(key, { promise, version });
+    // If `loader()` threw synchronously before yielding at `await`, `finally`
+    // has already run above; skip inserting to avoid poisoning `inFlight`.
+    if (!settled) {
+      this.inFlight.set(key, { promise, version });
+    }
+
     return promise;
   }
 
