@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ProgrammeFailure,
@@ -133,6 +133,62 @@ describe('ProgrammeApiClient', () => {
 
     const fetchMock = vi.fn<typeof fetch>(async () => {
       throw abortError;
+    });
+    const client = new ProgrammeApiClient({ fetchImpl: fetchMock });
+
+    await expect(
+      client.getProgrammes({ signal: controller.signal }),
+    ).rejects.toBe(abortError);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('invokes default globalThis.fetch with globalThis as receiver', async () => {
+    let capturedReceiver: unknown;
+    vi.stubGlobal('fetch', async function (this: unknown) {
+      capturedReceiver = this;
+      return jsonResponse({ data: [] });
+    });
+
+    const client = new ProgrammeApiClient();
+    await expect(client.getProgrammes()).resolves.toEqual([]);
+    expect(capturedReceiver).toBe(globalThis);
+  });
+
+  it('rethrows abort error when caller AbortSignal aborts during response.json()', async () => {
+    const controller = new AbortController();
+    const abortError = new DOMException('Body read aborted', 'AbortError');
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          controller.abort(abortError);
+          throw abortError;
+        },
+      } as unknown as Response;
+    });
+    const client = new ProgrammeApiClient({ fetchImpl: fetchMock });
+
+    await expect(
+      client.getProgrammes({ signal: controller.signal }),
+    ).rejects.toBe(abortError);
+  });
+
+  it('rethrows abort error when caller AbortSignal aborts while reading error JSON body', async () => {
+    const controller = new AbortController();
+    const abortError = new DOMException('Error body aborted', 'AbortError');
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      return {
+        ok: false,
+        status: 502,
+        json: async () => {
+          controller.abort(abortError);
+          throw abortError;
+        },
+      } as unknown as Response;
     });
     const client = new ProgrammeApiClient({ fetchImpl: fetchMock });
 

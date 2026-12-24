@@ -48,7 +48,12 @@ export class ProgrammeApiClient {
 
   constructor(options: ProgrammeApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    // Wrap `globalThis.fetch` so strict-mode ES modules never invoke it detached
+    // with `this === undefined` (which throws `TypeError: Illegal invocation`).
+    this.fetchImpl =
+      options.fetchImpl ??
+      ((input: RequestInfo | URL, init?: RequestInit) =>
+        globalThis.fetch(input, init));
   }
 
   /**
@@ -137,7 +142,7 @@ export class ProgrammeApiClient {
     }
 
     if (!response.ok) {
-      throw await this.parseErrorResponse(response);
+      throw await this.parseErrorResponse(response, options?.signal);
     }
 
     let payload: unknown;
@@ -145,6 +150,10 @@ export class ProgrammeApiClient {
     try {
       payload = await response.json();
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error;
+      }
+
       throw new ProgrammeFailure('malformed', '服务返回的数据无法解析', {
         cause: error,
       });
@@ -157,7 +166,10 @@ export class ProgrammeApiClient {
     return payload.data as T[];
   }
 
-  private async parseErrorResponse(response: Response): Promise<ProgrammeFailure> {
+  private async parseErrorResponse(
+    response: Response,
+    signal?: AbortSignal,
+  ): Promise<ProgrammeFailure> {
     try {
       const body: unknown = await response.json();
       const parsed = fromApiErrorPayload(body);
@@ -165,7 +177,11 @@ export class ProgrammeApiClient {
       if (parsed !== null) {
         return parsed;
       }
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+
       // Ignore non-JSON error bodies and fall back to status-based error below.
     }
 
