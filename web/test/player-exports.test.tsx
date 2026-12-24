@@ -459,8 +459,7 @@ describe('CinemaPlayer', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows 原画 / 标清 switcher only when standardVideoUrl is non-null', async () => {
-    const user = userEvent.setup();
+  it('mounts 原画 / 标清 quality control and 自动连播 setting inside Artplayer only when applicable', () => {
     const harness = createFakePlayerHarness();
 
     const { rerender } = render(
@@ -474,17 +473,35 @@ describe('CinemaPlayer', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: '原画' })).toBeInTheDocument();
-    const sdButton = screen.getByRole('button', { name: '标清' });
-    expect(sdButton).toBeInTheDocument();
-    // Single authoritative quality switcher: do not pass duplicate Artplayer `quality` menu.
-    expect(harness.instances[0]!.option.quality).toBeUndefined();
+    // No external quality/autoplay pills or redundant filename chip cluttering the page.
+    expect(screen.queryByRole('button', { name: '原画' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '标清' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '自动连播' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\.mp4$/)).not.toBeInTheDocument();
 
-    await user.click(sdButton);
+    const firstOption = harness.instances[0]!.option;
+    const qualityControl = firstOption.controls?.find((c) => c.name === 'quality');
+    expect(qualityControl).toBeDefined();
+    expect(qualityControl?.selector?.map((s) => s.html)).toEqual(['原画', '标清']);
+
+    const autoPlaySetting = firstOption.settings?.find((s) => s.html === '自动连播');
+    expect(autoPlaySetting).toBeDefined();
+
+    // Selecting `标清` via the in-player control switches stream URL cleanly.
+    const sdSelector = qualityControl!.selector![1]!;
+    act(() => {
+      qualityControl!.onSelect?.call(
+        {} as never,
+        sdSelector,
+        document.createElement('div'),
+        new Event('click'),
+      );
+    });
     expect(harness.instances[0]!.switchedUrls).toEqual([
       `/media/video?url=${encodeURIComponent(HD_CONTENT.standardVideoUrl!)}`,
     ]);
 
+    // Switching to single-quality content removes the in-player quality control.
     rerender(
       <CinemaPlayer
         programmeId="1"
@@ -496,8 +513,9 @@ describe('CinemaPlayer', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: '原画' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '标清' })).not.toBeInTheDocument();
+    expect(
+      harness.instances[1]!.option.controls?.find((c) => c.name === 'quality'),
+    ).toBeUndefined();
   });
 
   it('auto-resumes from watch history on loadedmetadata and auto-plays next on ended', () => {
@@ -592,8 +610,7 @@ describe('CinemaPlayer', () => {
     expect(usePreferencesStore.getState().playbackRate).toBe(2);
   });
 
-  it('preserves persisted playbackRate across quality switch resets before loadedmetadata', async () => {
-    const user = userEvent.setup();
+  it('preserves persisted playbackRate across quality switch resets before loadedmetadata', () => {
     const harness = createFakePlayerHarness();
     usePreferencesStore.getState().update({ playbackRate: 1.5 });
 
@@ -614,7 +631,17 @@ describe('CinemaPlayer', () => {
     });
     expect(playerRecord.playbackRate).toBe(1.5);
 
-    await user.click(screen.getByRole('button', { name: '标清' }));
+    const qualityControl = playerRecord.option.controls!.find(
+      (c) => c.name === 'quality',
+    )!;
+    act(() => {
+      qualityControl.onSelect?.call(
+        {} as never,
+        qualityControl.selector![1]!,
+        document.createElement('div'),
+        new Event('click'),
+      );
+    });
 
     // Simulate the browser resetting rate to 1x during stream swap before new metadata arrives.
     act(() => {
@@ -658,9 +685,17 @@ describe('CinemaPlayer', () => {
 
     expect(harness.instances[0]!.option.url).toBe(expectedHdUrl);
 
-    const sdButton = screen.getByRole('button', { name: '标清' });
-    await user.click(sdButton);
-    expect(sdButton).toHaveAttribute('aria-pressed', 'true');
+    const qualityControl = harness.instances[0]!.option.controls!.find(
+      (c) => c.name === 'quality',
+    )!;
+    act(() => {
+      qualityControl.onSelect?.call(
+        {} as never,
+        qualityControl.selector![1]!,
+        document.createElement('div'),
+        new Event('click'),
+      );
+    });
 
     act(() => {
       fireEvent.error(harness.instances[0]!.video);
@@ -670,10 +705,10 @@ describe('CinemaPlayer', () => {
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(harness.instances).toHaveLength(2);
     expect(harness.instances[1]!.option.url).toBe(expectedSdUrl);
-    expect(screen.getByRole('button', { name: '标清' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(
+      harness.instances[1]!.option.controls?.find((c) => c.name === 'quality')
+        ?.html,
+    ).toBe('标清');
 
     rerender(
       <CinemaPlayer
@@ -687,10 +722,10 @@ describe('CinemaPlayer', () => {
     );
     expect(harness.instances).toHaveLength(3);
     expect(harness.instances[2]!.option.url).toBe(expectedNextHdUrl);
-    expect(screen.getByRole('button', { name: '原画' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(
+      harness.instances[2]!.option.controls?.find((c) => c.name === 'quality')
+        ?.html,
+    ).toBe('原画');
   });
 });
 

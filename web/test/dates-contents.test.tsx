@@ -165,11 +165,11 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
 
     // At earliest date (2017-07-01), older button is disabled and newer steps to 2021-06-08.
     expect(screen.getByRole('button', { name: '前一天' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: '较新一天' }));
+    await user.click(screen.getByRole('button', { name: '后一天' }));
     expect(onSelectDateId).toHaveBeenCalledWith('10790');
 
     // Jump-to-latest pill appears while browsing a historical date.
-    await user.click(screen.getByRole('button', { name: '回到最新' }));
+    await user.click(screen.getByRole('button', { name: '最新' }));
     expect(onSelectDateId).toHaveBeenLastCalledWith('10790');
 
     rerender(
@@ -180,8 +180,8 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: '回到最新' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '较新一天' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '最新' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '后一天' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: '前一天' }));
     expect(onSelectDateId).toHaveBeenLastCalledWith('1');
   });
@@ -203,7 +203,7 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: /历史日历/ }));
+    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
@@ -242,7 +242,7 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: /历史日历/ }));
+    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
     const dialog = await screen.findByRole('dialog');
 
     const yearSelect = within(dialog).getByLabelText('选择年份');
@@ -259,36 +259,6 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
 
     await user.click(targetTrigger!);
     expect(onSelectDateId).toHaveBeenCalledWith('1');
-  });
-
-  it('scrolls the active date pill into view when activeDateId changes', () => {
-    const originalScrollIntoView = Element.prototype.scrollIntoView;
-    const scrollSpy = vi.fn();
-    Element.prototype.scrollIntoView = scrollSpy;
-
-    try {
-      const { rerender } = render(
-        <DateNavigator
-          dates={MULTI_EDITION_DATES}
-          activeDateId="10790"
-          onSelectDateId={vi.fn()}
-        />,
-      );
-
-      scrollSpy.mockClear();
-
-      rerender(
-        <DateNavigator
-          dates={MULTI_EDITION_DATES}
-          activeDateId="1"
-          onSelectDateId={vi.fn()}
-        />,
-      );
-
-      expect(scrollSpy).toHaveBeenCalled();
-    } finally {
-      Element.prototype.scrollIntoView = originalScrollIntoView;
-    }
   });
 });
 
@@ -337,7 +307,7 @@ describe('EpisodesSection', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(screen.getByText('暂不可用')).toBeInTheDocument();
     expect(screen.getByText('完整版')).toBeInTheDocument();
-    expect(screen.getByText(/观看至 15:00/)).toBeInTheDocument();
+    expect(screen.getByText('15:00 / 30:00')).toBeInTheDocument();
 
     // Enter batch mode.
     await user.click(screen.getByRole('button', { name: '批量下载' }));

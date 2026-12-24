@@ -236,19 +236,17 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
     const autoPlayNext = usePreferencesStore((state) => state.autoPlayNext);
     const updatePreferences = usePreferencesStore((state) => state.update);
 
-    const [activeQuality, setActiveQuality] = useState<CinemaQuality>('hd');
     const [mediaError, setMediaError] = useState<boolean>(false);
     const [retryNonce, setRetryNonce] = useState<number>(0);
     const [trackedContentId, setTrackedContentId] = useState<string | null>(
       content?.id ?? null,
     );
 
-    // Reset quality and error state synchronously when switching episodes so
-    // the new video never flashes a stale error overlay for a single frame.
+    // Reset error state synchronously when switching episodes so the new video
+    // never flashes a stale error overlay for a single frame.
     const nextContentId = content?.id ?? null;
     if (nextContentId !== trackedContentId) {
       setTrackedContentId(nextContentId);
-      setActiveQuality('hd');
       setMediaError(false);
     }
 
@@ -293,7 +291,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       updatePreferences,
     ]);
 
-    const hasStandardQuality = Boolean(content?.standardVideoUrl);
     const isPlayable = Boolean(content && content.playable && content.videoUrl);
 
     const hdStreamUrl = useMemo(() => {
@@ -383,9 +380,64 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       lastSavedAtRef.current = 0;
       lastPositionRef.current = { time: 0, duration: 0 };
 
-      // Keep the custom `原画 / 标清` toggle below the stage as the single
-      // authoritative quality switcher so React state can never desync from an
-      // internal Artplayer control-bar menu.
+      // Mount playback controls (`原画 / 标清` quality selector in the control bar,
+      // `自动连播` toggle in the gear menu) natively inside Artplayer so the page
+      // below stays compact and focused on title + download actions.
+      let activeInstance: CinemaPlayerInstance | null = null;
+
+      const qualityControls: NonNullable<ArtplayerOption['controls']> = sdStreamUrl
+        ? [
+            {
+              name: 'quality',
+              position: 'right',
+              index: 10,
+              html: activeQualityRef.current === 'sd' ? '标清' : '原画',
+              tooltip: '画质',
+              selector: [
+                {
+                  default: activeQualityRef.current === 'hd',
+                  html: '原画',
+                  value: 'hd',
+                },
+                {
+                  default: activeQualityRef.current === 'sd',
+                  html: '标清',
+                  value: 'sd',
+                },
+              ],
+              onSelect(selector) {
+                const nextQuality: CinemaQuality =
+                  selector.value === 'sd' ? 'sd' : 'hd';
+                if (nextQuality === activeQualityRef.current) {
+                  return selector.html;
+                }
+
+                const targetUrl =
+                  nextQuality === 'sd' ? sdStreamUrl : hdStreamUrl;
+                if (!targetUrl) {
+                  return selector.html;
+                }
+
+                activeQualityRef.current = nextQuality;
+                setMediaError(false);
+                // Reset before swapping streams so any browser-emitted `ratechange`
+                // to 1x during reload cannot overwrite the persisted playbackRate.
+                metadataLoadedRef.current = false;
+                activeInstance?.switchQuality(targetUrl);
+                appToaster.create({
+                  type: 'info',
+                  title:
+                    nextQuality === 'sd'
+                      ? '已切换至标清画质'
+                      : '已切换至原画画质',
+                });
+
+                return selector.html;
+              },
+            },
+          ]
+        : [];
+
       const option: ArtplayerOption = {
         container,
         url: initialUrl,
@@ -402,9 +454,22 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         playsInline: true,
         mutex: true,
         backdrop: true,
+        controls: qualityControls,
+        settings: [
+          {
+            html: '自动连播',
+            switch: latestRef.current.autoPlayNext,
+            onSwitch(item) {
+              const nextValue = !item.switch;
+              latestRef.current.updatePreferences({ autoPlayNext: nextValue });
+              return nextValue;
+            },
+          },
+        ],
       };
 
       const instance = createPlayer(option);
+      activeInstance = instance;
       playerRef.current = instance;
 
       // Apply persisted speed preference defensively before and after metadata
@@ -599,29 +664,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       [],
     );
 
-    const handleQualitySelect = (quality: CinemaQuality) => {
-      if (quality === activeQuality) {
-        return;
-      }
-
-      const targetUrl = quality === 'sd' ? sdStreamUrl : hdStreamUrl;
-      if (!targetUrl) {
-        return;
-      }
-
-      activeQualityRef.current = quality;
-      setActiveQuality(quality);
-      setMediaError(false);
-      // Reset before swapping streams so any browser-emitted `ratechange` to 1x
-      // during source reload cannot overwrite the persisted playbackRate.
-      metadataLoadedRef.current = false;
-      playerRef.current?.switchQuality(targetUrl);
-      appToaster.create({
-        type: 'info',
-        title: quality === 'sd' ? '已切换至标清画质' : '已切换至原画画质',
-      });
-    };
-
     const handleRetryClick = () => {
       if (!isPlayable) {
         onRetry?.();
@@ -667,10 +709,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
               <div className={styles.emptyIcon}>
                 <Film size={28} aria-hidden="true" />
               </div>
-              <p className={styles.emptyTitle}>请选择一条节目开始播放</p>
-              <p className={styles.emptyDesc}>
-                可从播出日期导航切换往期回看，或在右侧节目列表中点选内容。
-              </p>
+              <p className={styles.emptyTitle}>暂无播放内容</p>
             </div>
           )}
 
@@ -684,8 +723,8 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
               </h2>
               <p className={styles.overlayDesc}>
                 {showUnavailableOverlay
-                  ? '该条历史节目缺少有效视频地址或已下线，可以尝试重新加载或继续观看下一条。'
-                  : '视频地址可能已过期（如早期历史归档）或暂时无法连接，请重试或切换至下一条。'}
+                  ? '该条历史视频缺少有效地址或已下线。'
+                  : '视频地址可能已过期或暂时无法连接。'}
               </p>
 
               <div className={styles.overlayActions}>
@@ -717,84 +756,21 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         </div>
 
         {content && (
-          <div className={styles.metaPanel}>
-            <div className={styles.metaHeader}>
-              <div className={styles.titleBlock}>
-                <h1 className={styles.title}>{content.title}</h1>
-                <div className={styles.metaRow}>
-                  {formattedPubTime && (
-                    <span className={styles.metaItem}>{formattedPubTime}</span>
-                  )}
-                  {filenamePreview && (
-                    <span
-                      className={styles.filenameChip}
-                      title={`保存文件名：${filenamePreview}`}
-                    >
-                      {filenamePreview}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className={styles.controlsCluster}>
-                {hasStandardQuality && (
-                  <div
-                    className={styles.qualitySwitch}
-                    role="group"
-                    aria-label="画质选择"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={activeQuality === 'hd'}
-                      className={
-                        activeQuality === 'hd'
-                          ? `${styles.qualityPill} ${styles.qualityPillActive}`
-                          : styles.qualityPill
-                      }
-                      onClick={() => handleQualitySelect('hd')}
-                    >
-                      原画
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={activeQuality === 'sd'}
-                      className={
-                        activeQuality === 'sd'
-                          ? `${styles.qualityPill} ${styles.qualityPillActive}`
-                          : styles.qualityPill
-                      }
-                      onClick={() => handleQualitySelect('sd')}
-                    >
-                      标清
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  aria-pressed={autoPlayNext}
-                  className={
-                    autoPlayNext
-                      ? `${styles.togglePill} ${styles.togglePillActive}`
-                      : styles.togglePill
-                  }
-                  onClick={() =>
-                    updatePreferences({ autoPlayNext: !autoPlayNext })
-                  }
-                >
-                  <span className={styles.toggleDot} aria-hidden="true" />
-                  <span>自动连播</span>
-                </button>
-              </div>
+          <div className={styles.metaBar}>
+            <div className={styles.titleBlock}>
+              <h1 className={styles.title}>{content.title}</h1>
+              {formattedPubTime && (
+                <span className={styles.metaItem}>{formattedPubTime}</span>
+              )}
             </div>
 
             <div className={styles.actionsBar}>
               <Button
                 variant="primary"
                 pill
-                size="md"
+                size="sm"
                 disabled={!isPlayable}
-                leftIcon={<Download size={16} aria-hidden="true" />}
+                leftIcon={<Download size={15} aria-hidden="true" />}
                 onClick={handleDownloadVideo}
               >
                 下载视频
@@ -803,9 +779,9 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
               <Button
                 variant="secondary"
                 pill
-                size="md"
+                size="sm"
                 disabled={!isPlayable}
-                leftIcon={<FileCode2 size={16} aria-hidden="true" />}
+                leftIcon={<FileCode2 size={15} aria-hidden="true" />}
                 onClick={() => onOpenExport?.(content)}
               >
                 下载命令

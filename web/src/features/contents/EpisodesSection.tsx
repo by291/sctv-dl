@@ -451,22 +451,22 @@ export function EpisodesSection({
                     {formattedPubTime && (
                       <span className={styles.pubTime}>{formattedPubTime}</span>
                     )}
-                    {isActive && (
+                    {isActive ? (
                       <span className={styles.playingTag}>播放中</span>
+                    ) : (
+                      progress?.statusLabel && (
+                        <span
+                          className={
+                            historyEntry?.completed
+                              ? `${styles.progressText} ${styles.progressTextDone}`
+                              : styles.progressText
+                          }
+                        >
+                          {progress.statusLabel}
+                        </span>
+                      )
                     )}
                   </div>
-
-                  {progress && (
-                    <span
-                      className={
-                        historyEntry?.completed
-                          ? `${styles.progressText} ${styles.progressTextDone}`
-                          : styles.progressText
-                      }
-                    >
-                      {progress.statusLabel}
-                    </span>
-                  )}
                 </div>
               </>
             );

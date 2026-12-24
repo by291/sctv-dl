@@ -1,12 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { DownloadExportItem, Programme, ProgrammeContent } from '@sctv/core';
-import {
-  ArrowLeft,
-  Columns2,
-  Heart,
-  MonitorPlay,
-  RefreshCw,
-} from 'lucide-react';
+import { ArrowLeft, Heart, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
@@ -19,7 +13,6 @@ import { CinemaPlayer } from '../features/player/CinemaPlayer.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import { useFavoritesStore } from '../services/storage/favorites-store.js';
-import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import { Button } from '../ui/Button.js';
 import { StateView } from '../ui/StateView.js';
 import { appToaster } from '../ui/Toaster.js';
@@ -107,8 +100,6 @@ export function WatchView({
   onSelectedIdsChange,
 }: WatchViewProps) {
   // Select primitive/stable store slices under React 19 + Zustand v5.
-  const watchLayout = usePreferencesStore((state) => state.watchLayout);
-  const updatePreferences = usePreferencesStore((state) => state.update);
   const favoriteIds = useFavoritesStore((state) => state.ids);
   const toggleFavorite = useFavoritesStore((state) => state.toggle);
 
@@ -363,58 +354,20 @@ export function WatchView({
               leftIcon={<ArrowLeft size={16} aria-hidden="true" />}
               onClick={onGoHome}
             >
-              节目广场
+              返回
             </Button>
 
-            <div className={styles.programmeMeta}>
-              <span className={styles.programmeTitle}>{programmeName}</span>
-              {activeDate && (
-                <span className={styles.dateChip}>{activeDate}</span>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.topActions}>
-            <div
-              className={styles.layoutSwitch}
-              role="group"
-              aria-label="播放布局"
-            >
-              <button
-                type="button"
-                aria-pressed={watchLayout === 'side'}
-                className={
-                  watchLayout === 'side'
-                    ? `${styles.layoutPill} ${styles.layoutPillActive}`
-                    : styles.layoutPill
-                }
-                onClick={() => updatePreferences({ watchLayout: 'side' })}
-              >
-                <Columns2 size={14} aria-hidden="true" />
-                <span>右侧选集</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={watchLayout === 'cinema'}
-                className={
-                  watchLayout === 'cinema'
-                    ? `${styles.layoutPill} ${styles.layoutPillActive}`
-                    : styles.layoutPill
-                }
-                onClick={() => updatePreferences({ watchLayout: 'cinema' })}
-              >
-                <MonitorPlay size={14} aria-hidden="true" />
-                <span>宽屏剧场</span>
-              </button>
-            </div>
+            <span className={styles.programmeTitle}>{programmeName}</span>
 
             <button
               type="button"
               aria-pressed={isFavorite}
+              aria-label={isFavorite ? `取消收藏 ${programmeName}` : `收藏 ${programmeName}`}
+              title={isFavorite ? '取消收藏' : '收藏节目'}
               className={
                 isFavorite
-                  ? `${styles.favoritePill} ${styles.favoritePillActive}`
-                  : styles.favoritePill
+                  ? `${styles.favoriteIconBtn} ${styles.favoriteIconBtnActive}`
+                  : styles.favoriteIconBtn
               }
               onClick={handleToggleFavorite}
             >
@@ -423,18 +376,29 @@ export function WatchView({
                 fill={isFavorite ? 'currentColor' : 'none'}
                 aria-hidden="true"
               />
-              <span>{isFavorite ? '已收藏' : '收藏'}</span>
             </button>
+          </div>
+
+          <div className={styles.topActions}>
+            {!datesQuery.isError && (
+              <DateNavigator
+                dates={dates}
+                dateIndex={dateIndex}
+                activeDateId={resolvedDateId}
+                loading={datesQuery.isPending}
+                onSelectDateId={handleSelectDateId}
+              />
+            )}
 
             <button
               type="button"
               className={styles.refreshButton}
               onClick={handleRefresh}
               aria-label="刷新节目数据"
-              title="跳过缓存刷新最新节目"
+              title="刷新"
             >
               <RefreshCw
-                size={16}
+                size={15}
                 className={isRefreshing ? styles.spin : undefined}
                 aria-hidden="true"
               />
@@ -454,21 +418,7 @@ export function WatchView({
             onAction={() => void datesQuery.refetch()}
           />
         ) : (
-          <DateNavigator
-            dates={dates}
-            dateIndex={dateIndex}
-            activeDateId={resolvedDateId}
-            loading={datesQuery.isPending}
-            onSelectDateId={handleSelectDateId}
-          />
-        )}
-
-        {!datesQuery.isError && (
-          <div
-            className={
-              watchLayout === 'side' ? styles.sideGrid : styles.cinemaStack
-            }
-          >
+          <div className={styles.sideGrid}>
             <div className={styles.playerColumn}>
               <CinemaPlayer
                 ref={playerRef}
@@ -485,17 +435,11 @@ export function WatchView({
               />
             </div>
 
-            <div
-              className={
-                watchLayout === 'side'
-                  ? styles.episodesColumnSide
-                  : styles.episodesColumnCinema
-              }
-            >
+            <div className={styles.episodesColumnSide}>
               <EpisodesSection
                 key={resolvedDateId ?? 'none'}
                 contents={contents}
-                layout={watchLayout}
+                layout="side"
                 activeContentId={activeContent?.id ?? null}
                 broadcastDate={activeDate}
                 loading={datesQuery.isPending || contentsQuery.isPending}

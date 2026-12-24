@@ -2,7 +2,7 @@ import { DatePicker, parseDate } from '@ark-ui/react/date-picker';
 import type { DateValue } from '@ark-ui/react/date-picker';
 import { Popover } from '@ark-ui/react/popover';
 import { Portal } from '@ark-ui/react/portal';
-import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import {
@@ -22,6 +22,8 @@ export interface HistoricalCalendarPopoverProps {
   activeDate: string | null;
   /** Fired with the selected `YYYY-MM-DD` broadcast date. */
   onSelectDate: (isoDate: string) => void;
+  /** Optional text displayed on the trigger button (defaults to `activeDate` or `历史日历`). */
+  triggerLabel?: string | undefined;
   /** Disables the calendar trigger when dates are loading or empty. */
   disabled?: boolean | undefined;
   /** Optional extra CSS class applied to the trigger button. */
@@ -65,6 +67,7 @@ export function HistoricalCalendarPopover({
   dateIndex,
   activeDate,
   onSelectDate,
+  triggerLabel,
   disabled = false,
   className,
 }: HistoricalCalendarPopoverProps) {
@@ -156,10 +159,11 @@ export function HistoricalCalendarPopover({
       <Popover.Trigger
         className={triggerClasses}
         disabled={disabled || dateIndex.uniqueDates.length === 0}
-        aria-label="打开历史日历"
+        aria-label="选择播出日期"
       >
         <CalendarDays size={15} aria-hidden="true" />
-        <span>历史日历</span>
+        <span>{triggerLabel ?? activeDate ?? '选择日期'}</span>
+        <ChevronDown size={14} aria-hidden="true" />
       </Popover.Trigger>
 
       <Portal>
