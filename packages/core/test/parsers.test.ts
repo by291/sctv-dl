@@ -57,6 +57,35 @@ describe('ProgrammeFailure API payload conversion', () => {
   ])('returns null for malformed error payload %j', (payload) => {
     expect(fromApiErrorPayload(payload)).toBeNull();
   });
+
+  it('omits own httpStatus and cause keys when omitted or explicitly undefined', () => {
+    const plain = new ProgrammeFailure('network', 'Connection failed');
+    const explicitUndefined = new ProgrammeFailure('network', 'Connection failed', {
+      httpStatus: undefined,
+      cause: undefined,
+    });
+
+    for (const failure of [plain, explicitUndefined]) {
+      expect(Object.hasOwn(failure, 'httpStatus')).toBe(false);
+      expect(Object.hasOwn(failure, 'cause')).toBe(false);
+      expect(failure.httpStatus).toBeUndefined();
+      expect(failure.cause).toBeUndefined();
+    }
+  });
+
+  it('preserves standard non-enumerable Error.cause descriptor when cause is supplied', () => {
+    const rootCause = new TypeError('socket hang up');
+    const failure = new ProgrammeFailure('network', 'Upstream reset', {
+      httpStatus: 502,
+      cause: rootCause,
+    });
+
+    expect(Object.hasOwn(failure, 'httpStatus')).toBe(true);
+    expect(failure.httpStatus).toBe(502);
+    expect(Object.hasOwn(failure, 'cause')).toBe(true);
+    expect(failure.cause).toBe(rootCause);
+    expect(Object.getOwnPropertyDescriptor(failure, 'cause')?.enumerable).toBe(false);
+  });
 });
 
 describe('parseEnvelope', () => {
@@ -265,7 +294,17 @@ describe('parseContents', () => {
     ]);
   });
 
-  it.each([null, {}, [{ id: '', title: 'bad' }], [{ id: '1' }]])(
+  it.each([
+    null,
+    {},
+    [{ id: '', title: 'bad' }],
+    [{ id: '   ', title: 'whitespace' }],
+    [{ id: '../1', title: 'traversal' }],
+    [{ id: 'a/b', title: 'slash' }],
+    [{ id: 'id\n', title: 'newline' }],
+    [{ id: 'a'.repeat(65), title: 'too long' }],
+    [{ id: '1' }],
+  ])(
     'throws malformed failure for invalid contents container or missing required fields %j',
     (data) => {
       try {

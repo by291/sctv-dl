@@ -35,7 +35,7 @@ const rawDateSchema = z.object({
 const datesSchema = z.array(rawDateSchema);
 
 const rawContentSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().regex(ENTITY_ID_PATTERN),
   title: z.string().trim().min(1),
   cover: z.unknown().optional(),
   video: z.unknown().optional(),

@@ -60,32 +60,28 @@ const apiErrorPayloadSchema = z.object({
  */
 export class ProgrammeFailure extends Error {
   readonly kind: ProgrammeFailureKind;
-  readonly httpStatus?: number;
-  override readonly cause?: unknown;
+  // Use ambient `declare` fields because `target: ES2023` enables `useDefineForClassFields`.
+  // Without `declare`, emitted uninitialized fields would create own `undefined` keys when
+  // omitted and clobber the non-enumerable `cause` descriptor installed by `super()`.
+  declare readonly httpStatus?: number;
+  declare readonly cause?: unknown;
 
   constructor(
     kind: ProgrammeFailureKind,
     message: string,
     options?: ProgrammeFailureOptions,
   ) {
-    super(
-      message,
-      options !== undefined && 'cause' in options && options.cause !== undefined
-        ? { cause: options.cause }
-        : undefined,
-    );
+    if (options !== undefined && 'cause' in options && options.cause !== undefined) {
+      super(message, { cause: options.cause });
+    } else {
+      super(message);
+    }
 
     this.name = 'ProgrammeFailure';
     this.kind = kind;
 
-    // Assign optional properties only when defined to stay compliant with
-    // exactOptionalPropertyTypes and avoid spurious `undefined` own keys.
     if (options?.httpStatus !== undefined) {
       this.httpStatus = options.httpStatus;
-    }
-
-    if (options !== undefined && 'cause' in options && options.cause !== undefined) {
-      this.cause = options.cause;
     }
   }
 }
