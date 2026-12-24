@@ -59,69 +59,12 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-.brandText {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.15;
-}
-
 .brandTitle {
   font-size: var(--text-base);
   font-weight: var(--weight-bold);
   letter-spacing: -0.02em;
   color: var(--text-primary);
   white-space: nowrap;
-}
-
-.brandSubtitle {
-  font-size: 0.6875rem;
-  font-weight: var(--weight-medium);
-  letter-spacing: 0.06em;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-}
-
-.navTabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-subtle);
-  border: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-
-.navTab {
-  height: 32px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  color: var(--text-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
-}
-
-.navTab:hover:not(:disabled):not(.navTabActive) {
-  color: var(--text-primary);
-}
-
-.navTab:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.navTabActive {
-  background-color: var(--bg-surface-elevated);
-  color: var(--text-primary);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-xs);
 }
 
 .searchSlot {
@@ -329,16 +272,6 @@
     gap: var(--space-2);
   }
 
-  .brandSubtitle {
-    display: none;
-  }
-
-  .navTab {
-    height: 30px;
-    padding: 0 var(--space-3);
-    font-size: var(--text-xs);
-  }
-
   .searchSlot {
     grid-area: search;
   }
@@ -357,20 +290,9 @@
   }
 }
 
-/* On narrow phones (320-520px), collapse the brand wordmark to its logo mark
- * so brand, view pills, history badge, and theme toggle fit comfortably on one
- * row without overflow or pushing the page down with a third header row. */
 @media (max-width: 520px) {
   .inner {
     padding: var(--space-2) var(--space-3) var(--space-3);
-  }
-
-  .brandText {
-    display: none;
-  }
-
-  .navTab {
-    padding: 0 10px;
   }
 
   .historyButton {

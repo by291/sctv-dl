@@ -1,11 +1,4 @@
-import {
-  History,
-  Moon,
-  Play,
-  Search,
-  Sun,
-  X,
-} from 'lucide-react';
+import { History, Moon, Play, Search, Sun, X } from 'lucide-react';
 import { forwardRef } from 'react';
 import type { KeyboardEvent } from 'react';
 
@@ -14,25 +7,18 @@ import type { UserTheme } from '../services/storage/preferences-store.js';
 import { useWatchHistoryStore } from '../services/storage/watch-history-store.js';
 import styles from './AppHeader.module.css';
 
-/** Top-level header navigation destination. */
-export type HeaderView = 'home' | 'watch';
-
 /**
  * Props accepted by {@link AppHeader}.
  * The forwarded `ref` attaches directly to the centered search `<input>` so
  * app-level keyboard shortcuts (e.g. `/`) can focus it cleanly.
  */
 export interface AppHeaderProps {
-  /** Currently active view driving pill tab selection. */
-  activeView: HeaderView;
-  /** Whether the user has an active programme available to open in watch view. */
-  canOpenWatch?: boolean | undefined;
   /** Controlled search query string. */
   searchQuery: string;
   /** Callback fired on every search query change or clear action. */
   onSearchChange: (nextQuery: string) => void;
-  /** Callback fired when switching between `节目广场` and `正在观看`. */
-  onSelectView: (view: HeaderView) => void;
+  /** Callback fired when clicking the brand logo to return to the home gallery. */
+  onGoHome: () => void;
   /** Callback fired when clicking the Watch History trigger. */
   onOpenHistory: () => void;
   /** Optional override for displayed history badge count (defaults to store length). */
@@ -50,23 +36,20 @@ function formatBadgeCount(count: number): string {
 }
 
 /**
- * Sticky translucent glass header for the consumer streaming experience.
- * Houses brand navigation, pill view tabs, centered search bar with `/` hint,
- * watch history drawer trigger with count badge, and theme switcher.
+ * Minimal sticky translucent header: brand home link, centered search pill
+ * with `/` hint, watch history drawer trigger, and theme toggle.
  */
 export const AppHeader = forwardRef<HTMLInputElement, AppHeaderProps>(
   function AppHeader(
     {
-      activeView,
-      canOpenWatch = true,
       searchQuery,
       onSearchChange,
-      onSelectView,
+      onGoHome,
       onOpenHistory,
       historyCount: historyCountProp,
       theme: themeProp,
       onToggleTheme: onToggleThemeProp,
-      searchPlaceholder = '搜索节目名称…',
+      searchPlaceholder = '搜索节目…',
     },
     ref,
   ) {
@@ -110,45 +93,14 @@ export const AppHeader = forwardRef<HTMLInputElement, AppHeaderProps>(
             <button
               type="button"
               className={styles.brand}
-              onClick={() => onSelectView('home')}
-              aria-label="返回四川观察节目广场"
+              onClick={onGoHome}
+              aria-label="返回四川观察首页"
             >
               <span className={styles.brandMark} aria-hidden="true">
-                <Play size={16} fill="currentColor" strokeWidth={2.2} />
+                <Play size={15} fill="currentColor" strokeWidth={2.2} />
               </span>
-              <span className={styles.brandText}>
-                <span className={styles.brandTitle}>四川观察</span>
-                <span className={styles.brandSubtitle}>节目点播</span>
-              </span>
+              <span className={styles.brandTitle}>四川观察</span>
             </button>
-
-            <nav className={styles.navTabs} aria-label="主导航">
-              <button
-                type="button"
-                className={
-                  activeView === 'home'
-                    ? `${styles.navTab} ${styles.navTabActive}`
-                    : styles.navTab
-                }
-                aria-current={activeView === 'home' ? 'page' : undefined}
-                onClick={() => onSelectView('home')}
-              >
-                节目广场
-              </button>
-              <button
-                type="button"
-                className={
-                  activeView === 'watch'
-                    ? `${styles.navTab} ${styles.navTabActive}`
-                    : styles.navTab
-                }
-                aria-current={activeView === 'watch' ? 'page' : undefined}
-                disabled={!canOpenWatch}
-                onClick={() => onSelectView('watch')}
-              >
-                正在观看
-              </button>
-            </nav>
           </div>
 
           <div className={styles.searchSlot}>
@@ -174,6 +126,7 @@ export const AppHeader = forwardRef<HTMLInputElement, AppHeaderProps>(
                 <button
                   type="button"
                   className={styles.clearButton}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => onSearchChange('')}
                   aria-label="清空搜索"
                 >

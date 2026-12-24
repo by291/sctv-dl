@@ -143,8 +143,7 @@ export function ProgrammeGallery({
         <StateView
           variant="empty"
           icon={<Tv size={24} aria-hidden="true" />}
-          title="暂无可点播节目"
-          description="当前没有获取到节目列表，请稍后重新尝试。"
+          title="暂无节目"
           actionLabel={onRetry ? '重新加载' : undefined}
           onAction={onRetry}
         />
@@ -157,13 +156,8 @@ export function ProgrammeGallery({
           <StateView
             variant="empty"
             icon={<Star size={24} aria-hidden="true" />}
-            title={hasQuery ? '收藏中未找到匹配节目' : '还没有收藏的节目'}
-            description={
-              hasQuery
-                ? `收藏列表里没有包含“${searchQuery.trim()}”的节目。`
-                : '点击节目卡片右上角的星标，即可把常看栏目置顶到这里。'
-            }
-            actionLabel={hasQuery && onClearSearch ? '清空搜索' : '查看全部节目'}
+            title={hasQuery ? '收藏中无匹配节目' : '暂无收藏节目'}
+            actionLabel={hasQuery && onClearSearch ? '清空搜索' : '查看全部'}
             onAction={
               hasQuery && onClearSearch
                 ? onClearSearch
@@ -178,7 +172,6 @@ export function ProgrammeGallery({
           variant="empty"
           icon={<SearchX size={24} aria-hidden="true" />}
           title="未找到相关节目"
-          description={`没有找到与“${searchQuery.trim()}”匹配的节目，换个关键词试试。`}
           actionLabel={onClearSearch ? '清空搜索' : undefined}
           onAction={onClearSearch}
         />
@@ -222,9 +215,6 @@ export function ProgrammeGallery({
 
                 <div className={styles.cardBody}>
                   <h3 className={styles.cardTitle}>{programme.name}</h3>
-                  <p className={styles.cardMeta}>
-                    {isFavorite ? '已收藏 · 优先显示' : '点击浏览往期节目'}
-                  </p>
                 </div>
               </button>
 

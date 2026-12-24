@@ -47,7 +47,6 @@ import type { WatchHistoryEntry } from '../services/storage/watch-history-store.
 import { Skeleton } from '../ui/Skeleton.js';
 import { AppToaster } from '../ui/Toaster.js';
 import { AppHeader } from './AppHeader.js';
-import type { HeaderView } from './AppHeader.js';
 import {
   HOME_PATH,
   WATCH_ROUTE_PATTERN,
@@ -237,7 +236,7 @@ export function AppShell() {
   const watchMatch = useMatch(WATCH_ROUTE_PATTERN);
 
   const activeProgrammeId = watchMatch?.params.programmeId?.trim() ?? null;
-  const activeView: HeaderView = activeProgrammeId ? 'watch' : 'home';
+  const isWatchView = Boolean(activeProgrammeId);
 
   // Consume `?refresh=1` once on initial load so subsequent refetches and
   // navigations return to normal server caching.
@@ -254,9 +253,6 @@ export function AppShell() {
   const [exportItems, setExportItems] = useState<DownloadExportItem[]>([]);
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [lastWatchPath, setLastWatchPath] = useState<string | null>(() =>
-    activeProgrammeId ? `${location.pathname}${location.search}` : null,
-  );
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
@@ -267,14 +263,6 @@ export function AppShell() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
-
-  // Remember the last full watch URL so switching to `节目广场` and back via
-  // `正在观看` returns directly to the exact programme, edition, and clip.
-  useEffect(() => {
-    if (activeProgrammeId) {
-      setLastWatchPath(`${location.pathname}${location.search}`);
-    }
-  }, [activeProgrammeId, location.pathname, location.search]);
 
   // Synchronize localStorage-backed stores cleanly across browser tabs.
   useEffect(() => {
@@ -320,34 +308,16 @@ export function AppShell() {
     void navigate(HOME_PATH);
   }, [navigate]);
 
-  const handleSelectView = useCallback(
-    (view: HeaderView) => {
-      if (view === 'home') {
-        void navigate(HOME_PATH);
-        return;
-      }
-
-      if (activeProgrammeId) {
-        return;
-      }
-
-      if (lastWatchPath) {
-        void navigate(lastWatchPath);
-      }
-    },
-    [navigate, activeProgrammeId, lastWatchPath],
-  );
-
   const handleSearchChange = useCallback(
     (nextQuery: string) => {
       setSearchQuery(nextQuery);
 
       // Automatically surface filtered catalogue results when typing from watch view.
-      if (activeView === 'watch' && nextQuery.trim().length > 0) {
+      if (isWatchView && nextQuery.trim().length > 0) {
         void navigate(HOME_PATH);
       }
     },
-    [activeView, navigate],
+    [isWatchView, navigate],
   );
 
   const handleSelectProgramme = useCallback(
@@ -406,7 +376,7 @@ export function AppShell() {
     },
     {
       enabled: true,
-      mediaEnabled: activeView === 'watch' && !isOverlayOpen,
+      mediaEnabled: isWatchView && !isOverlayOpen,
       searchEnabled: !isOverlayOpen,
     },
   );
@@ -415,11 +385,9 @@ export function AppShell() {
     <>
       <AppHeader
         ref={searchInputRef}
-        activeView={activeView}
-        canOpenWatch={Boolean(activeProgrammeId ?? lastWatchPath)}
         searchQuery={searchQuery}
         onSearchChange={handleSearchChange}
-        onSelectView={handleSelectView}
+        onGoHome={handleGoHome}
         onOpenHistory={() => setHistoryOpen(true)}
       />
 

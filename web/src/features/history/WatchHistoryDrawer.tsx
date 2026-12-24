@@ -78,11 +78,11 @@ export function WatchHistoryDrawer({
             <div className={styles.header}>
               <div className={styles.headerTitleGroup}>
                 <Dialog.Title className={styles.title}>观看历史</Dialog.Title>
-                <Dialog.Description className={styles.subtitle}>
-                  {visibleEntries.length > 0
-                    ? `共 ${visibleEntries.length} 条记录，最多保留 ${MAX_WATCH_HISTORY_ENTRIES} 条`
-                    : '自动记录本地播放进度，随时继续观看'}
-                </Dialog.Description>
+                {visibleEntries.length > 0 && (
+                  <Dialog.Description className={styles.subtitle}>
+                    {visibleEntries.length} 条记录
+                  </Dialog.Description>
+                )}
               </div>
 
               <div className={styles.headerActions}>
@@ -115,7 +115,6 @@ export function WatchHistoryDrawer({
                   compact
                   icon={<Clock size={22} aria-hidden="true" />}
                   title="暂无观看历史"
-                  description="播放过的节目会自动记录进度，方便随时继续观看。"
                   className={styles.emptyState}
                 />
               ) : (

@@ -1,15 +1,19 @@
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 
 /**
- * Derived playback progress summary shared by Continue Watching cards and the
- * Watch History drawer so progress bars and labels remain consistent.
+ * Derived playback progress summary shared by Continue Watching cards,
+ * Watch History rows, and episode list items.
+ *
+ * Each surface should pick at most ONE textual cue (`badgeLabel` OR
+ * `statusLabel`) alongside the hairline progress bar so the same progress fact
+ * is never repeated multiple times on one card.
  */
 export interface WatchProgressSummary {
   /** Clamped completion percentage between `0` and `100`. */
   percent: number;
-  /** Short badge label overlaid on the thumbnail (e.g. `已看完`, `剩 12:34`). */
+  /** Short badge label for thumbnail overlays (e.g. `已看完`, `剩 12:34`). */
   badgeLabel: string | null;
-  /** Human-readable status line describing current resume position. */
+  /** Compact inline time label for list rows (e.g. `00:09 / 00:45`, `已看完`). */
   statusLabel: string;
 }
 
@@ -35,19 +39,26 @@ export function formatPlaybackTime(seconds: number): string {
 }
 
 /**
- * Computes percentage fill and concise Chinese labels for a history entry.
+ * Computes percentage fill and non-redundant concise Chinese labels for a
+ * watch-history entry.
  */
 export function getWatchProgressSummary(
   entry: WatchHistoryEntry,
 ): WatchProgressSummary {
-  const position = Math.max(0, entry.positionSeconds);
-  const duration = Math.max(0, entry.durationSeconds);
+  const position =
+    Number.isFinite(entry.positionSeconds) && entry.positionSeconds > 0
+      ? entry.positionSeconds
+      : 0;
+  const duration =
+    Number.isFinite(entry.durationSeconds) && entry.durationSeconds > 0
+      ? entry.durationSeconds
+      : 0;
 
   if (entry.completed) {
     return {
       percent: 100,
       badgeLabel: '已看完',
-      statusLabel: '已看完 · 点击重播',
+      statusLabel: '已看完',
     };
   }
 
@@ -61,17 +72,14 @@ export function getWatchProgressSummary(
       badgeLabel: position > 0 ? `剩 ${remainingText}` : null,
       statusLabel:
         position > 0
-          ? `观看至 ${formatPlaybackTime(position)} · 剩 ${remainingText}`
-          : `片长 ${formatPlaybackTime(duration)}`,
+          ? `${formatPlaybackTime(position)} / ${formatPlaybackTime(duration)}`
+          : formatPlaybackTime(duration),
     };
   }
 
   return {
     percent: 0,
     badgeLabel: null,
-    statusLabel:
-      position > 0
-        ? `上次观看至 ${formatPlaybackTime(position)}`
-        : '点击继续观看',
+    statusLabel: position > 0 ? formatPlaybackTime(position) : '',
   };
 }

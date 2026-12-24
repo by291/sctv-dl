@@ -197,7 +197,7 @@ export function ExportCommandsDialog({
               <div className={styles.headerText}>
                 <Dialog.Title className={styles.title}>导出下载命令</Dialog.Title>
                 <Dialog.Description className={styles.subtitle}>
-                  共 {items.length} 条可下载视频 · 已自动包含 Referer 请求头与安全文件名
+                  共 {items.length} 条视频
                 </Dialog.Description>
               </div>
 

@@ -129,15 +129,6 @@ export function ContinueWatching({
                   {entry.date ? ` · ${entry.date}` : ''}
                 </p>
                 <p className={styles.title}>{displayTitle}</p>
-                <p
-                  className={
-                    entry.completed
-                      ? `${styles.meta} ${styles.metaDone}`
-                      : styles.meta
-                  }
-                >
-                  {progress.statusLabel}
-                </p>
               </div>
             </button>
           );

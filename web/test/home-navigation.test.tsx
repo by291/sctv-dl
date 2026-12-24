@@ -167,15 +167,10 @@ describe('react-router route helpers and AppShell navigation', () => {
       );
     });
 
-    // Clicking `节目广场` in the header navigates back to `/`, and `正在观看` returns to the exact watch path.
+    // Clicking the brand logo in the header navigates back to `/`.
     const header = screen.getByRole('banner');
-    await user.click(within(header).getByRole('button', { name: '节目广场' }));
+    await user.click(within(header).getByRole('button', { name: '返回四川观察首页' }));
     expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/$/);
-
-    await user.click(within(header).getByRole('button', { name: '正在观看' }));
-    expect(screen.getByTestId('location-probe')).toHaveTextContent(
-      '/programmes/1?dateId=10790&video=v1',
-    );
   });
 });
 
@@ -191,21 +186,19 @@ describe('AppHeader', () => {
     cleanup();
   });
 
-  it('exposes search input ref, updates search query, triggers navigation/history, and toggles theme', async () => {
+  it('exposes search input ref, updates search query, triggers home/history, and toggles theme', async () => {
     const user = userEvent.setup();
     const searchRef = createRef<HTMLInputElement>();
-    const onSelectView = vi.fn();
+    const onGoHome = vi.fn();
     const onSearchChange = vi.fn();
     const onOpenHistory = vi.fn();
 
     render(
       <AppHeader
         ref={searchRef}
-        activeView="home"
-        canOpenWatch
         searchQuery="新闻"
         historyCount={3}
-        onSelectView={onSelectView}
+        onGoHome={onGoHome}
         onSearchChange={onSearchChange}
         onOpenHistory={onOpenHistory}
       />,
@@ -214,8 +207,8 @@ describe('AppHeader', () => {
     expect(searchRef.current).toBeInstanceOf(HTMLInputElement);
     expect(searchRef.current).toHaveValue('新闻');
 
-    await user.click(screen.getByRole('button', { name: '正在观看' }));
-    expect(onSelectView).toHaveBeenCalledWith('watch');
+    await user.click(screen.getByRole('button', { name: '返回四川观察首页' }));
+    expect(onGoHome).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: /观看历史/ }));
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
