@@ -3,7 +3,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 30px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-xs);
   border: 0;
@@ -11,12 +11,14 @@
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .trigger:hover:not(:disabled) {
@@ -24,8 +26,9 @@
 }
 
 .trigger[data-state='open'] {
-  background-color: var(--accent-soft);
-  color: var(--accent);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
 }
 
 .trigger:disabled {
@@ -38,102 +41,26 @@
 }
 
 .content {
-  width: 320px;
-  padding: var(--space-4);
-  border-radius: var(--radius-xl);
+  width: 296px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-default);
   background-color: var(--bg-surface-elevated);
   box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   color: var(--text-primary);
-  transform-origin: var(--transform-origin, top right);
+  transform-origin: var(--transform-origin, top center);
   animation: popoverEnter var(--duration-normal) var(--ease-spring);
 }
 
 @keyframes popoverEnter {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.97);
+    transform: translateY(-4px) scale(0.98);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-
-.titleGroup {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.title {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  color: var(--text-primary);
-}
-
-.spanBadge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--radius-pill);
-  font-size: 0.6875rem;
-  font-weight: var(--weight-medium);
-  color: var(--text-secondary);
-  background-color: var(--bg-surface-subtle);
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.latestButton {
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: var(--accent);
-  background-color: var(--accent-soft);
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.latestButton:hover {
-  background-color: var(--accent-soft-hover);
-}
-
-.closeButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
-}
-
-.closeButton:hover {
-  background-color: var(--bg-surface-subtle);
-  color: var(--text-primary);
 }
 
 .datePicker {
@@ -154,30 +81,57 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
 .selectGroup {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Strip raw native browser dropdown chrome so year/month pickers read as
+ * crisp interactive typography with subtle ghost hover states. */
 .select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 30px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-surface-subtle);
+  padding: 0 22px 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background-color: transparent;
   color: var(--text-primary);
-  font-size: var(--text-xs);
+  font-family: inherit;
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-out);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .select:hover {
-  border-color: var(--border-strong);
+  background-color: var(--bg-surface-subtle);
+}
+
+.select:focus-visible {
+  outline: none;
+  background-color: var(--bg-surface-subtle);
+  border-color: var(--border-default);
+}
+
+.selectChevron {
+  position: absolute;
+  right: 6px;
+  color: var(--text-tertiary);
+  pointer-events: none;
 }
 
 .navButton {
@@ -186,7 +140,8 @@
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   color: var(--text-secondary);
   cursor: pointer;
   transition:
@@ -200,7 +155,7 @@
 }
 
 .navButton:disabled {
-  opacity: 0.35;
+  opacity: 0.28;
   cursor: not-allowed;
 }
 
@@ -215,7 +170,7 @@
 }
 
 .weekdayHeader {
-  font-size: var(--text-xs);
+  font-size: 0.75rem;
   font-weight: var(--weight-medium);
   color: var(--text-tertiary);
   text-align: center;
@@ -235,15 +190,15 @@
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
   font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
+    color var(--duration-fast) var(--ease-out);
 }
 
 .cellTrigger:hover:not([data-disabled]):not([data-selected]) {
@@ -255,15 +210,15 @@
 }
 
 .cellTrigger[data-outside-range] {
-  opacity: 0.28;
+  opacity: 0.22;
 }
 
+/* Softly mute unavailable broadcast dates without noisy strikethrough lines. */
 .cellTrigger[data-unavailable],
 .cellTrigger[data-disabled] {
   color: var(--text-tertiary);
-  opacity: 0.32;
-  cursor: not-allowed;
-  text-decoration: line-through;
+  opacity: 0.28;
+  cursor: default;
 }
 
 .cellTrigger[data-selected] {
@@ -271,14 +226,14 @@
   color: var(--text-on-accent);
   font-weight: var(--weight-semibold);
   opacity: 1;
-  box-shadow: var(--shadow-xs);
+  box-shadow: 0 2px 6px rgba(217, 45, 59, 0.28);
 }
 
 .multiDot {
   position: absolute;
   bottom: 4px;
-  width: 4px;
-  height: 4px;
+  width: 3.5px;
+  height: 3.5px;
   border-radius: var(--radius-pill);
   background-color: var(--accent);
 }
@@ -288,44 +243,26 @@
 }
 
 .footer {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.latestButton {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
+  justify-content: center;
+  width: 100%;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 
-.summary {
-  white-space: nowrap;
-}
-
-.legend {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.legendItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.legendDotActive,
-.legendDotMulti {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-}
-
-.legendDotActive {
-  background-color: var(--accent);
-}
-
-.legendDotMulti {
-  background-color: var(--accent-ring);
+.latestButton:hover {
+  background-color: var(--accent-soft);
 }

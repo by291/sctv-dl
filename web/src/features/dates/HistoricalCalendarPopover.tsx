@@ -2,7 +2,7 @@ import { DatePicker, parseDate } from '@ark-ui/react/date-picker';
 import type { DateValue } from '@ark-ui/react/date-picker';
 import { Popover } from '@ark-ui/react/popover';
 import { Portal } from '@ark-ui/react/portal';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import {
@@ -22,7 +22,7 @@ export interface HistoricalCalendarPopoverProps {
   activeDate: string | null;
   /** Fired with the selected `YYYY-MM-DD` broadcast date. */
   onSelectDate: (isoDate: string) => void;
-  /** Optional text displayed on the trigger button (defaults to `activeDate` or `历史日历`). */
+  /** Optional text displayed on the trigger button (defaults to `activeDate` or `选择日期`). */
   triggerLabel?: string | undefined;
   /** Disables the calendar trigger when dates are loading or empty. */
   disabled?: boolean | undefined;
@@ -56,12 +56,12 @@ function toIsoDateKey(dateValue: DateValue): string {
 }
 
 /**
- * Floating 10-year historical broadcast calendar built with Ark UI `Popover`
- * and `DatePicker`.
+ * Minimal historical broadcast calendar built with Ark UI `Popover` and
+ * `DatePicker`.
  *
  * Uses O(1) lookups against `dateIndex.availableDateSet` so unavailable dates
- * across 3,400+ archive days are disabled instantaneously with year and month
- * dropdown selectors for direct historical jumps.
+ * across 3,400+ archive days are disabled instantaneously, with clean inline
+ * year and month selectors for direct historical jumps.
  */
 export function HistoricalCalendarPopover({
   dateIndex,
@@ -98,19 +98,6 @@ export function HistoricalCalendarPopover({
     const parsed = parseSafeDateValue(activeDate);
     return parsed ? [parsed] : [];
   }, [activeDate]);
-
-  const spanLabel = useMemo(() => {
-    const newestYear = dateIndex.years[0];
-    const oldestYear = dateIndex.years[dateIndex.years.length - 1];
-
-    if (newestYear === undefined || oldestYear === undefined) {
-      return null;
-    }
-
-    return newestYear === oldestYear
-      ? `${newestYear} 年`
-      : `${oldestYear}–${newestYear}`;
-  }, [dateIndex.years]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
@@ -152,7 +139,7 @@ export function HistoricalCalendarPopover({
     <Popover.Root
       open={open}
       onOpenChange={(details) => handleOpenChange(details.open)}
-      positioning={{ placement: 'bottom-end', gutter: 10 }}
+      positioning={{ placement: 'bottom', gutter: 8 }}
       lazyMount
       unmountOnExit
     >
@@ -168,35 +155,7 @@ export function HistoricalCalendarPopover({
 
       <Portal>
         <Popover.Positioner className={styles.positioner}>
-          <Popover.Content className={styles.content}>
-            <div className={styles.header}>
-              <div className={styles.titleGroup}>
-                <Popover.Title className={styles.title}>历史日历</Popover.Title>
-                {spanLabel && (
-                  <span className={styles.spanBadge}>{spanLabel}</span>
-                )}
-              </div>
-
-              <div className={styles.headerActions}>
-                {dateIndex.latestDate && !isAlreadyLatest && (
-                  <button
-                    type="button"
-                    className={styles.latestButton}
-                    onClick={handleJumpLatest}
-                  >
-                    最新一期
-                  </button>
-                )}
-
-                <Popover.CloseTrigger
-                  className={styles.closeButton}
-                  aria-label="关闭历史日历"
-                >
-                  <X size={15} aria-hidden="true" />
-                </Popover.CloseTrigger>
-              </div>
-            </div>
-
+          <Popover.Content className={styles.content} aria-label="历史播出日历">
             <DatePicker.Root
               inline
               locale="zh-CN"
@@ -231,8 +190,23 @@ export function HistoricalCalendarPopover({
                     </DatePicker.PrevTrigger>
 
                     <div className={styles.selectGroup}>
-                      <DatePicker.YearSelect className={styles.select} />
-                      <DatePicker.MonthSelect className={styles.select} />
+                      <div className={styles.selectWrap}>
+                        <DatePicker.YearSelect className={styles.select} />
+                        <ChevronDown
+                          size={12}
+                          className={styles.selectChevron}
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div className={styles.selectWrap}>
+                        <DatePicker.MonthSelect className={styles.select} />
+                        <ChevronDown
+                          size={12}
+                          className={styles.selectChevron}
+                          aria-hidden="true"
+                        />
+                      </div>
                     </div>
 
                     <DatePicker.NextTrigger
@@ -253,9 +227,8 @@ export function HistoricalCalendarPopover({
                                 key={`${weekDay.short}-${index}`}
                                 className={styles.weekdayHeader}
                               >
-                                {WEEKDAY_SHORT_ZH[
-                                  (index + 1) % 7
-                                ] ?? weekDay.narrow}
+                                {WEEKDAY_SHORT_ZH[(index + 1) % 7] ??
+                                  weekDay.narrow}
                               </DatePicker.TableHeader>
                             ))}
                           </DatePicker.TableRow>
@@ -299,21 +272,17 @@ export function HistoricalCalendarPopover({
               </DatePicker.Content>
             </DatePicker.Root>
 
-            <div className={styles.footer}>
-              <span className={styles.summary}>
-                共 {dateIndex.uniqueDates.length.toLocaleString('zh-CN')} 个播出日
-              </span>
-              <span className={styles.legend}>
-                <span className={styles.legendItem}>
-                  <span className={styles.legendDotActive} aria-hidden="true" />
-                  当前
-                </span>
-                <span className={styles.legendItem}>
-                  <span className={styles.legendDotMulti} aria-hidden="true" />
-                  多档期
-                </span>
-              </span>
-            </div>
+            {dateIndex.latestDate && !isAlreadyLatest && (
+              <div className={styles.footer}>
+                <button
+                  type="button"
+                  className={styles.latestButton}
+                  onClick={handleJumpLatest}
+                >
+                  回到最新（{dateIndex.latestDate}）
+                </button>
+              </div>
+            )}
           </Popover.Content>
         </Popover.Positioner>
       </Portal>
