@@ -380,12 +380,6 @@ export function WatchView({
             </button>
 
             <span className={styles.channelName}>{programmeName}</span>
-
-            {dateIndex.uniqueDates.length > 0 && (
-              <span className={styles.channelMeta}>
-                {dateIndex.uniqueDates.length.toLocaleString('zh-CN')} 期
-              </span>
-            )}
           </div>
 
           <div className={styles.channelActions}>

@@ -67,14 +67,6 @@
   text-overflow: ellipsis;
 }
 
-.channelMeta {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .channelActions {
   display: flex;
   align-items: center;
