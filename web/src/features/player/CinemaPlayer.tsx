@@ -1,0 +1,775 @@
+import { sanitizeVideoFilename } from '@sctv/core';
+import type { ProgrammeContent } from '@sctv/core';
+import Artplayer from 'artplayer';
+import type { Option as ArtplayerOption } from 'artplayer';
+import {
+  AlertCircle,
+  Download,
+  FileCode2,
+  Film,
+  RotateCcw,
+  SkipForward,
+} from 'lucide-react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import { programmeApi } from '../../services/api/programme-api.js';
+import { usePreferencesStore } from '../../services/storage/preferences-store.js';
+import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
+import { Button } from '../../ui/Button.js';
+import { appToaster } from '../../ui/Toaster.js';
+import { triggerBrowserDownload } from '../downloads/download-utils.js';
+import { formatPlaybackTime } from '../history/watch-progress.js';
+import styles from './CinemaPlayer.module.css';
+
+const PROGRESS_SAVE_INTERVAL_MS = 4_000;
+const MINIMUM_RESUME_SECONDS = 5;
+const PLAYBACK_THEME_ACCENT = '#d92d3b';
+
+/** Supported stream quality keys. */
+export type CinemaQuality = 'hd' | 'sd';
+
+/**
+ * Minimal adapter over an underlying player instance (Artplayer in production,
+ * lightweight `<video>` wrapper in jsdom unit tests).
+ */
+export interface CinemaPlayerInstance {
+  readonly video: HTMLVideoElement | null;
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly volume: number;
+  readonly muted: boolean;
+  readonly playing: boolean;
+  playbackRate: number;
+  fullscreen: boolean;
+  setCurrentTime: (seconds: number) => void;
+  setVolume: (volume: number) => void;
+  setMuted: (muted: boolean) => void;
+  togglePlay: () => void;
+  toggleFullscreen: () => void;
+  switchQuality: (url: string) => void;
+  on: (event: string, handler: (...args: unknown[]) => void) => void;
+  destroy: () => void;
+}
+
+/** Factory signature for constructing a {@link CinemaPlayerInstance}. */
+export type CinemaPlayerFactory = (
+  option: ArtplayerOption,
+) => CinemaPlayerInstance;
+
+/**
+ * Imperative control handle exposed via `ref` so app-level keyboard shortcuts
+ * can steer playback without re-rendering the player tree.
+ */
+export interface CinemaPlayerHandle {
+  togglePlay: () => void;
+  seekBy: (deltaSeconds: number) => void;
+  adjustVolume: (delta: number) => void;
+  toggleMute: () => void;
+  toggleFullscreen: () => void;
+}
+
+/**
+ * Props accepted by {@link CinemaPlayer}.
+ */
+export interface CinemaPlayerProps {
+  /** Active programme ID stored alongside watch history records. */
+  programmeId: string;
+  /** Active programme title shown in history entries. */
+  programmeName: string;
+  /** Active broadcast edition ID stored alongside watch history records. */
+  dateId: string;
+  /** Calendar date (`YYYY-MM-DD`) used for sanitized download filenames and history. */
+  broadcastDate: string | null;
+  /** Active clip or full episode to render, or `null` when none is selected. */
+  content: ProgrammeContent | null;
+  /** Whether a subsequent playable episode exists for `下一条` / auto-play-next. */
+  hasNext?: boolean | undefined;
+  /** Advances playback to the next playable episode. */
+  onNext?: (() => void) | undefined;
+  /** Optional retry hook invoked when retrying an upstream-unplayable entry. */
+  onRetry?: (() => void) | undefined;
+  /** Opens the `ExportCommandsDialog` pre-populated with the active item. */
+  onOpenExport?: ((content: ProgrammeContent) => void) | undefined;
+  /** Optional callback overriding the default single-file browser download. */
+  onDownloadSingle?:
+    | ((content: ProgrammeContent, filename: string) => void)
+    | undefined;
+  /** Optional stream URL builder override (defaults to `programmeApi.buildVideoStreamUrl`). */
+  streamUrlBuilder?: ((videoUrl: string) => string) | undefined;
+  /** Optional download URL builder override (defaults to `programmeApi.buildVideoDownloadUrl`). */
+  downloadUrlBuilder?: ((videoUrl: string, filename: string) => string) | undefined;
+  /** Optional player factory for testing without Artplayer canvas/media side effects. */
+  createPlayer?: CinemaPlayerFactory | undefined;
+  /** Extra CSS class appended to the player root element. */
+  className?: string | undefined;
+}
+
+/**
+ * Wraps the real `Artplayer` instance behind {@link CinemaPlayerInstance}.
+ */
+function defaultCreateArtplayer(option: ArtplayerOption): CinemaPlayerInstance {
+  const art = new Artplayer(option);
+
+  return {
+    get video() {
+      return art.video ?? null;
+    },
+    get currentTime() {
+      return Number.isFinite(art.currentTime) ? art.currentTime : 0;
+    },
+    get duration() {
+      return Number.isFinite(art.duration) ? art.duration : 0;
+    },
+    get volume() {
+      return Number.isFinite(art.volume) ? art.volume : 1;
+    },
+    get muted() {
+      return Boolean(art.muted);
+    },
+    get playing() {
+      return Boolean(art.playing);
+    },
+    get playbackRate() {
+      return art.playbackRate;
+    },
+    set playbackRate(rate: number) {
+      art.playbackRate = rate;
+    },
+    get fullscreen() {
+      return Boolean(art.fullscreen);
+    },
+    set fullscreen(next: boolean) {
+      art.fullscreen = next;
+    },
+    setCurrentTime(seconds: number) {
+      art.currentTime = Math.max(0, seconds);
+    },
+    setVolume(volume: number) {
+      art.volume = Math.max(0, Math.min(1, volume));
+    },
+    setMuted(muted: boolean) {
+      art.muted = muted;
+    },
+    togglePlay() {
+      art.toggle();
+    },
+    toggleFullscreen() {
+      art.fullscreen = !art.fullscreen;
+    },
+    switchQuality(url: string) {
+      void art.switchQuality(url);
+    },
+    on(event: string, handler: (...args: unknown[]) => void) {
+      art.on(event, handler);
+    },
+    destroy() {
+      art.destroy(true);
+    },
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function formatMetadataTime(pubTime: string | null): string | null {
+  if (!pubTime) {
+    return null;
+  }
+
+  const trimmed = pubTime.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Dark 16:9 cinema stage powered by `artplayer` with quality switching
+ * (`原画 / 标清`), playback-rate persistence, auto-resume with toast notice,
+ * throttled watch-history saving, auto-play-next, inline error recovery, and
+ * consumer download/export action pills.
+ */
+export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
+  function CinemaPlayer(
+    {
+      programmeId,
+      programmeName,
+      dateId,
+      broadcastDate,
+      content,
+      hasNext = false,
+      onNext,
+      onRetry,
+      onOpenExport,
+      onDownloadSingle,
+      streamUrlBuilder = (url) => programmeApi.buildVideoStreamUrl(url),
+      downloadUrlBuilder = (url, filename) =>
+        programmeApi.buildVideoDownloadUrl(url, filename),
+      createPlayer = defaultCreateArtplayer,
+      className,
+    },
+    ref,
+  ) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const playerRef = useRef<CinemaPlayerInstance | null>(null);
+    const lastSavedAtRef = useRef<number>(0);
+    const lastPositionRef = useRef<{ time: number; duration: number }>({
+      time: 0,
+      duration: 0,
+    });
+    const hasResumedRef = useRef<boolean>(false);
+
+    // Select primitive preference fields so React 19 + Zustand v5 stay stable.
+    const playbackRate = usePreferencesStore((state) => state.playbackRate);
+    const autoPlayNext = usePreferencesStore((state) => state.autoPlayNext);
+    const updatePreferences = usePreferencesStore((state) => state.update);
+
+    const [activeQuality, setActiveQuality] = useState<CinemaQuality>('hd');
+    const [mediaError, setMediaError] = useState<boolean>(false);
+    const [retryNonce, setRetryNonce] = useState<number>(0);
+    const [trackedContentId, setTrackedContentId] = useState<string | null>(
+      content?.id ?? null,
+    );
+
+    // Reset quality and error state synchronously when switching episodes so
+    // the new video never flashes a stale error overlay for a single frame.
+    const nextContentId = content?.id ?? null;
+    if (nextContentId !== trackedContentId) {
+      setTrackedContentId(nextContentId);
+      setActiveQuality('hd');
+      setMediaError(false);
+    }
+
+    // Keep latest callbacks/preferences in refs so Artplayer listeners never
+    // trigger unnecessary player teardown/re-creation.
+    const latestRef = useRef({
+      programmeId,
+      programmeName,
+      dateId,
+      broadcastDate,
+      content,
+      hasNext,
+      onNext,
+      playbackRate,
+      autoPlayNext,
+      updatePreferences,
+    });
+
+    useEffect(() => {
+      latestRef.current = {
+        programmeId,
+        programmeName,
+        dateId,
+        broadcastDate,
+        content,
+        hasNext,
+        onNext,
+        playbackRate,
+        autoPlayNext,
+        updatePreferences,
+      };
+    }, [
+      programmeId,
+      programmeName,
+      dateId,
+      broadcastDate,
+      content,
+      hasNext,
+      onNext,
+      playbackRate,
+      autoPlayNext,
+      updatePreferences,
+    ]);
+
+    const hasStandardQuality = Boolean(content?.standardVideoUrl);
+    const isPlayable = Boolean(content && content.playable && content.videoUrl);
+
+    const hdStreamUrl = useMemo(() => {
+      if (!content?.videoUrl) {
+        return null;
+      }
+      return streamUrlBuilder(content.videoUrl);
+    }, [content?.videoUrl, streamUrlBuilder]);
+
+    const sdStreamUrl = useMemo(() => {
+      if (!content?.standardVideoUrl) {
+        return null;
+      }
+      return streamUrlBuilder(content.standardVideoUrl);
+    }, [content?.standardVideoUrl, streamUrlBuilder]);
+
+    const filenamePreview = useMemo(() => {
+      if (!content) {
+        return null;
+      }
+      return sanitizeVideoFilename(content.title, broadcastDate);
+    }, [content, broadcastDate]);
+
+    const persistProgress = useCallback(
+      (timeSeconds: number, durationSeconds: number, force: boolean) => {
+        const snapshot = latestRef.current;
+        const activeContent = snapshot.content;
+        if (!activeContent || !activeContent.videoUrl) {
+          return;
+        }
+
+        const safeTime = Number.isFinite(timeSeconds) ? Math.max(0, timeSeconds) : 0;
+        const safeDuration = Number.isFinite(durationSeconds)
+          ? Math.max(0, durationSeconds)
+          : 0;
+
+        if (safeTime <= 0 && safeDuration <= 0) {
+          return;
+        }
+
+        const now = Date.now();
+        if (!force && now - lastSavedAtRef.current < PROGRESS_SAVE_INTERVAL_MS) {
+          return;
+        }
+
+        lastSavedAtRef.current = now;
+        useWatchHistoryStore.getState().record({
+          programmeId: snapshot.programmeId,
+          programmeName: snapshot.programmeName,
+          dateId: snapshot.dateId,
+          date: snapshot.broadcastDate ?? '',
+          contentId: activeContent.id,
+          title: activeContent.title,
+          coverUrl: activeContent.coverUrl,
+          videoUrl: activeContent.videoUrl,
+          positionSeconds: safeTime,
+          durationSeconds: safeDuration,
+        });
+      },
+      [],
+    );
+
+    // Mount and tear down Artplayer cleanly whenever the active playable item
+    // or retry nonce changes. Quality switches use `switchQuality()` in-place.
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container || !content || !isPlayable || !hdStreamUrl) {
+        playerRef.current = null;
+        return;
+      }
+
+      hasResumedRef.current = false;
+      lastSavedAtRef.current = 0;
+      lastPositionRef.current = { time: 0, duration: 0 };
+
+      const qualityList = sdStreamUrl
+        ? [
+            { default: true, html: '原画', url: hdStreamUrl },
+            { default: false, html: '标清', url: sdStreamUrl },
+          ]
+        : [];
+
+      const option: ArtplayerOption = {
+        container,
+        url: hdStreamUrl,
+        ...(content.coverUrl ? { poster: content.coverUrl } : {}),
+        lang: 'zh-cn',
+        theme: PLAYBACK_THEME_ACCENT,
+        pip: true,
+        fullscreen: true,
+        fullscreenWeb: true,
+        miniProgressBar: true,
+        setting: true,
+        playbackRate: true,
+        hotkey: false,
+        playsInline: true,
+        mutex: true,
+        backdrop: true,
+        ...(qualityList.length > 0 ? { quality: qualityList } : {}),
+      };
+
+      const instance = createPlayer(option);
+      playerRef.current = instance;
+
+      // Sync persisted speed preference onto the newly created player.
+      instance.playbackRate = latestRef.current.playbackRate;
+
+      const handleLoadedMetadata = () => {
+        const duration = instance.duration;
+        lastPositionRef.current.duration = duration;
+
+        if (hasResumedRef.current) {
+          return;
+        }
+        hasResumedRef.current = true;
+
+        const savedEntry = useWatchHistoryStore
+          .getState()
+          .entries.find((entry) => entry.contentId === content.id);
+
+        if (
+          savedEntry &&
+          savedEntry.positionSeconds > MINIMUM_RESUME_SECONDS &&
+          !savedEntry.completed
+        ) {
+          const maxSeek = duration > 0 ? Math.max(0, duration - 1) : savedEntry.positionSeconds;
+          const targetSeconds = Math.min(savedEntry.positionSeconds, maxSeek);
+          instance.setCurrentTime(targetSeconds);
+          lastPositionRef.current.time = targetSeconds;
+
+          appToaster.create({
+            type: 'info',
+            title: `已恢复至 ${formatPlaybackTime(targetSeconds)}`,
+          });
+        }
+      };
+
+      const handleTimeUpdate = () => {
+        const time = instance.currentTime;
+        const duration = instance.duration;
+        lastPositionRef.current = { time, duration };
+        persistProgress(time, duration, false);
+      };
+
+      const handlePause = () => {
+        const time = instance.currentTime;
+        const duration = instance.duration;
+        lastPositionRef.current = { time, duration };
+        persistProgress(time, duration, true);
+      };
+
+      const handleEnded = () => {
+        const duration = Math.max(instance.duration, instance.currentTime);
+        lastPositionRef.current = { time: duration, duration };
+        persistProgress(duration, duration, true);
+
+        const snapshot = latestRef.current;
+        if (snapshot.autoPlayNext && snapshot.hasNext && snapshot.onNext) {
+          snapshot.onNext();
+        }
+      };
+
+      const handleRateChange = () => {
+        const nextRate = instance.playbackRate;
+        if (
+          Number.isFinite(nextRate) &&
+          nextRate >= 0.5 &&
+          nextRate <= 4 &&
+          nextRate !== latestRef.current.playbackRate
+        ) {
+          latestRef.current.updatePreferences({ playbackRate: nextRate });
+        }
+      };
+
+      const handleError = () => {
+        setMediaError(true);
+      };
+
+      instance.on('video:loadedmetadata', handleLoadedMetadata);
+      instance.on('video:timeupdate', handleTimeUpdate);
+      instance.on('video:pause', handlePause);
+      instance.on('video:ended', handleEnded);
+      instance.on('video:ratechange', handleRateChange);
+      instance.on('video:error', handleError);
+
+      // Listen directly on the underlying `<video>` node so native media errors
+      // (including 404/expired CDN streams and test-dispatched events) always
+      // trigger the recovery overlay immediately without reconnect delay.
+      const videoEl = instance.video;
+      if (videoEl) {
+        videoEl.addEventListener('error', handleError);
+      }
+
+      return () => {
+        if (videoEl) {
+          videoEl.removeEventListener('error', handleError);
+        }
+
+        if (lastPositionRef.current.time > 0) {
+          persistProgress(
+            lastPositionRef.current.time,
+            lastPositionRef.current.duration,
+            true,
+          );
+        }
+
+        instance.destroy();
+        playerRef.current = null;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+      content?.id,
+      isPlayable,
+      hdStreamUrl,
+      sdStreamUrl,
+      retryNonce,
+      createPlayer,
+      persistProgress,
+    ]);
+
+    // Push external preference changes (e.g. cross-tab sync) onto the active player.
+    useEffect(() => {
+      const instance = playerRef.current;
+      if (instance && instance.playbackRate !== playbackRate) {
+        instance.playbackRate = playbackRate;
+      }
+    }, [playbackRate]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        togglePlay() {
+          playerRef.current?.togglePlay();
+        },
+        seekBy(deltaSeconds: number) {
+          const instance = playerRef.current;
+          if (!instance) {
+            return;
+          }
+          const duration = instance.duration;
+          const target =
+            duration > 0
+              ? clamp(instance.currentTime + deltaSeconds, 0, duration)
+              : Math.max(0, instance.currentTime + deltaSeconds);
+          instance.setCurrentTime(target);
+        },
+        adjustVolume(delta: number) {
+          const instance = playerRef.current;
+          if (!instance) {
+            return;
+          }
+          const nextVolume = clamp(instance.volume + delta, 0, 1);
+          instance.setVolume(nextVolume);
+          if (nextVolume > 0 && instance.muted) {
+            instance.setMuted(false);
+          }
+        },
+        toggleMute() {
+          const instance = playerRef.current;
+          if (!instance) {
+            return;
+          }
+          instance.setMuted(!instance.muted);
+        },
+        toggleFullscreen() {
+          playerRef.current?.toggleFullscreen();
+        },
+      }),
+      [],
+    );
+
+    const handleQualitySelect = (quality: CinemaQuality) => {
+      if (quality === activeQuality) {
+        return;
+      }
+
+      const targetUrl = quality === 'sd' ? sdStreamUrl : hdStreamUrl;
+      if (!targetUrl) {
+        return;
+      }
+
+      setActiveQuality(quality);
+      setMediaError(false);
+      playerRef.current?.switchQuality(targetUrl);
+      appToaster.create({
+        type: 'info',
+        title: quality === 'sd' ? '已切换至标清画质' : '已切换至原画画质',
+      });
+    };
+
+    const handleRetryClick = () => {
+      if (!isPlayable) {
+        onRetry?.();
+        return;
+      }
+
+      setMediaError(false);
+      setRetryNonce((prev) => prev + 1);
+    };
+
+    const handleDownloadVideo = () => {
+      if (!content || !content.videoUrl || !filenamePreview) {
+        return;
+      }
+
+      if (onDownloadSingle) {
+        onDownloadSingle(content, filenamePreview);
+        return;
+      }
+
+      const downloadUrl = downloadUrlBuilder(content.videoUrl, filenamePreview);
+      triggerBrowserDownload(downloadUrl, filenamePreview);
+      appToaster.create({
+        type: 'success',
+        title: '已开始下载视频',
+        description: filenamePreview,
+      });
+    };
+
+    const formattedPubTime = formatMetadataTime(content?.pubTime ?? null);
+    const showUnavailableOverlay = Boolean(content && !isPlayable);
+    const showErrorOverlay = Boolean(content && isPlayable && mediaError);
+
+    return (
+      <div className={[styles.root, className].filter(Boolean).join(' ')}>
+        <div className={styles.stage}>
+          {content && isPlayable && (
+            <div ref={containerRef} className={styles.playerMount} />
+          )}
+
+          {!content && (
+            <div className={styles.emptyStage}>
+              <div className={styles.emptyIcon}>
+                <Film size={28} aria-hidden="true" />
+              </div>
+              <p className={styles.emptyTitle}>请选择一条节目开始播放</p>
+              <p className={styles.emptyDesc}>
+                可从播出日期导航切换往期回看，或在右侧节目列表中点选内容。
+              </p>
+            </div>
+          )}
+
+          {(showUnavailableOverlay || showErrorOverlay) && (
+            <div className={styles.overlay} role="alert">
+              <div className={styles.overlayIcon}>
+                <AlertCircle size={28} aria-hidden="true" />
+              </div>
+              <h2 className={styles.overlayTitle}>
+                {showUnavailableOverlay ? '该视频暂不可播放' : '视频播放失败'}
+              </h2>
+              <p className={styles.overlayDesc}>
+                {showUnavailableOverlay
+                  ? '该条历史节目缺少有效视频地址或已下线，可以尝试重新加载或继续观看下一条。'
+                  : '视频地址可能已过期（如早期历史归档）或暂时无法连接，请重试或切换至下一条。'}
+              </p>
+
+              <div className={styles.overlayActions}>
+                <Button
+                  variant="primary"
+                  pill
+                  size="sm"
+                  leftIcon={<RotateCcw size={15} aria-hidden="true" />}
+                  onClick={handleRetryClick}
+                >
+                  重试
+                </Button>
+
+                {hasNext && onNext && (
+                  <Button
+                    variant="secondary"
+                    pill
+                    size="sm"
+                    className={styles.overlaySecondaryBtn}
+                    leftIcon={<SkipForward size={15} aria-hidden="true" />}
+                    onClick={onNext}
+                  >
+                    下一条
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {content && (
+          <div className={styles.metaPanel}>
+            <div className={styles.metaHeader}>
+              <div className={styles.titleBlock}>
+                <h1 className={styles.title}>{content.title}</h1>
+                <div className={styles.metaRow}>
+                  {formattedPubTime && (
+                    <span className={styles.metaItem}>{formattedPubTime}</span>
+                  )}
+                  {filenamePreview && (
+                    <span
+                      className={styles.filenameChip}
+                      title={`保存文件名：${filenamePreview}`}
+                    >
+                      {filenamePreview}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className={styles.controlsCluster}>
+                {hasStandardQuality && (
+                  <div
+                    className={styles.qualitySwitch}
+                    role="group"
+                    aria-label="画质选择"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={activeQuality === 'hd'}
+                      className={
+                        activeQuality === 'hd'
+                          ? `${styles.qualityPill} ${styles.qualityPillActive}`
+                          : styles.qualityPill
+                      }
+                      onClick={() => handleQualitySelect('hd')}
+                    >
+                      原画
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeQuality === 'sd'}
+                      className={
+                        activeQuality === 'sd'
+                          ? `${styles.qualityPill} ${styles.qualityPillActive}`
+                          : styles.qualityPill
+                      }
+                      onClick={() => handleQualitySelect('sd')}
+                    >
+                      标清
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  aria-pressed={autoPlayNext}
+                  className={
+                    autoPlayNext
+                      ? `${styles.togglePill} ${styles.togglePillActive}`
+                      : styles.togglePill
+                  }
+                  onClick={() =>
+                    updatePreferences({ autoPlayNext: !autoPlayNext })
+                  }
+                >
+                  <span className={styles.toggleDot} aria-hidden="true" />
+                  <span>自动连播</span>
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.actionsBar}>
+              <Button
+                variant="primary"
+                pill
+                size="md"
+                disabled={!isPlayable}
+                leftIcon={<Download size={16} aria-hidden="true" />}
+                onClick={handleDownloadVideo}
+              >
+                下载视频
+              </Button>
+
+              <Button
+                variant="secondary"
+                pill
+                size="md"
+                disabled={!isPlayable}
+                leftIcon={<FileCode2 size={16} aria-hidden="true" />}
+                onClick={() => onOpenExport?.(content)}
+              >
+                下载命令
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  },
+);
