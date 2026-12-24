@@ -422,7 +422,6 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
               position: 'right',
               index: 10,
               html: activeQualityRef.current === 'sd' ? '标清' : '原画',
-              tooltip: '画质',
               selector: [
                 {
                   default: activeQualityRef.current === 'hd',
