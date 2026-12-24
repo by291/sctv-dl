@@ -80,7 +80,7 @@ export function DateNavigator({
         role="status"
         aria-label="正在加载播出日期"
       >
-        <Skeleton width={196} height={36} radius="pill" />
+        <Skeleton width="100%" height={36} radius="sm" />
       </div>
     );
   }
@@ -101,49 +101,51 @@ export function DateNavigator({
       className={[styles.root, className].filter(Boolean).join(' ')}
       aria-label="播出日期导航"
     >
-      <div className={styles.controlGroup}>
-        <button
-          type="button"
-          className={styles.stepButton}
-          disabled={!olderEntry}
-          onClick={() => olderEntry && onSelectDateId(olderEntry.id)}
-          aria-label="前一天"
-          title="前一天"
-        >
-          <ChevronLeft size={16} aria-hidden="true" />
-        </button>
+      <div className={styles.primaryRow}>
+        <div className={styles.controlGroup}>
+          <button
+            type="button"
+            className={styles.stepButton}
+            disabled={!olderEntry}
+            onClick={() => olderEntry && onSelectDateId(olderEntry.id)}
+            aria-label="前一天"
+            title="前一天"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
 
-        <HistoricalCalendarPopover
-          dateIndex={dateIndex}
-          activeDate={activeDate}
-          triggerLabel={activeDate ?? '选择日期'}
-          onSelectDate={handleSelectIsoDate}
-          className={styles.calendarTrigger}
-        />
+          <HistoricalCalendarPopover
+            dateIndex={dateIndex}
+            activeDate={activeDate}
+            triggerLabel={activeDate ?? '选择日期'}
+            onSelectDate={handleSelectIsoDate}
+            className={styles.calendarTrigger}
+          />
 
-        <button
-          type="button"
-          className={styles.stepButton}
-          disabled={!newerEntry}
-          onClick={() => newerEntry && onSelectDateId(newerEntry.id)}
-          aria-label="后一天"
-          title="后一天"
-        >
-          <ChevronRight size={16} aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            className={styles.stepButton}
+            disabled={!newerEntry}
+            onClick={() => newerEntry && onSelectDateId(newerEntry.id)}
+            aria-label="后一天"
+            title="后一天"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        {isHistoricalDate && latestEntry && (
+          <button
+            type="button"
+            className={styles.jumpLatestButton}
+            onClick={() => onSelectDateId(latestEntry.id)}
+            title="回到最新一期"
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            <span>最新</span>
+          </button>
+        )}
       </div>
-
-      {isHistoricalDate && latestEntry && (
-        <button
-          type="button"
-          className={styles.jumpLatestButton}
-          onClick={() => onSelectDateId(latestEntry.id)}
-          title="回到最新一期"
-        >
-          <RotateCcw size={13} aria-hidden="true" />
-          <span>最新</span>
-        </button>
-      )}
 
       {activeEditions.length > 1 && (
         <div

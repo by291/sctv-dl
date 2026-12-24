@@ -439,6 +439,7 @@ export function WatchView({
                 dateId={resolvedDateId ?? ''}
                 broadcastDate={activeDate}
                 content={activeContent}
+                loading={datesQuery.isPending || contentsQuery.isPending}
                 hasNext={Boolean(nextPlayableContent)}
                 onNext={handlePlayNext}
                 onRetry={() => void contentsQuery.refetch()}
@@ -451,7 +452,6 @@ export function WatchView({
               <div className={styles.episodePod}>
                 <div className={styles.podListWrap}>
                   <EpisodesSection
-                    key={resolvedDateId ?? 'none'}
                     contents={contents}
                     layout="side"
                     activeContentId={activeContent?.id ?? null}

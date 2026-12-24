@@ -130,13 +130,16 @@
   background-color: rgba(255, 255, 255, 0.2);
 }
 
-/* Elevated info & download card sitting cleanly below the video stage. */
+/* Elevated info & download card sitting cleanly below the video stage.
+ * Fixed single-line title + steady min-height prevent column height jitter
+ * across episode and broadcast-date switches. */
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-4);
+  min-height: 78px;
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
   background-color: var(--bg-surface);
@@ -159,7 +162,7 @@
   letter-spacing: -0.02em;
   color: var(--text-primary);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
@@ -167,6 +170,8 @@
 
 .metaItem {
   font-size: var(--text-xs);
+  line-height: 1.5;
+  min-height: 18px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

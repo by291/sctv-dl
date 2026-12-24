@@ -26,6 +26,7 @@ import { programmeApi } from '../../services/api/programme-api.js';
 import { usePreferencesStore } from '../../services/storage/preferences-store.js';
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
 import { Button } from '../../ui/Button.js';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { appToaster } from '../../ui/Toaster.js';
 import { triggerBrowserDownload } from '../downloads/download-utils.js';
 import { formatPlaybackTime } from '../history/watch-progress.js';
@@ -92,6 +93,8 @@ export interface CinemaPlayerProps {
   broadcastDate: string | null;
   /** Active clip or full episode to render, or `null` when none is selected. */
   content: ProgrammeContent | null;
+  /** True while the active date or episode list is fetching so the stage & info bar keep steady dimensions. */
+  loading?: boolean | undefined;
   /** Whether a subsequent playable episode exists for `下一条` / auto-play-next. */
   hasNext?: boolean | undefined;
   /** Advances playback to the next playable episode. */
@@ -209,6 +212,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       dateId,
       broadcastDate,
       content,
+      loading = false,
       hasNext = false,
       onNext,
       hideTitle = false,
@@ -746,7 +750,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
             <div ref={containerRef} className={styles.playerMount} />
           )}
 
-          {!content && (
+          {!content && !loading && (
             <div className={styles.emptyStage}>
               <div className={styles.emptyIcon}>
                 <Film size={28} aria-hidden="true" />
@@ -797,13 +801,26 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
           )}
         </div>
 
-        {content && (
+        {/* Keep the info & action card mounted with steady height while loading
+         * new broadcast dates so neither the left nor right column jumps. */}
+        {(content || loading) && (
           <div className={styles.toolbar}>
             {!hideTitle && (
               <div className={styles.titleBlock}>
-                <h1 className={styles.title}>{content.title}</h1>
-                {formattedPubTime && (
-                  <span className={styles.metaItem}>{formattedPubTime}</span>
+                {content ? (
+                  <>
+                    <h1 className={styles.title} title={content.title}>
+                      {content.title}
+                    </h1>
+                    <span className={styles.metaItem}>
+                      {formattedPubTime ?? '\u00A0'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Skeleton width="62%" height={24} radius="sm" />
+                    <Skeleton width={132} height={14} radius="sm" />
+                  </>
                 )}
               </div>
             )}
@@ -827,7 +844,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   size="sm"
                   disabled={!isPlayable}
                   leftIcon={<FileCode2 size={15} aria-hidden="true" />}
-                  onClick={() => onOpenExport?.(content)}
+                  onClick={() => content && onOpenExport?.(content)}
                 >
                   下载命令
                 </Button>
@@ -836,6 +853,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   variant="ghost"
                   pill
                   size="sm"
+                  disabled={!content}
                   leftIcon={
                     linkCopied ? (
                       <Check size={15} aria-hidden="true" />

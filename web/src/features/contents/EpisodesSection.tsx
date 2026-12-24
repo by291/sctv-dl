@@ -72,7 +72,7 @@ export interface EpisodesSectionProps {
 }
 
 const FULL_EPISODE_PATTERN = /完整版|全集/;
-const TOOLTIP_MIN_TITLE_LENGTH = 16;
+const TOOLTIP_MIN_TITLE_LENGTH = 24;
 const SIDE_SKELETON_COUNT = 6;
 const CINEMA_SKELETON_COUNT = 8;
 
@@ -367,9 +367,14 @@ export function EpisodesSection({
           description="可以切换其他日期或通过历史日历查看往期节目。"
         />
       ) : (
-        <ul
-          className={layout === 'side' ? styles.sideList : styles.cinemaGrid}
+        <div
+          className={
+            layout === 'side' ? styles.sideListViewport : styles.cinemaListWrap
+          }
         >
+          <ul
+            className={layout === 'side' ? styles.sideList : styles.cinemaGrid}
+          >
           {contents.map((item) => {
             const isPlayable = item.playable;
             const isActive = item.id === activeContentId;
@@ -606,7 +611,8 @@ export function EpisodesSection({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
       )}
     </section>
   );

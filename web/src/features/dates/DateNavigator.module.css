@@ -1,18 +1,27 @@
 .root {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--space-2);
   width: 100%;
   min-width: 0;
 }
 
+/* Keep the date stepper and optional "最新" shortcut on a single fixed-height
+ * row so navigating to historical dates never wraps onto a second line. */
+.primaryRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+}
+
 .controlGroup {
   display: inline-flex;
   align-items: center;
-  width: 100%;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   height: 36px;
   padding: 2px;
   border-radius: var(--radius-sm);
@@ -47,6 +56,7 @@
 
 .calendarTrigger {
   flex: 1 1 auto;
+  min-width: 0;
   height: 30px;
   padding: 0 var(--space-2);
   font-size: var(--text-sm);
@@ -57,9 +67,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 30px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-xs);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
   background-color: var(--accent-soft);
   color: var(--accent);
   font-size: var(--text-xs);
