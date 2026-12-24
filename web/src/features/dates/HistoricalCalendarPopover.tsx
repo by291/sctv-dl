@@ -56,12 +56,12 @@ function toIsoDateKey(dateValue: DateValue): string {
 }
 
 /**
- * Minimal historical broadcast calendar built with Ark UI `Popover` and
- * `DatePicker`.
+ * Historical broadcast calendar built with Ark UI `Popover` + `DatePicker`
+ * native multi-view drill-down (`day` -> `month` -> `year`).
  *
  * Uses O(1) lookups against `dateIndex.availableDateSet` so unavailable dates
- * across 3,400+ archive days are disabled instantaneously, with clean inline
- * year and month selectors for direct historical jumps.
+ * across 3,400+ archive days are disabled instantaneously without native
+ * browser `<select>` menus.
  */
 export function HistoricalCalendarPopover({
   dateIndex,
@@ -80,8 +80,8 @@ export function HistoricalCalendarPopover({
     [activeDate, dateIndex.latestDate],
   );
 
-  // Track calendar month/year navigation independently from the selected date
-  // so changing YearSelect or MonthSelect browses freely before picking a day.
+  // Track calendar focus independently from selection so drilling through
+  // year -> month -> day browses freely before picking an actual broadcast day.
   const [focusedValue, setFocusedValue] = useState<DateValue | undefined>(
     fallbackFocusDate,
   );
@@ -158,6 +158,7 @@ export function HistoricalCalendarPopover({
           <Popover.Content className={styles.content} aria-label="历史播出日历">
             <DatePicker.Root
               inline
+              fixedWeeks
               locale="zh-CN"
               startOfWeek={1}
               selectionMode="single"
@@ -172,47 +173,41 @@ export function HistoricalCalendarPopover({
                 !dateIndex.availableDateSet.has(toIsoDateKey(date))
               }
               translations={{
-                yearSelect: '选择年份',
-                monthSelect: '选择月份',
-                prevTrigger: () => '上个月',
-                nextTrigger: () => '下个月',
+                prevTrigger: (view) =>
+                  view === 'day'
+                    ? '上个月'
+                    : view === 'month'
+                      ? '上一年'
+                      : '上一年代',
+                nextTrigger: (view) =>
+                  view === 'day'
+                    ? '下个月'
+                    : view === 'month'
+                      ? '下一年'
+                      : '下一年代',
+                viewTrigger: (view) =>
+                  view === 'day' ? '切换月份视图' : '切换年份视图',
               }}
               className={styles.datePicker}
             >
               <DatePicker.Content className={styles.calendarSurface}>
+                {/* 1. Day View */}
                 <DatePicker.View view="day" className={styles.view}>
                   <DatePicker.ViewControl className={styles.viewControl}>
-                    <DatePicker.PrevTrigger
-                      className={styles.navButton}
-                      aria-label="上个月"
-                    >
+                    <DatePicker.PrevTrigger className={styles.navButton}>
                       <ChevronLeft size={16} aria-hidden="true" />
                     </DatePicker.PrevTrigger>
 
-                    <div className={styles.selectGroup}>
-                      <div className={styles.selectWrap}>
-                        <DatePicker.YearSelect className={styles.select} />
-                        <ChevronDown
-                          size={12}
-                          className={styles.selectChevron}
-                          aria-hidden="true"
-                        />
-                      </div>
+                    <DatePicker.ViewTrigger className={styles.viewTrigger}>
+                      <DatePicker.RangeText />
+                      <ChevronDown
+                        size={13}
+                        className={styles.viewChevron}
+                        aria-hidden="true"
+                      />
+                    </DatePicker.ViewTrigger>
 
-                      <div className={styles.selectWrap}>
-                        <DatePicker.MonthSelect className={styles.select} />
-                        <ChevronDown
-                          size={12}
-                          className={styles.selectChevron}
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </div>
-
-                    <DatePicker.NextTrigger
-                      className={styles.navButton}
-                      aria-label="下个月"
-                    >
+                    <DatePicker.NextTrigger className={styles.navButton}>
                       <ChevronRight size={16} aria-hidden="true" />
                     </DatePicker.NextTrigger>
                   </DatePicker.ViewControl>
@@ -269,14 +264,110 @@ export function HistoricalCalendarPopover({
                     )}
                   </DatePicker.Context>
                 </DatePicker.View>
+
+                {/* 2. Month View (click `2026年12月` to switch here) */}
+                <DatePicker.View view="month" className={styles.view}>
+                  <DatePicker.ViewControl className={styles.viewControl}>
+                    <DatePicker.PrevTrigger className={styles.navButton}>
+                      <ChevronLeft size={16} aria-hidden="true" />
+                    </DatePicker.PrevTrigger>
+
+                    <DatePicker.ViewTrigger className={styles.viewTrigger}>
+                      <DatePicker.RangeText />
+                      <ChevronDown
+                        size={13}
+                        className={styles.viewChevron}
+                        aria-hidden="true"
+                      />
+                    </DatePicker.ViewTrigger>
+
+                    <DatePicker.NextTrigger className={styles.navButton}>
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </DatePicker.NextTrigger>
+                  </DatePicker.ViewControl>
+
+                  <DatePicker.Context>
+                    {(datePicker) => (
+                      <DatePicker.Table className={styles.gridTable}>
+                        <DatePicker.TableBody>
+                          {datePicker
+                            .getMonthsGrid({ columns: 3, format: 'short' })
+                            .map((months, rowIndex) => (
+                              <DatePicker.TableRow key={rowIndex}>
+                                {months.map((month, colIndex) => (
+                                  <DatePicker.TableCell
+                                    key={colIndex}
+                                    value={month.value}
+                                    className={styles.gridCell}
+                                  >
+                                    <DatePicker.TableCellTrigger
+                                      className={styles.gridTrigger}
+                                    >
+                                      {month.label}
+                                    </DatePicker.TableCellTrigger>
+                                  </DatePicker.TableCell>
+                                ))}
+                              </DatePicker.TableRow>
+                            ))}
+                        </DatePicker.TableBody>
+                      </DatePicker.Table>
+                    )}
+                  </DatePicker.Context>
+                </DatePicker.View>
+
+                {/* 3. Year View (click `2026年` inside Month View to switch here) */}
+                <DatePicker.View view="year" className={styles.view}>
+                  <DatePicker.ViewControl className={styles.viewControl}>
+                    <DatePicker.PrevTrigger className={styles.navButton}>
+                      <ChevronLeft size={16} aria-hidden="true" />
+                    </DatePicker.PrevTrigger>
+
+                    <span className={styles.rangeLabel}>
+                      <DatePicker.RangeText />
+                    </span>
+
+                    <DatePicker.NextTrigger className={styles.navButton}>
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </DatePicker.NextTrigger>
+                  </DatePicker.ViewControl>
+
+                  <DatePicker.Context>
+                    {(datePicker) => (
+                      <DatePicker.Table className={styles.gridTable}>
+                        <DatePicker.TableBody>
+                          {datePicker
+                            .getYearsGrid({ columns: 3 })
+                            .map((years, rowIndex) => (
+                              <DatePicker.TableRow key={rowIndex}>
+                                {years.map((year, colIndex) => (
+                                  <DatePicker.TableCell
+                                    key={colIndex}
+                                    value={year.value}
+                                    className={styles.gridCell}
+                                  >
+                                    <DatePicker.TableCellTrigger
+                                      className={styles.gridTrigger}
+                                    >
+                                      {year.label}
+                                    </DatePicker.TableCellTrigger>
+                                  </DatePicker.TableCell>
+                                ))}
+                              </DatePicker.TableRow>
+                            ))}
+                        </DatePicker.TableBody>
+                      </DatePicker.Table>
+                    )}
+                  </DatePicker.Context>
+                </DatePicker.View>
               </DatePicker.Content>
             </DatePicker.Root>
 
-            {dateIndex.latestDate && !isAlreadyLatest && (
+            {dateIndex.latestDate && (
               <div className={styles.footer}>
                 <button
                   type="button"
                   className={styles.latestButton}
+                  disabled={isAlreadyLatest}
                   onClick={handleJumpLatest}
                 >
                   回到最新（{dateIndex.latestDate}）

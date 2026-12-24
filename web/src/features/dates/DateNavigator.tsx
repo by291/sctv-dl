@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
 import type { BroadcastDate } from '@sctv/core';
 
@@ -31,11 +31,10 @@ export interface DateNavigatorProps {
 }
 
 /**
- * Compact inline broadcast date switcher designed to sit directly inside the
- * watch page top bar without consuming an extra row:
+ * Compact inline broadcast date switcher:
  * - Previous / next broadcast-day arrows (`前一天` / `后一天`)
  * - Active date trigger (`YYYY-MM-DD`) opening the 10-year {@link HistoricalCalendarPopover}
- * - Conditional `最新` shortcut when browsing historical archives
+ *   (which houses the "回到最新" footer shortcut so this bar never shifts width)
  * - Conditional multi-edition selector (`第 1 档` / `第 2 档`) when a calendar
  *   day contains multiple upstream `dateId` records.
  */
@@ -64,14 +63,6 @@ export function DateNavigator({
 
   const olderEntry = findAdjacentBroadcastDate(dateIndex, activeDate, 'older');
   const newerEntry = findAdjacentBroadcastDate(dateIndex, activeDate, 'newer');
-  const latestEntry = dateIndex.latestDate
-    ? (dateIndex.byDate.get(dateIndex.latestDate)?.[0] ?? null)
-    : null;
-
-  const isHistoricalDate =
-    dateIndex.latestDate !== null &&
-    activeDate !== null &&
-    activeDate !== dateIndex.latestDate;
 
   if (loading) {
     return (
@@ -133,18 +124,6 @@ export function DateNavigator({
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
-
-        {isHistoricalDate && latestEntry && (
-          <button
-            type="button"
-            className={styles.jumpLatestButton}
-            onClick={() => onSelectDateId(latestEntry.id)}
-            title="回到最新一期"
-          >
-            <RotateCcw size={13} aria-hidden="true" />
-            <span>最新</span>
-          </button>
-        )}
       </div>
 
       {activeEditions.length > 1 && (

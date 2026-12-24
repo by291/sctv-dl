@@ -168,8 +168,14 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
     await user.click(screen.getByRole('button', { name: '后一天' }));
     expect(onSelectDateId).toHaveBeenCalledWith('10790');
 
-    // Jump-to-latest pill appears while browsing a historical date.
-    await user.click(screen.getByRole('button', { name: '最新' }));
+    // Jump-to-latest lives inside the calendar popover footer so the bar width never shifts.
+    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
+    const historyDialog = await screen.findByRole('dialog');
+    const jumpLatestButton = within(historyDialog).getByRole('button', {
+      name: /回到最新/,
+    });
+    expect(jumpLatestButton).not.toBeDisabled();
+    await user.click(jumpLatestButton);
     expect(onSelectDateId).toHaveBeenLastCalledWith('10790');
 
     rerender(
@@ -180,8 +186,14 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: '最新' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '后一天' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
+    const latestDialog = await screen.findByRole('dialog');
+    expect(
+      within(latestDialog).getByRole('button', { name: /回到最新/ }),
+    ).toBeDisabled();
+    await user.keyboard('{Escape}');
+
     await user.click(screen.getByRole('button', { name: '前一天' }));
     expect(onSelectDateId).toHaveBeenLastCalledWith('1');
   });
@@ -230,7 +242,7 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
     });
   });
 
-  it('allows jumping across historical years via YearSelect in the calendar popover', async () => {
+  it('allows jumping across historical years via Ark UI month/year drill-down views', async () => {
     const user = userEvent.setup();
     const onSelectDateId = vi.fn();
 
@@ -245,11 +257,17 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
     await user.click(screen.getByRole('button', { name: '选择播出日期' }));
     const dialog = await screen.findByRole('dialog');
 
-    const yearSelect = within(dialog).getByLabelText('选择年份');
-    await user.selectOptions(yearSelect, '2017');
+    // Day view -> Month view -> Year view inside Ark UI DatePicker (no native <select>).
+    await user.click(within(dialog).getByRole('button', { name: '2021年6月' }));
+    await user.click(within(dialog).getByRole('button', { name: '2021年' }));
 
-    const monthSelect = within(dialog).getByLabelText('选择月份');
-    await user.selectOptions(monthSelect, '7');
+    // If 2017 is in the previous decade grid, step back one decade.
+    if (!within(dialog).queryByRole('button', { name: /2017/ })) {
+      await user.click(within(dialog).getByRole('button', { name: '上一年代' }));
+    }
+
+    await user.click(within(dialog).getByRole('button', { name: /2017/ }));
+    await user.click(within(dialog).getByRole('button', { name: /7月/ }));
 
     const targetTrigger = dialog.querySelector(
       '[role="button"][data-value="2017-07-01"]',
