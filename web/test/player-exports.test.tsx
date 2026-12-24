@@ -29,7 +29,7 @@ import type { PlayerShortcutHandlers } from '../src/features/player/use-player-s
 import { programmeApi } from '../src/services/api/programme-api.js';
 import { usePreferencesStore } from '../src/services/storage/preferences-store.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
-import { AppToaster } from '../src/ui/Toaster.js';
+import { AppToaster, appToaster } from '../src/ui/Toaster.js';
 
 const HD_CONTENT: ProgrammeContent = {
   id: 'c-hd',
@@ -83,6 +83,7 @@ interface FakePlayerHarness {
     option: Parameters<CinemaPlayerFactory>[0];
     url: string;
     switchedUrls: string[];
+    readonly playbackRate: number;
     setPlaybackRate: (rate: number) => void;
     emit: (event: string, ...args: unknown[]) => void;
     destroy: ReturnType<typeof vi.fn>;
@@ -120,6 +121,9 @@ function createFakePlayerHarness(): FakePlayerHarness {
       option,
       url: option.url,
       switchedUrls: [] as string[],
+      get playbackRate() {
+        return playbackRate;
+      },
       setPlaybackRate(rate: number) {
         playbackRate = rate;
       },
@@ -587,6 +591,107 @@ describe('CinemaPlayer', () => {
     });
     expect(usePreferencesStore.getState().playbackRate).toBe(2);
   });
+
+  it('preserves persisted playbackRate across quality switch resets before loadedmetadata', async () => {
+    const user = userEvent.setup();
+    const harness = createFakePlayerHarness();
+    usePreferencesStore.getState().update({ playbackRate: 1.5 });
+
+    render(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    const playerRecord = harness.instances[0]!;
+    act(() => {
+      playerRecord.emit('video:loadedmetadata');
+    });
+    expect(playerRecord.playbackRate).toBe(1.5);
+
+    await user.click(screen.getByRole('button', { name: '标清' }));
+
+    // Simulate the browser resetting rate to 1x during stream swap before new metadata arrives.
+    act(() => {
+      playerRecord.setPlaybackRate(1);
+      playerRecord.emit('video:ratechange');
+    });
+    expect(usePreferencesStore.getState().playbackRate).toBe(1.5);
+
+    // Once the swapped stream loads metadata, 1.5x is re-applied without overwriting storage.
+    act(() => {
+      playerRecord.emit('video:loadedmetadata');
+    });
+    expect(playerRecord.playbackRate).toBe(1.5);
+    expect(usePreferencesStore.getState().playbackRate).toBe(1.5);
+  });
+
+  it('remounts the SD stream when retrying in 标清 and resets to HD on episode switch', async () => {
+    const user = userEvent.setup();
+    const harness = createFakePlayerHarness();
+    const expectedHdUrl = `/media/video?url=${encodeURIComponent(HD_CONTENT.videoUrl!)}`;
+    const expectedSdUrl = `/media/video?url=${encodeURIComponent(HD_CONTENT.standardVideoUrl!)}`;
+    const nextEpisode: ProgrammeContent = {
+      ...HD_CONTENT,
+      id: 'c-hd-2',
+      title: '第二条双画质节目',
+      videoUrl: 'https://fscgc.scgchc.com/NewsMedia/hd-2.mp4',
+      standardVideoUrl: 'https://fscgc.scgchc.com/NewsMedia/sd-2.mp4',
+    };
+    const expectedNextHdUrl = `/media/video?url=${encodeURIComponent(nextEpisode.videoUrl!)}`;
+
+    const { rerender } = render(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    expect(harness.instances[0]!.option.url).toBe(expectedHdUrl);
+
+    const sdButton = screen.getByRole('button', { name: '标清' });
+    await user.click(sdButton);
+    expect(sdButton).toHaveAttribute('aria-pressed', 'true');
+
+    act(() => {
+      fireEvent.error(harness.instances[0]!.video);
+    });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(harness.instances).toHaveLength(2);
+    expect(harness.instances[1]!.option.url).toBe(expectedSdUrl);
+    expect(screen.getByRole('button', { name: '标清' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    rerender(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={nextEpisode}
+        createPlayer={harness.factory}
+      />,
+    );
+    expect(harness.instances).toHaveLength(3);
+    expect(harness.instances[2]!.option.url).toBe(expectedNextHdUrl);
+    expect(screen.getByRole('button', { name: '原画' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
 });
 
 describe('usePlayerShortcuts', () => {
@@ -821,6 +926,7 @@ describe('BatchActionPill', () => {
     ) {
       clickedDownloads.push(this.href);
     });
+    const toasterSpy = vi.spyOn(appToaster, 'create');
 
     const onExport = vi.fn();
     const onExit = vi.fn();
@@ -849,11 +955,40 @@ describe('BatchActionPill', () => {
       vi.advanceTimersByTime(1);
     });
     expect(clickedDownloads).toHaveLength(2);
+    expect(toasterSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'success',
+        title: '已发起 2 个视频下载',
+        description: expect.stringContaining('多文件下载'),
+      }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /导出 aria2c/ }));
     expect(onExport).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: '退出' }));
     expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the multi-file popup-blocker hint when downloading a single item', () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const toasterSpy = vi.spyOn(appToaster, 'create');
+
+    render(
+      <BatchActionPill
+        visible
+        items={[SINGLE_QUALITY_CONTENT]}
+        broadcastDate="2026-12-24"
+        onExport={vi.fn()}
+        onExit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /逐个下载/ }));
+    expect(toasterSpy).toHaveBeenCalledTimes(1);
+    expect(toasterSpy.mock.calls[0]?.[0]).toEqual({
+      type: 'success',
+      title: '已发起 1 个视频下载',
+    });
   });
 });

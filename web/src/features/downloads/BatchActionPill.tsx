@@ -95,18 +95,7 @@ export function BatchActionPill({
     setDownloadingTotal(queue.length);
 
     const dispatchNext = (index: number) => {
-      const entry = queue[index];
-      if (!entry) {
-        timerRef.current = null;
-        setDownloadingIndex(null);
-        setDownloadingTotal(0);
-        appToaster.create({
-          type: 'success',
-          title: `已发起 ${queue.length} 个视频下载`,
-          description: '若浏览器拦截多个下载，请在地址栏允许此站点的多文件下载。',
-        });
-        return;
-      }
+      const entry = queue[index]!;
 
       setDownloadingIndex(index + 1);
       triggerBrowserDownload(entry.url, entry.filename);
@@ -123,6 +112,12 @@ export function BatchActionPill({
         appToaster.create({
           type: 'success',
           title: `已发起 ${queue.length} 个视频下载`,
+          ...(queue.length > 1
+            ? {
+                description:
+                  '若浏览器拦截多个下载，请在地址栏允许此站点的多文件下载。',
+              }
+            : {}),
         });
       }
     };

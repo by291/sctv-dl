@@ -165,7 +165,9 @@ function defaultCreateArtplayer(option: ArtplayerOption): CinemaPlayerInstance {
       art.fullscreen = !art.fullscreen;
     },
     switchQuality(url: string) {
-      void art.switchQuality(url);
+      // Swallow rejected quality-switch promises (e.g. 404 SD stream) so they do
+      // not emit `unhandledrejection`; `video:error` drives the recovery overlay.
+      void art.switchQuality(url).catch(() => {});
     },
     on(event: string, handler: (...args: unknown[]) => void) {
       art.on(event, handler);
@@ -226,6 +228,8 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
     const hasResumedRef = useRef<boolean>(false);
     const metadataLoadedRef = useRef<boolean>(false);
     const expectedRateRef = useRef<number | null>(null);
+    const activeQualityRef = useRef<CinemaQuality>('hd');
+    const mountedContentIdRef = useRef<string | null>(null);
 
     // Select primitive preference fields so React 19 + Zustand v5 stay stable.
     const playbackRate = usePreferencesStore((state) => state.playbackRate);
@@ -357,9 +361,21 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
     useEffect(() => {
       const container = containerRef.current;
       if (!container || !content || !isPlayable || !hdStreamUrl) {
+        mountedContentIdRef.current = null;
+        activeQualityRef.current = 'hd';
         playerRef.current = null;
         return;
       }
+
+      if (mountedContentIdRef.current !== content.id) {
+        mountedContentIdRef.current = content.id;
+        activeQualityRef.current = 'hd';
+      }
+
+      const initialUrl =
+        activeQualityRef.current === 'sd' && sdStreamUrl
+          ? sdStreamUrl
+          : hdStreamUrl;
 
       hasResumedRef.current = false;
       metadataLoadedRef.current = false;
@@ -372,7 +388,7 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       // internal Artplayer control-bar menu.
       const option: ArtplayerOption = {
         container,
-        url: hdStreamUrl,
+        url: initialUrl,
         ...(content.coverUrl ? { poster: content.coverUrl } : {}),
         lang: 'zh-cn',
         theme: PLAYBACK_THEME_ACCENT,
@@ -593,8 +609,12 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         return;
       }
 
+      activeQualityRef.current = quality;
       setActiveQuality(quality);
       setMediaError(false);
+      // Reset before swapping streams so any browser-emitted `ratechange` to 1x
+      // during source reload cannot overwrite the persisted playbackRate.
+      metadataLoadedRef.current = false;
       playerRef.current?.switchQuality(targetUrl);
       appToaster.create({
         type: 'info',

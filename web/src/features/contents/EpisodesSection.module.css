@@ -524,6 +524,13 @@
   padding: 0 var(--space-1);
 }
 
+@media (hover: none) {
+  .downloadButtonSide,
+  .downloadButtonCinema {
+    opacity: 1;
+  }
+}
+
 @media (max-width: 1200px) {
   .cinemaGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
