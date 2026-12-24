@@ -83,6 +83,7 @@ export function ContinueWatching({
                 <CoverImage
                   src={entry.coverUrl}
                   title={displayTitle}
+                  radius="none"
                   priority
                   badge={
                     progress.badgeLabel ? (

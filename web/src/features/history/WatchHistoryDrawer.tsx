@@ -139,6 +139,7 @@ export function WatchHistoryDrawer({
                             <CoverImage
                               src={entry.coverUrl}
                               title={displayTitle}
+                              radius="sm"
                               overlay={
                                 <>
                                   <span

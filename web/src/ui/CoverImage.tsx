@@ -62,6 +62,17 @@ function pickStudioPalette(title: string): StudioPalette {
   return STUDIO_PALETTES[index] ?? DEFAULT_PALETTE;
 }
 
+/** Corner radius presets supported by {@link CoverImage}. */
+export type CoverImageRadius = 'none' | 'xs' | 'sm' | 'md' | 'lg';
+
+const RADIUS_CLASS: Record<CoverImageRadius, string | undefined> = {
+  none: styles.radiusNone,
+  xs: styles.radiusXs,
+  sm: styles.radiusSm,
+  md: styles.radiusMd,
+  lg: styles.radiusLg,
+};
+
 /**
  * Props accepted by {@link CoverImage}.
  */
@@ -74,6 +85,12 @@ export interface CoverImageProps {
   alt?: string | undefined;
   /** CSS aspect ratio preset. Defaults to `'16/9'`. */
   aspectRatio?: '16/9' | '4/3' | '3/4' | '1/1' | undefined;
+  /**
+   * Corner radius preset. Pass `'none'` when an outer wrapper already applies
+   * `border` + `border-radius` + `overflow: hidden` so the outer box clips the
+   * artwork concentrically without corner gaps. Defaults to `'md'`.
+   */
+  radius?: CoverImageRadius | undefined;
   /** Loads eagerly for above-the-fold hero posters. */
   priority?: boolean | undefined;
   /** Optional corner badge rendered above the artwork. */
@@ -94,6 +111,7 @@ export function CoverImage({
   title,
   alt,
   aspectRatio = '16/9',
+  radius = 'md',
   priority = false,
   badge,
   overlay,
@@ -108,12 +126,12 @@ export function CoverImage({
   const shouldShowFallback = normalizedSrc === null || failedSrc === normalizedSrc;
   const isLoaded = normalizedSrc !== null && loadedSrc === normalizedSrc;
   const palette = pickStudioPalette(title);
+  const frameClassName = [styles.frame, RADIUS_CLASS[radius], className]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <div
-      className={className ? `${styles.frame} ${className}` : styles.frame}
-      style={{ aspectRatio }}
-    >
+    <div className={frameClassName} style={{ aspectRatio }}>
       {shouldShowFallback ? (
         <div
           className={styles.fallback}

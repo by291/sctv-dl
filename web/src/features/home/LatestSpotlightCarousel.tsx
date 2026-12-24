@@ -430,6 +430,7 @@ function LatestSpotlightCarouselInner({
                     <CoverImage
                       src={slide.lead.coverUrl ?? slide.programme.coverUrl}
                       title={slide.lead.title}
+                      radius="none"
                       priority={index === 0}
                       className={styles.leadCover}
                       overlay={
@@ -508,7 +509,7 @@ function LatestSpotlightCarouselInner({
                       ? Array.from({ length: MAX_SIDE_CLIPS }, (_, idx) => (
                           <div key={idx} className={styles.sideRowSkeleton}>
                             <Skeleton
-                              width={88}
+                              width={92}
                               aspectRatio="16 / 9"
                               radius="sm"
                             />
@@ -539,6 +540,7 @@ function LatestSpotlightCarouselInner({
                                 <CoverImage
                                   src={clip.coverUrl ?? slide.programme.coverUrl}
                                   title={clip.title}
+                                  radius="none"
                                 />
                               </div>
 

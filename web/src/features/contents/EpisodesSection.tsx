@@ -335,7 +335,7 @@ export function EpisodesSection({
               >
                 <Skeleton
                   aspectRatio="16/9"
-                  radius="md"
+                  radius={layout === 'side' ? 'sm' : 'md'}
                   className={
                     layout === 'side'
                       ? styles.skeletonSideThumb
@@ -446,6 +446,7 @@ export function EpisodesSection({
                   <CoverImage
                     src={item.coverUrl}
                     title={item.title}
+                    radius={layout === 'side' ? 'sm' : 'md'}
                     badge={badge}
                     overlay={overlay}
                   />

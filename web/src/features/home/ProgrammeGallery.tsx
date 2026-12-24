@@ -156,6 +156,7 @@ export function ProgrammeGallery({
                   <CoverImage
                     src={programme.coverUrl}
                     title={programme.name}
+                    radius="none"
                     priority={index < 5}
                     className={styles.poster}
                     overlay={
