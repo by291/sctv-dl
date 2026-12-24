@@ -1,0 +1,534 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sideSection {
+  gap: var(--space-3);
+}
+
+.cinemaSection {
+  gap: var(--space-5);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.accentBar {
+  width: 4px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, var(--accent) 0%, #ff7582 100%);
+  flex-shrink: 0;
+}
+
+.heading {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: var(--leading-tight);
+}
+
+.cinemaSection .heading {
+  font-size: var(--text-xl);
+}
+
+.countPill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-subtle);
+}
+
+.toolbar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* =========================================================================
+ * Side playlist column (YouTube / Bilibili style)
+ * ========================================================================= */
+
+.sideList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sideItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background-color: var(--bg-surface);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.sideItem:hover:not(.itemUnavailable) {
+  background-color: var(--bg-surface-subtle);
+  border-color: var(--border-subtle);
+}
+
+.sidePlayAction {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidePlayAction:disabled {
+  cursor: not-allowed;
+}
+
+.sideThumb {
+  width: 136px;
+  flex-shrink: 0;
+}
+
+.sideMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 1px var(--space-6) 0 0;
+}
+
+.downloadButtonSide {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.sideItem:hover .downloadButtonSide,
+.downloadButtonSide:focus-visible {
+  opacity: 1;
+}
+
+.downloadButtonSide:hover {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-ring);
+  color: var(--accent);
+}
+
+/* =========================================================================
+ * Cinema 4-column card grid (Apple TV style)
+ * ========================================================================= */
+
+.cinemaGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.cinemaCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  transition:
+    transform var(--duration-normal) var(--ease-spring),
+    box-shadow var(--duration-normal) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.cinemaCard:hover:not(.itemUnavailable) {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-default);
+}
+
+.cinemaPlayAction {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cinemaPlayAction:disabled {
+  cursor: not-allowed;
+}
+
+.cinemaThumb {
+  position: relative;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.cinemaMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.downloadButtonCinema {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-overlay);
+  color: var(--text-on-accent);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-spring),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.cinemaCard:hover .downloadButtonCinema,
+.downloadButtonCinema:focus-visible {
+  opacity: 1;
+}
+
+.downloadButtonCinema:hover {
+  transform: scale(1.06);
+  background-color: var(--accent);
+  border-color: transparent;
+}
+
+/* =========================================================================
+ * Shared card state, badges, progress, and Ark UI controls
+ * ========================================================================= */
+
+.itemActive {
+  border-color: var(--accent-ring);
+  background-color: var(--accent-soft);
+}
+
+.itemSelected {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.itemUnavailable {
+  opacity: 0.68;
+}
+
+.title {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  line-height: var(--leading-snug);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cinemaCard .title {
+  font-size: var(--text-base);
+}
+
+.subMetaRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.pubTime {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.playingTag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.progressText {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.progressTextDone {
+  color: var(--status-success);
+  font-weight: var(--weight-medium);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  color: var(--text-on-accent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.badgeFull {
+  background-color: var(--bg-scrim);
+}
+
+.badgeUnavailable {
+  background-color: var(--status-warning);
+}
+
+.playOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.24);
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+.sideItem:hover .playOverlay,
+.sidePlayAction:focus-visible .playOverlay,
+.cinemaCard:hover .playOverlay,
+.cinemaPlayAction:focus-visible .playOverlay {
+  opacity: 1;
+}
+
+.playCircle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding-left: 2px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.94);
+  color: #14151a;
+  box-shadow: var(--shadow-sm);
+  transform: scale(0.86);
+  transition: transform var(--duration-normal) var(--ease-spring);
+}
+
+.cinemaCard .playCircle {
+  width: 44px;
+  height: 44px;
+}
+
+.sideItem:hover .playCircle,
+.sidePlayAction:focus-visible .playCircle,
+.cinemaCard:hover .playCircle,
+.cinemaPlayAction:focus-visible .playCircle {
+  transform: scale(1);
+}
+
+.progressTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent) 0%, #ff6b78 100%);
+}
+
+.progressFillDone {
+  background: var(--status-success);
+}
+
+.checkboxSide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.checkboxCinema {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.checkboxSide[data-disabled],
+.checkboxCinema[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.checkboxControl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-on-accent);
+  box-shadow: var(--shadow-xs);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.checkboxControl[data-state='checked'] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+.checkboxIndicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tooltipPositioner {
+  z-index: var(--z-popover);
+}
+
+.tooltipContent {
+  max-width: 300px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  box-shadow: var(--shadow-md);
+}
+
+/* =========================================================================
+ * Skeleton loaders
+ * ========================================================================= */
+
+.skeletonSideRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.skeletonSideThumb {
+  width: 136px;
+  flex-shrink: 0;
+}
+
+.skeletonCinemaCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.skeletonCinemaThumb {
+  width: 100%;
+}
+
+.skeletonMeta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  padding: 0 var(--space-1);
+}
+
+@media (max-width: 1200px) {
+  .cinemaGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .cinemaGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+@media (max-width: 520px) {
+  .cinemaGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .sideThumb,
+  .skeletonSideThumb {
+    width: 116px;
+  }
+}
