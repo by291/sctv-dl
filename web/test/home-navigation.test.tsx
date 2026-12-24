@@ -363,7 +363,9 @@ describe('HomeView', () => {
     // Pinned programme (`2`, 今日视点) is featured as the lead slide.
     const carousel = await screen.findByRole('region', { name: '最新播出' });
     await waitFor(() => {
-      expect(within(carousel).getByText('节目 2 头条视频')).toBeInTheDocument();
+      expect(
+        within(carousel).getByRole('heading', { name: '节目 2 头条视频' }),
+      ).toBeInTheDocument();
     });
 
     await user.click(

@@ -1,7 +1,7 @@
 import { QueryClientContext, useQueries } from '@tanstack/react-query';
 import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
-import { Play } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { programmeApi } from '../../services/api/programme-api.js';
 import { CoverImage } from '../../ui/CoverImage.js';
@@ -12,6 +12,7 @@ import styles from './LatestSpotlightCarousel.module.css';
 const MAX_FEATURED_PROGRAMMES = 4;
 const MAX_SIDE_CLIPS = 3;
 const AUTOPLAY_INTERVAL_MS = 6_500;
+const SLIDE_TRANSITION_MS = 520;
 
 /** Target payload emitted when jumping directly into a carousel video. */
 export interface CarouselPlayTarget {
@@ -95,13 +96,12 @@ function resolveLatestEdition(
 }
 
 /**
- * Inner query-powered cross-fade spotlight carousel mounted only when a
+ * Inner query-powered horizontal infinite carousel mounted only when a
  * TanStack `QueryClient` is present in context.
  *
- * Shares the exact `['dates', id, 0]` and `['contents', id, dateId, 0]` cache
- * keys with `WatchView` so clicking any slide opens playback instantaneously.
- * Uses smooth cross-fade transitions instead of scroll-snap rewinding so
- * looping from the last slide back to the first always flows seamlessly forward.
+ * Uses leading & trailing clones (`[clone(N-1), 0, ..., N-1, clone(0)]`) so
+ * both forward and backward wrapping glide smoothly in the intended horizontal
+ * direction instead of rewinding across all slides.
  */
 function LatestSpotlightCarouselInner({
   programmes,
@@ -110,8 +110,11 @@ function LatestSpotlightCarouselInner({
   onSelectProgramme,
   onPlayContent,
 }: LatestSpotlightCarouselProps) {
-  const [activeIndex, setActiveIndex] = useState(0);
+  // Index 1 corresponds to real slide 0 when clones are active (`slideCount > 1`).
+  const [trackIndex, setTrackIndex] = useState(1);
+  const [animate, setAnimate] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
 
   // Feature pinned programmes first, filling up to 4 slides from catalogue order.
   const featuredProgrammes = useMemo(() => {
@@ -214,22 +217,119 @@ function LatestSpotlightCarouselInner({
   }, [featuredProgrammes, dateQueries, contentQueries, latestEditions]);
 
   const slideCount = slides.length;
-  const safeIndex = slideCount > 0 ? activeIndex % slideCount : 0;
+  const canNavigate = slideCount > 1;
+  const maxTrackIndex = canNavigate ? slideCount + 1 : 0;
+  const clampedTrackIndex = canNavigate
+    ? Math.max(0, Math.min(trackIndex, maxTrackIndex))
+    : 0;
+  const activeDotIndex = !canNavigate
+    ? 0
+    : (((clampedTrackIndex - 1) % slideCount) + slideCount) % slideCount;
 
-  // Seamless cross-fade autoplay that wraps forward cleanly without rewinding.
+  // Bookend the track with clones of the last and first slides for seamless
+  // bidirectional infinite horizontal sliding.
+  const renderedSlides = useMemo(() => {
+    if (!canNavigate) {
+      return slides;
+    }
+
+    return [slides[slideCount - 1]!, ...slides, slides[0]!];
+  }, [slides, canNavigate, slideCount]);
+
+  const snapIfOnClone = useCallback(
+    (index: number) => {
+      if (!canNavigate) {
+        return;
+      }
+
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+
+      if (index === slideCount + 1) {
+        setAnimate(false);
+        setTrackIndex(1);
+      } else if (index === 0) {
+        setAnimate(false);
+        setTrackIndex(slideCount);
+      }
+    },
+    [canNavigate, slideCount],
+  );
+
+  // Re-enable smooth slide animation on the frame after an invisible clone snap.
   useEffect(() => {
-    if (slideCount <= 1 || isPaused) {
+    if (animate) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      setAnimate(true);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [animate]);
+
+  // Fallback snap timer if transitionend is suppressed (e.g. reduced motion / background tab).
+  useEffect(() => {
+    if (
+      !canNavigate ||
+      (clampedTrackIndex !== 0 && clampedTrackIndex !== slideCount + 1)
+    ) {
+      return;
+    }
+
+    resetTimerRef.current = window.setTimeout(() => {
+      snapIfOnClone(clampedTrackIndex);
+    }, SLIDE_TRANSITION_MS + 60);
+
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
+  }, [canNavigate, clampedTrackIndex, slideCount, snapIfOnClone]);
+
+  const stepSlide = useCallback(
+    (delta: 1 | -1) => {
+      if (!canNavigate) {
+        return;
+      }
+
+      setAnimate(true);
+      setTrackIndex((prev) => {
+        // Recover immediately if the user clicks rapidly while already on a clone.
+        if (prev >= slideCount + 1) {
+          return delta > 0 ? 2 : slideCount;
+        }
+        if (prev <= 0) {
+          return delta > 0 ? 1 : slideCount - 1;
+        }
+
+        return prev + delta;
+      });
+    },
+    [canNavigate, slideCount],
+  );
+
+  // Forward-only horizontal autoplay.
+  useEffect(() => {
+    if (!canNavigate || isPaused) {
       return;
     }
 
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % slideCount);
+      stepSlide(1);
     }, AUTOPLAY_INTERVAL_MS);
 
     return () => {
       window.clearInterval(timer);
     };
-  }, [slideCount, isPaused]);
+  }, [canNavigate, isPaused, stepSlide]);
 
   if (loading) {
     return (
@@ -243,10 +343,10 @@ function LatestSpotlightCarouselInner({
     return null;
   }
 
-  const canNavigate = slideCount > 1;
-  const activeSlide = slides[safeIndex]!;
-  const backdropSrc =
-    activeSlide.lead.coverUrl ?? activeSlide.programme.coverUrl;
+  const handleSelectDot = (index: number) => {
+    setAnimate(true);
+    setTrackIndex(canNavigate ? index + 1 : 0);
+  };
 
   return (
     <section
@@ -259,37 +359,56 @@ function LatestSpotlightCarouselInner({
       onBlurCapture={() => setIsPaused(false)}
     >
       <div className={styles.stageWrap}>
-        {/* Soft luminous ambient tint derived from the active 16:9 cover */}
-        <div className={styles.ambientLayer} aria-hidden="true">
-          {backdropSrc && (
-            <img
-              key={backdropSrc}
-              src={backdropSrc}
-              alt=""
-              className={styles.backdropImage}
-            />
-          )}
-          <div className={styles.backdropVeil} />
-        </div>
-
-        {/* Cross-fading slide stack so looping last -> first never rewinds */}
-        <div className={styles.slideDeck}>
-          {slides.map((slide, index) => {
-            const isActive = index === safeIndex;
+        <div
+          className={
+            animate
+              ? `${styles.track} ${styles.trackAnimated}`
+              : styles.track
+          }
+          style={{
+            transform: `translate3d(-${clampedTrackIndex * 100}%, 0, 0)`,
+          }}
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget) {
+              snapIfOnClone(clampedTrackIndex);
+            }
+          }}
+        >
+          {renderedSlides.map((slide, index) => {
+            const isClone =
+              canNavigate && (index === 0 || index === slideCount + 1);
+            const logicalIndex = canNavigate ? index - 1 : index;
+            const isActive = !isClone && logicalIndex === activeDotIndex;
+            const backdropSrc = slide.lead.coverUrl ?? slide.programme.coverUrl;
 
             return (
               <div
-                key={slide.programme.id}
+                key={
+                  isClone
+                    ? `${slide.programme.id}-clone-${index}`
+                    : slide.programme.id
+                }
                 role="group"
                 aria-roledescription="slide"
-                aria-label={`${index + 1} / ${slideCount}`}
-                aria-hidden={!isActive}
-                className={
-                  isActive
-                    ? `${styles.slide} ${styles.slideActive}`
-                    : styles.slide
+                aria-label={
+                  isClone
+                    ? undefined
+                    : `${logicalIndex + 1} / ${slideCount}`
                 }
+                aria-hidden={!isActive}
+                className={styles.slide}
               >
+                {/* Rich luminous dark backdrop letting the cover's real hues glow through */}
+                {backdropSrc && (
+                  <img
+                    src={backdropSrc}
+                    alt=""
+                    aria-hidden="true"
+                    className={styles.backdropImage}
+                  />
+                )}
+                <div className={styles.backdropScrim} aria-hidden="true" />
+
                 <div className={styles.slideGrid}>
                   {/* Sharp, 100% uncropped 16:9 lead thumbnail */}
                   <button
@@ -444,27 +563,47 @@ function LatestSpotlightCarouselInner({
         </div>
 
         {canNavigate && (
-          <div className={styles.dots} role="tablist" aria-label="轮播切换">
-            {slides.map((slide, index) => {
-              const isCurrent = index === safeIndex;
+          <>
+            <button
+              type="button"
+              className={`${styles.arrowButton} ${styles.arrowPrev}`}
+              onClick={() => stepSlide(-1)}
+              aria-label="上一档节目"
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
 
-              return (
-                <button
-                  key={slide.programme.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isCurrent}
-                  aria-label={`切换到 ${slide.programme.name}`}
-                  className={
-                    isCurrent
-                      ? `${styles.dot} ${styles.dotActive}`
-                      : styles.dot
-                  }
-                  onClick={() => setActiveIndex(index)}
-                />
-              );
-            })}
-          </div>
+            <button
+              type="button"
+              className={`${styles.arrowButton} ${styles.arrowNext}`}
+              onClick={() => stepSlide(1)}
+              aria-label="下一档节目"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+
+            <div className={styles.dots} role="tablist" aria-label="轮播切换">
+              {slides.map((slide, index) => {
+                const isCurrent = index === activeDotIndex;
+
+                return (
+                  <button
+                    key={slide.programme.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCurrent}
+                    aria-label={`切换到 ${slide.programme.name}`}
+                    className={
+                      isCurrent
+                        ? `${styles.dot} ${styles.dotActive}`
+                        : styles.dot
+                    }
+                    onClick={() => handleSelectDot(index)}
+                  />
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
     </section>
