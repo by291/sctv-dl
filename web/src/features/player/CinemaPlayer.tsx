@@ -4,9 +4,13 @@ import Artplayer from 'artplayer';
 import type { Option as ArtplayerOption } from 'artplayer';
 import {
   AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileCode2,
   Film,
+  Link2,
   RotateCcw,
   SkipForward,
 } from 'lucide-react';
@@ -90,10 +94,16 @@ export interface CinemaPlayerProps {
   broadcastDate: string | null;
   /** Active clip or full episode to render, or `null` when none is selected. */
   content: ProgrammeContent | null;
+  /** Whether a previous playable episode exists for `上一条`. */
+  hasPrev?: boolean | undefined;
+  /** Moves playback to the previous playable episode. */
+  onPrev?: (() => void) | undefined;
   /** Whether a subsequent playable episode exists for `下一条` / auto-play-next. */
   hasNext?: boolean | undefined;
   /** Advances playback to the next playable episode. */
   onNext?: (() => void) | undefined;
+  /** When true, omits the title/timestamp block (used when WatchView renders it above the player). */
+  hideTitle?: boolean | undefined;
   /** Optional retry hook invoked when retrying an upstream-unplayable entry. */
   onRetry?: (() => void) | undefined;
   /** Opens the `ExportCommandsDialog` pre-populated with the active item. */
@@ -205,8 +215,11 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       dateId,
       broadcastDate,
       content,
+      hasPrev = false,
+      onPrev,
       hasNext = false,
       onNext,
+      hideTitle = false,
       onRetry,
       onOpenExport,
       onDownloadSingle,
@@ -238,9 +251,19 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
 
     const [mediaError, setMediaError] = useState<boolean>(false);
     const [retryNonce, setRetryNonce] = useState<number>(0);
+    const [linkCopied, setLinkCopied] = useState<boolean>(false);
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [trackedContentId, setTrackedContentId] = useState<string | null>(
       content?.id ?? null,
     );
+
+    useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) {
+          clearTimeout(copyTimerRef.current);
+        }
+      };
+    }, []);
 
     // Reset error state synchronously when switching episodes so the new video
     // never flashes a stale error overlay for a single frame.
@@ -693,6 +716,33 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
       });
     };
 
+    const handleCopyPageLink = async () => {
+      if (typeof window === 'undefined') {
+        return;
+      }
+
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        setLinkCopied(true);
+        appToaster.create({
+          type: 'success',
+          title: '已复制播放链接',
+        });
+
+        if (copyTimerRef.current !== null) {
+          clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = setTimeout(() => {
+          setLinkCopied(false);
+        }, 2000);
+      } catch {
+        appToaster.create({
+          type: 'error',
+          title: '复制链接失败',
+        });
+      }
+    };
+
     const formattedPubTime = formatMetadataTime(content?.pubTime ?? null);
     const showUnavailableOverlay = Boolean(content && !isPlayable);
     const showErrorOverlay = Boolean(content && isPlayable && mediaError);
@@ -756,36 +806,81 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         </div>
 
         {content && (
-          <div className={styles.metaBar}>
-            <div className={styles.titleBlock}>
-              <h1 className={styles.title}>{content.title}</h1>
-              {formattedPubTime && (
-                <span className={styles.metaItem}>{formattedPubTime}</span>
+          <div className={styles.toolbar}>
+            {!hideTitle && (
+              <div className={styles.titleBlock}>
+                <h1 className={styles.title}>{content.title}</h1>
+                {formattedPubTime && (
+                  <span className={styles.metaItem}>{formattedPubTime}</span>
+                )}
+              </div>
+            )}
+
+            <div className={styles.toolbarRow}>
+              <div className={styles.primaryActions}>
+                <Button
+                  variant="primary"
+                  pill
+                  size="sm"
+                  disabled={!isPlayable}
+                  leftIcon={<Download size={15} aria-hidden="true" />}
+                  onClick={handleDownloadVideo}
+                >
+                  下载视频
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  pill
+                  size="sm"
+                  disabled={!isPlayable}
+                  leftIcon={<FileCode2 size={15} aria-hidden="true" />}
+                  onClick={() => onOpenExport?.(content)}
+                >
+                  下载命令
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  pill
+                  size="sm"
+                  leftIcon={
+                    linkCopied ? (
+                      <Check size={15} aria-hidden="true" />
+                    ) : (
+                      <Link2 size={15} aria-hidden="true" />
+                    )
+                  }
+                  onClick={() => void handleCopyPageLink()}
+                >
+                  {linkCopied ? '已复制' : '复制链接'}
+                </Button>
+              </div>
+
+              {(hasPrev || hasNext) && (
+                <div className={styles.stepActions}>
+                  <Button
+                    variant="ghost"
+                    pill
+                    size="sm"
+                    disabled={!hasPrev || !onPrev}
+                    leftIcon={<ChevronLeft size={15} aria-hidden="true" />}
+                    onClick={onPrev}
+                  >
+                    上一条
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    pill
+                    size="sm"
+                    disabled={!hasNext || !onNext}
+                    rightIcon={<ChevronRight size={15} aria-hidden="true" />}
+                    onClick={onNext}
+                  >
+                    下一条
+                  </Button>
+                </div>
               )}
-            </div>
-
-            <div className={styles.actionsBar}>
-              <Button
-                variant="primary"
-                pill
-                size="sm"
-                disabled={!isPlayable}
-                leftIcon={<Download size={15} aria-hidden="true" />}
-                onClick={handleDownloadVideo}
-              >
-                下载视频
-              </Button>
-
-              <Button
-                variant="secondary"
-                pill
-                size="sm"
-                disabled={!isPlayable}
-                leftIcon={<FileCode2 size={15} aria-hidden="true" />}
-                onClick={() => onOpenExport?.(content)}
-              >
-                下载命令
-              </Button>
             </div>
           </div>
         )}

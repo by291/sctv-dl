@@ -7,6 +7,8 @@
 
 .sideSection {
   gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
 }
 
 .cinemaSection {
@@ -73,7 +75,11 @@
 .sideList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding-right: 2px;
 }
 
 .sideItem {
@@ -81,18 +87,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius-md);
+  padding: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  background-color: var(--bg-surface);
+  background-color: transparent;
   transition:
     background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .sideItem:hover:not(.itemUnavailable) {
-  background-color: var(--bg-surface-subtle);
+  background-color: var(--bg-surface);
   border-color: var(--border-subtle);
 }
 
@@ -118,7 +123,7 @@
 }
 
 .sideThumb {
-  width: 136px;
+  width: 118px;
   flex-shrink: 0;
 }
 

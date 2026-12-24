@@ -96,6 +96,8 @@ interface WatchRouteViewProps {
   initialRefresh: boolean;
   onInitialRefreshConsumed: () => void;
   onGoHome: () => void;
+  onSelectProgramme: (programme: Programme) => void;
+  onResumeHistory: (entry: WatchHistoryEntry) => void;
   onOpenExport: (items: DownloadExportItem[]) => void;
   batchMode: boolean;
   onBatchModeChange: (next: boolean) => void;
@@ -113,6 +115,8 @@ function WatchRouteView({
   initialRefresh,
   onInitialRefreshConsumed,
   onGoHome,
+  onSelectProgramme,
+  onResumeHistory,
   onOpenExport,
   batchMode,
   onBatchModeChange,
@@ -207,6 +211,7 @@ function WatchRouteView({
     <Suspense fallback={<WatchRouteSkeleton />}>
       <LazyWatchView
         programme={activeProgramme}
+        programmes={programmes}
         programmeId={rawProgrammeId}
         dateId={watchSearch.dateId}
         dateFallback={watchSearch.dateFallback}
@@ -215,6 +220,8 @@ function WatchRouteView({
         initialRefresh={initialRefresh}
         onInitialRefreshConsumed={onInitialRefreshConsumed}
         onGoHome={onGoHome}
+        onSelectProgramme={onSelectProgramme}
+        onResumeHistory={onResumeHistory}
         onUpdateWatch={handleUpdateWatch}
         onOpenExport={onOpenExport}
         batchMode={batchMode}
@@ -429,6 +436,8 @@ export function AppShell() {
               initialRefresh={initialWatchRefresh}
               onInitialRefreshConsumed={handleConsumeInitialRefresh}
               onGoHome={handleGoHome}
+              onSelectProgramme={handleSelectProgramme}
+              onResumeHistory={handleResumeHistory}
               onOpenExport={handleOpenExport}
               batchMode={batchMode}
               onBatchModeChange={setBatchMode}

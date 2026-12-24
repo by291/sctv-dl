@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -419,10 +420,11 @@ describe('CinemaPlayer', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByText(/暂不可播放/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '重试' }));
+    const alertOverlay = screen.getByRole('alert');
+    await user.click(within(alertOverlay).getByRole('button', { name: '重试' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: '下一条' }));
+    await user.click(within(alertOverlay).getByRole('button', { name: '下一条' }));
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
