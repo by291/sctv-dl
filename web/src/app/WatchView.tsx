@@ -23,7 +23,7 @@ import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import { Button } from '../ui/Button.js';
 import { StateView } from '../ui/StateView.js';
 import { appToaster } from '../ui/Toaster.js';
-import type { RouteTransitionOptions, WatchRoutePatch } from './use-url-state.js';
+import type { RouteTransitionOptions, WatchRoutePatch } from './routes.js';
 import styles from './WatchView.module.css';
 
 /**

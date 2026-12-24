@@ -193,7 +193,7 @@ Two top-level views synced via URL query parameters:
 - **Continue Watching strip:** Displays up to 3 recent watch-history items with 16:9 thumbnails, progress bars, and one-click resume (hidden when empty or while searching).
 - **Programme Poster Grid (4-column responsive):** Large 16:9 visual cards rendering real programme cover images (falling back gracefully to deterministic studio-gradient poster covers if an image 404s), hover lift + play shimmer, corner star button, and `全部 / 我的收藏` segmented filter pills with favorites surfaced first.
 
-#### View 2: Watch Page (`/?programme=<id>&dateId=<id>&video=<id>`)
+#### View 2: Watch Page (`/programmes/:programmeId?dateId=<id>&video=<id>`)
 - **Programme bar:** Back button to Gallery, programme title, favorite pill, and a subtle layout toggle switching between **Side Playlist (YouTube/Bilibili style, default)** and **Wide Theater + 4-Col Card Grid (Apple TV style)**, persisted in user preferences.
 - **Horizontal broadcast date strip + 10-year historical calendar:**
   - Scrollable recent-date pills with smooth active scroll-into-view and prev/next broadcast day steppers.
@@ -252,7 +252,7 @@ web/src/
 - Security boundary: stateless auth-free server; external reverse proxy owns public access control and rate limiting.
 
 ### Designer Calls (Confirmed / Open to Override)
-- State & data fetching: `@tanstack/react-query` for caching and automatic request cancellation; URL query parameters keyed by `dateId` (with `?date=` fallback); `localStorage` for local persistence.
+- State, routing & data fetching: `react-router` (`/` and lazy-loaded `/programmes/:programmeId?dateId=&video=`, with redirect support for legacy `/?programme=...` links), `@tanstack/react-query` for caching and automatic request cancellation, and Zustand v5 backed by versioned `localStorage` for local persistence.
 - Historical data resilience: multi-edition pills for duplicate calendar dates; per-item degradation (`playable: false`) for dirty/missing video URLs; optional `standardVideoUrl` quality switch.
 - Video player: **`artplayer`** wrapped in a clean React `CinemaPlayer` component (consumer-grade controls, quality switch, web/native fullscreen, PiP, and shortcuts over standard MP4 streams).
 - Tooling & icons: `Vitest` + `lucide-react`.

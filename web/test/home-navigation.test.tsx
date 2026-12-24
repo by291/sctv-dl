@@ -1,18 +1,23 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Programme } from '@sctv/core';
 
 import { AppHeader } from '../src/app/AppHeader.js';
+import { AppShell } from '../src/app/App.js';
 import {
-  parseRouteState,
-  serializeRouteState,
-  useUrlState,
-} from '../src/app/use-url-state.js';
+  buildWatchPath,
+  buildWatchSearchString,
+  parseLegacyRootWatchRedirect,
+  parseWatchSearchParams,
+} from '../src/app/routes.js';
 import { WatchHistoryDrawer } from '../src/features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../src/features/home/HomeView.js';
+import { programmeApi } from '../src/services/api/programme-api.js';
 import { useFavoritesStore } from '../src/services/storage/favorites-store.js';
 import { usePreferencesStore } from '../src/services/storage/preferences-store.js';
 import {
@@ -64,144 +69,113 @@ function createHistoryEntry(
   };
 }
 
-describe('route state serialization and URL sync', () => {
-  beforeEach(() => {
-    window.history.replaceState(null, '', '/');
-  });
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <output data-testid="location-probe">
+      {`${location.pathname}${location.search}`}
+    </output>
+  );
+}
 
+describe('react-router route helpers and AppShell navigation', () => {
   afterEach(() => {
-    window.history.replaceState(null, '', '/');
+    cleanup();
+    vi.restoreAllMocks();
   });
 
-  it('parses watch routes with dateId and video ID', () => {
-    expect(parseRouteState('?programme=1&dateId=10790&video=v1')).toEqual({
-      view: 'watch',
-      programmeId: '1',
+  it('parses watch search params with dateId precedence over legacy date', () => {
+    expect(parseWatchSearchParams('?dateId=10790&video=v1')).toEqual({
       dateId: '10790',
       dateFallback: null,
       videoId: 'v1',
     });
-  });
 
-  it('parses watch routes with legacy date fallback when dateId is absent', () => {
-    expect(parseRouteState('?programme=1&date=2026-12-24')).toEqual({
-      view: 'watch',
-      programmeId: '1',
+    expect(parseWatchSearchParams('?date=2026-12-24')).toEqual({
       dateId: null,
       dateFallback: '2026-12-24',
       videoId: null,
     });
-  });
 
-  it('prefers dateId when both dateId and date are present', () => {
-    expect(parseRouteState('?programme=1&dateId=10790&date=2026-12-24')).toEqual({
-      view: 'watch',
-      programmeId: '1',
+    expect(parseWatchSearchParams('?dateId=10790&date=2026-12-24')).toEqual({
       dateId: '10790',
       dateFallback: null,
       videoId: null,
     });
   });
 
-  it('defaults to home route when programme parameter is absent or empty', () => {
-    expect(parseRouteState('')).toEqual({
-      view: 'home',
-      programmeId: null,
-      dateId: null,
-      dateFallback: null,
-      videoId: null,
-    });
+  it('builds canonical /programmes/:programmeId paths and search strings', () => {
+    expect(buildWatchSearchString({})).toBe('');
+    expect(
+      buildWatchSearchString({ dateId: '10790', videoId: 'v1' }),
+    ).toBe('?dateId=10790&video=v1');
+    expect(
+      buildWatchSearchString({ dateFallback: '2026-12-24' }),
+    ).toBe('?date=2026-12-24');
 
-    expect(parseRouteState('?dateId=10790&video=v1')).toEqual({
-      view: 'home',
-      programmeId: null,
-      dateId: null,
-      dateFallback: null,
-      videoId: null,
-    });
+    expect(
+      buildWatchPath({ programmeId: '1', dateId: '10790', videoId: 'v1' }),
+    ).toBe('/programmes/1?dateId=10790&video=v1');
+    expect(buildWatchPath({ programmeId: '   ' })).toBe('/');
   });
 
-  it('serializes home and watch states deterministically', () => {
+  it('translates legacy /?programme=... query URLs into /programmes/:id redirects', () => {
+    expect(parseLegacyRootWatchRedirect('')).toBeNull();
     expect(
-      serializeRouteState({
-        view: 'home',
-        programmeId: null,
-        dateId: null,
-        dateFallback: null,
-        videoId: null,
-      }),
-    ).toBe('');
-
+      parseLegacyRootWatchRedirect('?programme=1&date=2026-12-24&refresh=1'),
+    ).toBe('/programmes/1?date=2026-12-24&refresh=1');
     expect(
-      serializeRouteState({
-        view: 'watch',
-        programmeId: '1',
-        dateId: '10790',
-        dateFallback: null,
-        videoId: 'v1',
-      }),
-    ).toBe('?programme=1&dateId=10790&video=v1');
-
-    expect(
-      serializeRouteState({
-        view: 'watch',
-        programmeId: '1',
-        dateId: null,
-        dateFallback: '2026-12-24',
-        videoId: null,
-      }),
-    ).toBe('?programme=1&date=2026-12-24');
+      parseLegacyRootWatchRedirect('?programme=1&dateId=10790&date=2026-12-24&video=v1'),
+    ).toBe('/programmes/1?dateId=10790&video=v1');
   });
 
-  it('syncs openWatch, updateWatch, goHome, and popstate with browser history', () => {
-    window.history.replaceState(null, '', '/?programme=1&date=2026-12-24');
+  it('navigates between / and /programmes/:programmeId via react-router and redirects legacy links', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(programmeApi, 'getProgrammes').mockResolvedValue(SAMPLE_PROGRAMMES);
+    vi.spyOn(programmeApi, 'getDates').mockResolvedValue([
+      { id: '10790', date: '2026-12-24' },
+    ]);
+    vi.spyOn(programmeApi, 'getContents').mockResolvedValue([
+      {
+        id: 'v1',
+        title: '2026年12月24日 完整版',
+        coverUrl: null,
+        videoUrl: null,
+        standardVideoUrl: null,
+        pubTime: '2026-12-24 18:30:00',
+        playable: false,
+      },
+    ]);
 
-    const { result } = renderHook(() => useUrlState());
-
-    expect(result.current.route).toEqual({
-      view: 'watch',
-      programmeId: '1',
-      dateId: null,
-      dateFallback: '2026-12-24',
-      videoId: null,
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
     });
 
-    const initialLength = window.history.length;
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/?programme=1&date=2026-12-24']}>
+          <AppShell />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
 
-    act(() => {
-      result.current.updateWatch({ dateId: '10790', videoId: 'v1' });
+    // Legacy /?programme=1&date=2026-12-24 redirects to /programmes/1 and resolves dateId.
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent(
+        '/programmes/1?dateId=10790&video=v1',
+      );
     });
 
-    expect(window.location.search).toBe('?programme=1&dateId=10790&video=v1');
-    expect(window.history.length).toBe(initialLength);
-    expect(result.current.route.dateFallback).toBeNull();
+    // Clicking `节目广场` in the header navigates back to `/`, and `正在观看` returns to the exact watch path.
+    const header = screen.getByRole('banner');
+    await user.click(within(header).getByRole('button', { name: '节目广场' }));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/$/);
 
-    act(() => {
-      result.current.openWatch({ programmeId: '2', dateId: '20001' });
-    });
-
-    expect(window.location.search).toBe('?programme=2&dateId=20001');
-    expect(window.history.length).toBe(initialLength + 1);
-
-    act(() => {
-      result.current.goHome();
-    });
-
-    expect(window.location.search).toBe('');
-    expect(result.current.route.view).toBe('home');
-
-    act(() => {
-      window.history.replaceState(null, '', '/?programme=3&dateId=30001&video=v9');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
-
-    expect(result.current.route).toEqual({
-      view: 'watch',
-      programmeId: '3',
-      dateId: '30001',
-      dateFallback: null,
-      videoId: 'v9',
-    });
+    await user.click(within(header).getByRole('button', { name: '正在观看' }));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent(
+      '/programmes/1?dateId=10790&video=v1',
+    );
   });
 });
 

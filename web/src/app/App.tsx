@@ -4,7 +4,26 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import type { DownloadExportItem, Programme } from '@sctv/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 
 import { ExportCommandsDialog } from '../features/downloads/ExportCommandsDialog.js';
 import { WatchHistoryDrawer } from '../features/history/WatchHistoryDrawer.js';
@@ -25,19 +44,24 @@ import {
   useWatchHistoryStore,
 } from '../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../services/storage/watch-history-store.js';
+import { Skeleton } from '../ui/Skeleton.js';
 import { AppToaster } from '../ui/Toaster.js';
 import { AppHeader } from './AppHeader.js';
 import type { HeaderView } from './AppHeader.js';
-import { useUrlState } from './use-url-state.js';
-import { WatchView } from './WatchView.js';
+import {
+  HOME_PATH,
+  WATCH_ROUTE_PATTERN,
+  buildWatchPath,
+  parseLegacyRootWatchRedirect,
+  parseWatchSearchParams,
+} from './routes.js';
+import type { RouteTransitionOptions, WatchRoutePatch } from './routes.js';
 
-function readInitialRefreshFlag(): boolean {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-
-  return new URLSearchParams(window.location.search).get('refresh') === '1';
-}
+// Split WatchView (which pulls in `artplayer`) out of the initial home bundle
+// so the programme gallery loads fast and Vite stays well under chunk limits.
+const LazyWatchView = lazy(() =>
+  import('./WatchView.js').then((module) => ({ default: module.WatchView })),
+);
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim().length > 0) {
@@ -47,22 +71,191 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function AppShell() {
-  const { route, goHome, openWatch, updateWatch } = useUrlState();
+function WatchRouteSkeleton() {
+  return (
+    <main
+      style={{
+        maxWidth: 'var(--container-max)',
+        margin: '0 auto',
+        padding: 'var(--space-6)',
+        display: 'grid',
+        gap: 'var(--space-4)',
+      }}
+      aria-label="正在加载观看页"
+      role="status"
+    >
+      <Skeleton width="280px" height="32px" radius="pill" />
+      <Skeleton width="100%" height="44px" radius="pill" />
+      <Skeleton width="100%" height="440px" radius="lg" />
+    </main>
+  );
+}
+
+interface WatchRouteViewProps {
+  programmes: Programme[];
+  playerRef: React.RefObject<CinemaPlayerHandle | null>;
+  initialRefresh: boolean;
+  onInitialRefreshConsumed: () => void;
+  onGoHome: () => void;
+  onOpenExport: (items: DownloadExportItem[]) => void;
+  batchMode: boolean;
+  onBatchModeChange: (next: boolean) => void;
+  selectedIds: Set<string>;
+  onSelectedIdsChange: (next: Set<string>) => void;
+}
+
+/**
+ * Route adapter for `/programmes/:programmeId` bridging `react-router` params
+ * and search params into the lazy-loaded {@link LazyWatchView}.
+ */
+function WatchRouteView({
+  programmes,
+  playerRef,
+  initialRefresh,
+  onInitialRefreshConsumed,
+  onGoHome,
+  onOpenExport,
+  batchMode,
+  onBatchModeChange,
+  selectedIds,
+  onSelectedIdsChange,
+}: WatchRouteViewProps) {
+  const navigate = useNavigate();
+  const params = useParams<{ programmeId: string }>();
+  const [searchParams] = useSearchParams();
+
+  const rawProgrammeId = params.programmeId?.trim() ?? '';
+  const watchSearch = useMemo(
+    () => parseWatchSearchParams(searchParams),
+    [searchParams],
+  );
+
+  // Keep a ref to the latest route values so synchronous chained patches
+  // inside WatchView effects merge deterministically without stale closures.
+  const latestRouteRef = useRef({
+    programmeId: rawProgrammeId,
+    ...watchSearch,
+  });
+
+  latestRouteRef.current = {
+    programmeId: rawProgrammeId,
+    ...watchSearch,
+  };
+
+  const activeProgramme = useMemo<Programme | null>(() => {
+    if (!rawProgrammeId) {
+      return null;
+    }
+
+    return programmes.find((item) => item.id === rawProgrammeId) ?? null;
+  }, [programmes, rawProgrammeId]);
+
+  const handleUpdateWatch = useCallback(
+    (patch: WatchRoutePatch, options?: RouteTransitionOptions) => {
+      const current = latestRouteRef.current;
+
+      const nextProgrammeId =
+        patch.programmeId !== undefined
+          ? (patch.programmeId?.trim() ?? '')
+          : current.programmeId;
+
+      if (!nextProgrammeId) {
+        void navigate(HOME_PATH, { replace: options?.replace ?? true });
+        return;
+      }
+
+      const nextDateId =
+        patch.dateId !== undefined ? (patch.dateId ?? null) : current.dateId;
+
+      let nextDateFallback: string | null;
+      if (nextDateId !== null) {
+        nextDateFallback = null;
+      } else if (patch.dateFallback !== undefined) {
+        nextDateFallback = patch.dateFallback ?? null;
+      } else {
+        nextDateFallback = current.dateFallback;
+      }
+
+      const nextVideoId =
+        patch.videoId !== undefined ? (patch.videoId ?? null) : current.videoId;
+
+      latestRouteRef.current = {
+        programmeId: nextProgrammeId,
+        dateId: nextDateId,
+        dateFallback: nextDateFallback,
+        videoId: nextVideoId,
+      };
+
+      const target = buildWatchPath({
+        programmeId: nextProgrammeId,
+        dateId: nextDateId,
+        dateFallback: nextDateFallback,
+        videoId: nextVideoId,
+      });
+
+      // Default to replace so automatic date/clip resolution never traps
+      // users in Back-button redirect loops.
+      void navigate(target, { replace: options?.replace ?? true });
+    },
+    [navigate],
+  );
+
+  if (!rawProgrammeId) {
+    return <Navigate to={HOME_PATH} replace />;
+  }
+
+  return (
+    <Suspense fallback={<WatchRouteSkeleton />}>
+      <LazyWatchView
+        programme={activeProgramme}
+        programmeId={rawProgrammeId}
+        dateId={watchSearch.dateId}
+        dateFallback={watchSearch.dateFallback}
+        videoId={watchSearch.videoId}
+        playerRef={playerRef}
+        initialRefresh={initialRefresh}
+        onInitialRefreshConsumed={onInitialRefreshConsumed}
+        onGoHome={onGoHome}
+        onUpdateWatch={handleUpdateWatch}
+        onOpenExport={onOpenExport}
+        batchMode={batchMode}
+        onBatchModeChange={onBatchModeChange}
+        selectedIds={selectedIds}
+        onSelectedIdsChange={onSelectedIdsChange}
+      />
+    </Suspense>
+  );
+}
+
+/**
+ * Router-aware SPA shell shared between production (`BrowserRouter`) and unit
+ * tests (`MemoryRouter`).
+ */
+export function AppShell() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const watchMatch = useMatch(WATCH_ROUTE_PATTERN);
+
+  const activeProgrammeId = watchMatch?.params.programmeId?.trim() ?? null;
+  const activeView: HeaderView = activeProgrammeId ? 'watch' : 'home';
+
   // Consume `?refresh=1` once on initial load so subsequent refetches and
   // navigations return to normal server caching.
-  const programmesBypassRef = useRef<boolean>(readInitialRefreshFlag());
+  const initialRefreshRequested =
+    new URLSearchParams(location.search).get('refresh') === '1';
+  const programmesBypassRef = useRef<boolean>(initialRefreshRequested);
   const [initialWatchRefresh, setInitialWatchRefresh] = useState<boolean>(
-    readInitialRefreshFlag,
+    () => initialRefreshRequested,
   );
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
   const [exportItems, setExportItems] = useState<DownloadExportItem[]>([]);
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [lastProgrammeId, setLastProgrammeId] = useState<string | null>(
-    route.programmeId,
+  const [lastWatchPath, setLastWatchPath] = useState<string | null>(() =>
+    activeProgrammeId ? `${location.pathname}${location.search}` : null,
   );
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -75,13 +268,13 @@ function AppShell() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Remember the last viewed programme so switching to `节目广场` and back via
-  // `正在观看` returns directly to what the user was watching.
+  // Remember the last full watch URL so switching to `节目广场` and back via
+  // `正在观看` returns directly to the exact programme, edition, and clip.
   useEffect(() => {
-    if (route.programmeId) {
-      setLastProgrammeId(route.programmeId);
+    if (activeProgrammeId) {
+      setLastWatchPath(`${location.pathname}${location.search}`);
     }
-  }, [route.programmeId]);
+  }, [activeProgrammeId, location.pathname, location.search]);
 
   // Synchronize localStorage-backed stores cleanly across browser tabs.
   useEffect(() => {
@@ -115,62 +308,68 @@ function AppShell() {
     [programmesQuery.data],
   );
 
-  const activeProgramme = useMemo<Programme | null>(() => {
-    if (!route.programmeId) {
-      return null;
-    }
+  const legacyRootRedirect = useMemo(
+    () =>
+      location.pathname === HOME_PATH
+        ? parseLegacyRootWatchRedirect(location.search)
+        : null,
+    [location.pathname, location.search],
+  );
 
-    return programmes.find((item) => item.id === route.programmeId) ?? null;
-  }, [programmes, route.programmeId]);
+  const handleGoHome = useCallback(() => {
+    void navigate(HOME_PATH);
+  }, [navigate]);
 
   const handleSelectView = useCallback(
     (view: HeaderView) => {
       if (view === 'home') {
-        goHome();
+        void navigate(HOME_PATH);
         return;
       }
 
-      const targetId = route.programmeId ?? lastProgrammeId;
-      if (targetId) {
-        openWatch({
-          programmeId: targetId,
-          dateId: route.programmeId === targetId ? route.dateId : null,
-          videoId: route.programmeId === targetId ? route.videoId : null,
-        });
+      if (activeProgrammeId) {
+        return;
+      }
+
+      if (lastWatchPath) {
+        void navigate(lastWatchPath);
       }
     },
-    [goHome, openWatch, route.programmeId, route.dateId, route.videoId, lastProgrammeId],
+    [navigate, activeProgrammeId, lastWatchPath],
   );
 
   const handleSearchChange = useCallback(
     (nextQuery: string) => {
       setSearchQuery(nextQuery);
+
       // Automatically surface filtered catalogue results when typing from watch view.
-      if (route.view === 'watch' && nextQuery.trim().length > 0) {
-        goHome();
+      if (activeView === 'watch' && nextQuery.trim().length > 0) {
+        void navigate(HOME_PATH);
       }
     },
-    [route.view, goHome],
+    [activeView, navigate],
   );
 
   const handleSelectProgramme = useCallback(
     (programme: Programme) => {
       setSearchQuery('');
-      openWatch({ programmeId: programme.id });
+      void navigate(buildWatchPath({ programmeId: programme.id }));
     },
-    [openWatch],
+    [navigate],
   );
 
   const handleResumeHistory = useCallback(
     (entry: WatchHistoryEntry) => {
       setSearchQuery('');
-      openWatch({
-        programmeId: entry.programmeId,
-        dateId: entry.dateId,
-        videoId: entry.contentId,
-      });
+      void navigate(
+        buildWatchPath({
+          programmeId: entry.programmeId,
+          dateId: entry.dateId,
+          videoId: entry.contentId,
+        }),
+      );
     },
-    [openWatch],
+    [navigate],
   );
 
   const handleOpenExport = useCallback((items: DownloadExportItem[]) => {
@@ -207,7 +406,7 @@ function AppShell() {
     },
     {
       enabled: true,
-      mediaEnabled: route.view === 'watch' && !isOverlayOpen,
+      mediaEnabled: activeView === 'watch' && !isOverlayOpen,
       searchEnabled: !isOverlayOpen,
     },
   );
@@ -216,52 +415,63 @@ function AppShell() {
     <>
       <AppHeader
         ref={searchInputRef}
-        activeView={route.view}
-        canOpenWatch={Boolean(route.programmeId ?? lastProgrammeId)}
+        activeView={activeView}
+        canOpenWatch={Boolean(activeProgrammeId ?? lastWatchPath)}
         searchQuery={searchQuery}
         onSearchChange={handleSearchChange}
         onSelectView={handleSelectView}
         onOpenHistory={() => setHistoryOpen(true)}
       />
 
-      {route.view === 'watch' && route.programmeId ? (
-        <WatchView
-          programme={activeProgramme}
-          programmeId={route.programmeId}
-          dateId={route.dateId}
-          dateFallback={route.dateFallback}
-          videoId={route.videoId}
-          playerRef={playerRef}
-          initialRefresh={initialWatchRefresh}
-          onInitialRefreshConsumed={handleConsumeInitialRefresh}
-          onGoHome={() => goHome()}
-          onUpdateWatch={updateWatch}
-          onOpenExport={handleOpenExport}
-          batchMode={batchMode}
-          onBatchModeChange={setBatchMode}
-          selectedIds={selectedIds}
-          onSelectedIdsChange={setSelectedIds}
-        />
-      ) : (
-        <HomeView
-          programmes={programmes}
-          loading={programmesQuery.isPending}
-          error={
-            programmesQuery.isError
-              ? getErrorMessage(
-                  programmesQuery.error,
-                  '无法获取节目列表，请检查网络或服务状态后重试。',
-                )
-              : null
+      <Routes>
+        <Route
+          path={HOME_PATH}
+          element={
+            legacyRootRedirect ? (
+              <Navigate to={legacyRootRedirect} replace />
+            ) : (
+              <HomeView
+                programmes={programmes}
+                loading={programmesQuery.isPending}
+                error={
+                  programmesQuery.isError
+                    ? getErrorMessage(
+                        programmesQuery.error,
+                        '无法获取节目列表，请检查网络或服务状态后重试。',
+                      )
+                    : null
+                }
+                onRetry={() => void programmesQuery.refetch()}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                onSelectProgramme={handleSelectProgramme}
+                onResumeHistory={handleResumeHistory}
+                onOpenHistory={() => setHistoryOpen(true)}
+              />
+            )
           }
-          onRetry={() => void programmesQuery.refetch()}
-          searchQuery={searchQuery}
-          onClearSearch={() => setSearchQuery('')}
-          onSelectProgramme={handleSelectProgramme}
-          onResumeHistory={handleResumeHistory}
-          onOpenHistory={() => setHistoryOpen(true)}
         />
-      )}
+
+        <Route
+          path={WATCH_ROUTE_PATTERN}
+          element={
+            <WatchRouteView
+              programmes={programmes}
+              playerRef={playerRef}
+              initialRefresh={initialWatchRefresh}
+              onInitialRefreshConsumed={handleConsumeInitialRefresh}
+              onGoHome={handleGoHome}
+              onOpenExport={handleOpenExport}
+              batchMode={batchMode}
+              onBatchModeChange={setBatchMode}
+              selectedIds={selectedIds}
+              onSelectedIdsChange={setSelectedIds}
+            />
+          }
+        />
+
+        <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
+      </Routes>
 
       <WatchHistoryDrawer
         open={historyOpen}
@@ -282,7 +492,7 @@ function AppShell() {
 
 /**
  * Root application component configuring TanStack Query caching defaults
- * (`staleTime: 60_000`, `retry: 1`) and rendering the full SPA shell.
+ * (`staleTime: 60_000`, `retry: 1`) and `react-router`'s `BrowserRouter`.
  */
 export function App() {
   const [queryClient] = useState(
@@ -300,7 +510,9 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AppShell />
+      <BrowserRouter>
+        <AppShell />
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }
