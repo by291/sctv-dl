@@ -35,6 +35,21 @@ const PROGRESS_SAVE_INTERVAL_MS = 4_000;
 const MINIMUM_RESUME_SECONDS = 5;
 const PLAYBACK_THEME_ACCENT = '#d92d3b';
 
+// Clean solid-thumb toggle icons supplied through Artplayer's official `icons`
+// option instead of brittle internal CSS overrides (Artplayer's built-in
+// switchOn icon hardcodes blue #648FFC with a hollow thumb cutout).
+const SWITCH_ON_ICON =
+  '<svg width="28" height="16" viewBox="0 0 28 16" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+  `<rect width="28" height="16" rx="8" fill="${PLAYBACK_THEME_ACCENT}"/>` +
+  '<circle cx="20" cy="8" r="6" fill="#ffffff"/>' +
+  '</svg>';
+
+const SWITCH_OFF_ICON =
+  '<svg width="28" height="16" viewBox="0 0 28 16" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+  '<rect width="28" height="16" rx="8" fill="rgba(255,255,255,0.28)"/>' +
+  '<circle cx="8" cy="8" r="6" fill="#ffffff"/>' +
+  '</svg>';
+
 /** Supported stream quality keys. */
 export type CinemaQuality = 'hd' | 'sd';
 
@@ -469,6 +484,10 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         playsInline: true,
         mutex: true,
         backdrop: true,
+        icons: {
+          switchOn: SWITCH_ON_ICON,
+          switchOff: SWITCH_OFF_ICON,
+        },
         controls: qualityControls,
         settings: [
           {
