@@ -1,3 +1,6 @@
+import { create } from 'zustand';
+import type { StoreApi, UseBoundStore } from 'zustand';
+
 import {
   isNonEmptyString,
   isPlainRecord,
@@ -37,19 +40,21 @@ export interface WatchHistoryEntry {
 }
 
 /**
- * Input passed to {@link WatchHistoryStore.record}; `completed` and `watchedAt`
+ * Input passed to {@link WatchHistoryState.record}; `completed` and `watchedAt`
  * are derived centrally so completion rules and ordering stay consistent.
  */
 export type WatchHistoryInput = Omit<WatchHistoryEntry, 'completed' | 'watchedAt'>;
 
 /**
- * Public API exposed by {@link watchHistoryStore}.
+ * State and actions exposed by {@link useWatchHistoryStore}.
  */
-export interface WatchHistoryStore {
-  load(): WatchHistoryEntry[];
-  record(entry: WatchHistoryInput): WatchHistoryEntry[];
-  remove(contentId: string): WatchHistoryEntry[];
-  clear(): WatchHistoryEntry[];
+export interface WatchHistoryState {
+  entries: WatchHistoryEntry[];
+  record: (entry: WatchHistoryInput) => void;
+  remove: (contentId: string) => void;
+  clear: () => void;
+  /** Reloads persisted history from storage (used for cross-tab sync and tests). */
+  hydrate: () => void;
 }
 
 function normalizeNonNegativeNumber(value: unknown): number {
@@ -154,59 +159,73 @@ function parseWatchHistory(raw: unknown): WatchHistoryEntry[] | null {
   return normalizeEntries(validEntries);
 }
 
-/**
- * Creates a watch history store bound to the provided storage backend
- * (defaults to `window.localStorage`).
- */
-export function createWatchHistoryStore(
+function loadWatchHistoryFromStorage(
   storage?: StorageLike | null,
-): WatchHistoryStore {
-  const load = (): WatchHistoryEntry[] =>
-    readStorageJson<WatchHistoryEntry[]>(
-      WATCH_HISTORY_STORAGE_KEY,
-      [],
-      parseWatchHistory,
-      storage,
-    );
-
-  const record = (entry: WatchHistoryInput): WatchHistoryEntry[] => {
-    const positionSeconds = normalizeNonNegativeNumber(entry.positionSeconds);
-    const durationSeconds = normalizeNonNegativeNumber(entry.durationSeconds);
-    const completed =
-      durationSeconds > 0 && positionSeconds / durationSeconds >= WATCH_COMPLETION_RATIO;
-
-    const nextEntry: WatchHistoryEntry = {
-      ...entry,
-      positionSeconds,
-      durationSeconds,
-      completed,
-      watchedAt: Date.now(),
-    };
-
-    const withoutDuplicate = load().filter(
-      (existing) => existing.contentId !== nextEntry.contentId,
-    );
-    const next = normalizeEntries([nextEntry, ...withoutDuplicate]);
-
-    writeStorageJson(WATCH_HISTORY_STORAGE_KEY, next, storage);
-    return next;
-  };
-
-  const remove = (contentId: string): WatchHistoryEntry[] => {
-    const next = load().filter((entry) => entry.contentId !== contentId);
-    writeStorageJson(WATCH_HISTORY_STORAGE_KEY, next, storage);
-    return next;
-  };
-
-  const clear = (): WatchHistoryEntry[] => {
-    writeStorageJson(WATCH_HISTORY_STORAGE_KEY, [], storage);
-    return [];
-  };
-
-  return { load, record, remove, clear };
+): WatchHistoryEntry[] {
+  return readStorageJson<WatchHistoryEntry[]>(
+    WATCH_HISTORY_STORAGE_KEY,
+    [],
+    parseWatchHistory,
+    storage,
+  );
 }
 
 /**
- * Default browser-backed watch history store.
+ * Creates a Zustand watch history store backed by the provided storage engine
+ * (defaults to `window.localStorage`). Use this factory when an isolated
+ * store instance is needed in unit tests.
  */
-export const watchHistoryStore = createWatchHistoryStore();
+export function createWatchHistoryStore(
+  storage?: StorageLike | null,
+): UseBoundStore<StoreApi<WatchHistoryState>> {
+  return create<WatchHistoryState>()((set, get) => ({
+    entries: loadWatchHistoryFromStorage(storage),
+
+    record: (entry: WatchHistoryInput) => {
+      const positionSeconds = normalizeNonNegativeNumber(entry.positionSeconds);
+      const durationSeconds = normalizeNonNegativeNumber(entry.durationSeconds);
+      const completed =
+        durationSeconds > 0 &&
+        positionSeconds / durationSeconds >= WATCH_COMPLETION_RATIO;
+
+      const nextEntry: WatchHistoryEntry = {
+        ...entry,
+        positionSeconds,
+        durationSeconds,
+        completed,
+        watchedAt: Date.now(),
+      };
+
+      const withoutDuplicate = get().entries.filter(
+        (existing) => existing.contentId !== nextEntry.contentId,
+      );
+      const next = normalizeEntries([nextEntry, ...withoutDuplicate]);
+
+      writeStorageJson(WATCH_HISTORY_STORAGE_KEY, next, storage);
+      set({ entries: next });
+    },
+
+    remove: (contentId: string) => {
+      const next = get().entries.filter(
+        (entry) => entry.contentId !== contentId,
+      );
+      writeStorageJson(WATCH_HISTORY_STORAGE_KEY, next, storage);
+      set({ entries: next });
+    },
+
+    clear: () => {
+      writeStorageJson(WATCH_HISTORY_STORAGE_KEY, [], storage);
+      set({ entries: [] });
+    },
+
+    hydrate: () => {
+      set({ entries: loadWatchHistoryFromStorage(storage) });
+    },
+  }));
+}
+
+/**
+ * Shared Zustand store for recent watch history persisted under
+ * `sctv.watchHistory.v1`.
+ */
+export const useWatchHistoryStore = createWatchHistoryStore();

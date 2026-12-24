@@ -1,18 +1,23 @@
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   FAVORITES_STORAGE_KEY,
-  favoritesStore,
+  createFavoritesStore,
+  useFavoritesStore,
 } from '../src/services/storage/favorites-store.js';
 import {
   DEFAULT_PREFERENCES,
   PREFERENCES_STORAGE_KEY,
-  preferencesStore,
+  createPreferencesStore,
+  usePreferencesStore,
 } from '../src/services/storage/preferences-store.js';
+import type { StorageLike } from '../src/services/storage/storage-utils.js';
 import {
   MAX_WATCH_HISTORY_ENTRIES,
   WATCH_HISTORY_STORAGE_KEY,
-  watchHistoryStore,
+  createWatchHistoryStore,
+  useWatchHistoryStore,
 } from '../src/services/storage/watch-history-store.js';
 
 function createHistoryInput(overrides: Partial<{
@@ -42,99 +47,173 @@ function createHistoryInput(overrides: Partial<{
   };
 }
 
-describe('favoritesStore', () => {
+function createThrowingStorage(): StorageLike {
+  return {
+    getItem: () => {
+      throw new Error('storage blocked');
+    },
+    setItem: () => {
+      throw new Error('quota exceeded');
+    },
+    removeItem: () => {
+      throw new Error('storage blocked');
+    },
+  };
+}
+
+describe('useFavoritesStore', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    useFavoritesStore.getState().hydrate();
   });
 
-  it('starts empty and toggles programme IDs under sctv.favorites.v1', () => {
-    expect(favoritesStore.load()).toEqual([]);
-    expect(favoritesStore.has('prog-1')).toBe(false);
+  it('starts empty, toggles programme IDs, notifies subscribers, and persists under sctv.favorites.v1', () => {
+    const listener = vi.fn();
+    const unsubscribe = useFavoritesStore.subscribe(listener);
 
-    expect(favoritesStore.toggle('prog-1')).toEqual(['prog-1']);
-    expect(favoritesStore.has('prog-1')).toBe(true);
+    expect(useFavoritesStore.getState().ids).toEqual([]);
+    expect(useFavoritesStore.getState().has('prog-1')).toBe(false);
+
+    useFavoritesStore.getState().toggle('prog-1');
+    expect(useFavoritesStore.getState().ids).toEqual(['prog-1']);
+    expect(useFavoritesStore.getState().has('prog-1')).toBe(true);
     expect(window.localStorage.getItem(FAVORITES_STORAGE_KEY)).toBe(
       JSON.stringify(['prog-1']),
     );
 
-    expect(favoritesStore.toggle('prog-2')).toEqual(['prog-1', 'prog-2']);
-    expect(favoritesStore.toggle('prog-1')).toEqual(['prog-2']);
-    expect(favoritesStore.has('prog-1')).toBe(false);
-    expect(favoritesStore.has('prog-2')).toBe(true);
+    useFavoritesStore.getState().toggle('prog-2');
+    useFavoritesStore.getState().toggle('prog-1');
+    expect(useFavoritesStore.getState().ids).toEqual(['prog-2']);
+    expect(useFavoritesStore.getState().has('prog-1')).toBe(false);
+    expect(useFavoritesStore.getState().has('prog-2')).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    unsubscribe();
+  });
+
+  it('updates React selector consumers reactively when toggled', () => {
+    const { result } = renderHook(() =>
+      useFavoritesStore((state) => state.ids),
+    );
+    expect(result.current).toEqual([]);
+
+    act(() => {
+      useFavoritesStore.getState().toggle('prog-9');
+    });
+    expect(result.current).toEqual(['prog-9']);
   });
 
   it('recovers cleanly to an empty list when localStorage contains corrupted JSON or wrong shape', () => {
     window.localStorage.setItem(FAVORITES_STORAGE_KEY, '{not-json');
-    expect(favoritesStore.load()).toEqual([]);
+    useFavoritesStore.getState().hydrate();
+    expect(useFavoritesStore.getState().ids).toEqual([]);
 
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify({ id: 'prog-1' }));
-    expect(favoritesStore.load()).toEqual([]);
+    window.localStorage.setItem(
+      FAVORITES_STORAGE_KEY,
+      JSON.stringify({ id: 'prog-1' }),
+    );
+    useFavoritesStore.getState().hydrate();
+    expect(useFavoritesStore.getState().ids).toEqual([]);
 
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify([123, null]));
-    expect(favoritesStore.load()).toEqual([]);
+    window.localStorage.setItem(
+      FAVORITES_STORAGE_KEY,
+      JSON.stringify([123, null]),
+    );
+    useFavoritesStore.getState().hydrate();
+    expect(useFavoritesStore.getState().ids).toEqual([]);
   });
 
-  it('deduplicates repeated persisted IDs while ignoring empty strings on toggle', () => {
+  it('deduplicates repeated persisted IDs, ignores empty strings, and survives throwing storage', () => {
     window.localStorage.setItem(
       FAVORITES_STORAGE_KEY,
       JSON.stringify(['prog-1', 'prog-2', 'prog-1']),
     );
-    expect(favoritesStore.load()).toEqual(['prog-1', 'prog-2']);
-    expect(favoritesStore.toggle('')).toEqual(['prog-1', 'prog-2']);
+    useFavoritesStore.getState().hydrate();
+    expect(useFavoritesStore.getState().ids).toEqual(['prog-1', 'prog-2']);
+
+    useFavoritesStore.getState().toggle('');
+    expect(useFavoritesStore.getState().ids).toEqual(['prog-1', 'prog-2']);
+
+    const isolatedStore = createFavoritesStore(createThrowingStorage());
+    expect(isolatedStore.getState().ids).toEqual([]);
+    expect(() => isolatedStore.getState().toggle('prog-x')).not.toThrow();
+    expect(isolatedStore.getState().ids).toEqual(['prog-x']);
   });
 });
 
-describe('watchHistoryStore', () => {
+describe('useWatchHistoryStore', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    useWatchHistoryStore.getState().hydrate();
     vi.restoreAllMocks();
   });
 
   it('upserts by contentId, sorts newest first, and persists under sctv.watchHistory.v1', () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValueOnce(1000);
-    watchHistoryStore.record(createHistoryInput({ contentId: 'c1', title: '第一条' }));
+    useWatchHistoryStore
+      .getState()
+      .record(createHistoryInput({ contentId: 'c1', title: '第一条' }));
 
     nowSpy.mockReturnValueOnce(2000);
-    watchHistoryStore.record(createHistoryInput({ contentId: 'c2', title: '第二条' }));
+    useWatchHistoryStore
+      .getState()
+      .record(createHistoryInput({ contentId: 'c2', title: '第二条' }));
 
     nowSpy.mockReturnValueOnce(3000);
-    const updated = watchHistoryStore.record(
-      createHistoryInput({ contentId: 'c1', title: '第一条', positionSeconds: 600 }),
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c1',
+        title: '第一条',
+        positionSeconds: 600,
+      }),
     );
 
-    expect(updated).toHaveLength(2);
-    expect(updated[0]?.contentId).toBe('c1');
-    expect(updated[0]?.positionSeconds).toBe(600);
-    expect(updated[0]?.watchedAt).toBe(3000);
-    expect(updated[1]?.contentId).toBe('c2');
-    expect(updated[1]?.watchedAt).toBe(2000);
+    const entries = useWatchHistoryStore.getState().entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.contentId).toBe('c1');
+    expect(entries[0]?.positionSeconds).toBe(600);
+    expect(entries[0]?.watchedAt).toBe(3000);
+    expect(entries[1]?.contentId).toBe('c2');
+    expect(entries[1]?.watchedAt).toBe(2000);
 
     const persisted = JSON.parse(
       window.localStorage.getItem(WATCH_HISTORY_STORAGE_KEY) ?? 'null',
     );
-    expect(persisted).toEqual(updated);
+    expect(persisted).toEqual(entries);
   });
 
   it('marks entries completed only when duration > 0 and progress is at least 95%', () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValueOnce(1000);
-    const belowThreshold = watchHistoryStore.record(
-      createHistoryInput({ contentId: 'c1', positionSeconds: 94.9, durationSeconds: 100 }),
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c1',
+        positionSeconds: 94.9,
+        durationSeconds: 100,
+      }),
     );
-    expect(belowThreshold[0]?.completed).toBe(false);
+    expect(useWatchHistoryStore.getState().entries[0]?.completed).toBe(false);
 
     nowSpy.mockReturnValueOnce(2000);
-    const atThreshold = watchHistoryStore.record(
-      createHistoryInput({ contentId: 'c2', positionSeconds: 95, durationSeconds: 100 }),
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c2',
+        positionSeconds: 95,
+        durationSeconds: 100,
+      }),
     );
-    expect(atThreshold[0]?.completed).toBe(true);
+    expect(useWatchHistoryStore.getState().entries[0]?.completed).toBe(true);
 
     nowSpy.mockReturnValueOnce(3000);
-    const zeroDuration = watchHistoryStore.record(
-      createHistoryInput({ contentId: 'c3', positionSeconds: 100, durationSeconds: 0 }),
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c3',
+        positionSeconds: 100,
+        durationSeconds: 0,
+      }),
     );
-    expect(zeroDuration[0]?.completed).toBe(false);
+    expect(useWatchHistoryStore.getState().entries[0]?.completed).toBe(false);
   });
 
   it('caps history strictly at 100 entries keeping the newest items', () => {
@@ -142,32 +221,46 @@ describe('watchHistoryStore', () => {
 
     for (let i = 1; i <= MAX_WATCH_HISTORY_ENTRIES + 15; i += 1) {
       nowSpy.mockReturnValueOnce(i * 100);
-      watchHistoryStore.record(
-        createHistoryInput({ contentId: `c-${i}`, title: `视频 ${i}` }),
-      );
+      useWatchHistoryStore
+        .getState()
+        .record(createHistoryInput({ contentId: `c-${i}`, title: `视频 ${i}` }));
     }
 
-    const loaded = watchHistoryStore.load();
-    expect(loaded).toHaveLength(MAX_WATCH_HISTORY_ENTRIES);
-    expect(loaded[0]?.contentId).toBe(`c-${MAX_WATCH_HISTORY_ENTRIES + 15}`);
-    expect(loaded[MAX_WATCH_HISTORY_ENTRIES - 1]?.contentId).toBe('c-16');
+    const entries = useWatchHistoryStore.getState().entries;
+    expect(entries).toHaveLength(MAX_WATCH_HISTORY_ENTRIES);
+    expect(entries[0]?.contentId).toBe(`c-${MAX_WATCH_HISTORY_ENTRIES + 15}`);
+    expect(entries[MAX_WATCH_HISTORY_ENTRIES - 1]?.contentId).toBe('c-16');
   });
 
-  it('supports remove and clear operations', () => {
+  it('supports remove, clear, and React selector reactivity', () => {
+    const { result } = renderHook(() =>
+      useWatchHistoryStore((state) => state.entries),
+    );
     const nowSpy = vi.spyOn(Date, 'now');
-    nowSpy.mockReturnValueOnce(1000);
-    watchHistoryStore.record(createHistoryInput({ contentId: 'c1' }));
-    nowSpy.mockReturnValueOnce(2000);
-    watchHistoryStore.record(createHistoryInput({ contentId: 'c2' }));
 
-    expect(watchHistoryStore.remove('c1').map((entry) => entry.contentId)).toEqual(['c2']);
-    expect(watchHistoryStore.clear()).toEqual([]);
-    expect(watchHistoryStore.load()).toEqual([]);
+    act(() => {
+      nowSpy.mockReturnValueOnce(1000);
+      useWatchHistoryStore.getState().record(createHistoryInput({ contentId: 'c1' }));
+      nowSpy.mockReturnValueOnce(2000);
+      useWatchHistoryStore.getState().record(createHistoryInput({ contentId: 'c2' }));
+    });
+    expect(result.current.map((entry) => entry.contentId)).toEqual(['c2', 'c1']);
+
+    act(() => {
+      useWatchHistoryStore.getState().remove('c1');
+    });
+    expect(result.current.map((entry) => entry.contentId)).toEqual(['c2']);
+
+    act(() => {
+      useWatchHistoryStore.getState().clear();
+    });
+    expect(result.current).toEqual([]);
   });
 
-  it('recovers cleanly from corrupted JSON and drops malformed entries', () => {
+  it('recovers cleanly from corrupted JSON, drops malformed entries, and handles throwing storage', () => {
     window.localStorage.setItem(WATCH_HISTORY_STORAGE_KEY, '{broken');
-    expect(watchHistoryStore.load()).toEqual([]);
+    useWatchHistoryStore.getState().hydrate();
+    expect(useWatchHistoryStore.getState().entries).toEqual([]);
 
     const validEntry = {
       ...createHistoryInput({ contentId: 'valid-1' }),
@@ -178,39 +271,68 @@ describe('watchHistoryStore', () => {
       WATCH_HISTORY_STORAGE_KEY,
       JSON.stringify([validEntry, { contentId: 42 }, null]),
     );
-    expect(watchHistoryStore.load()).toEqual([validEntry]);
+    useWatchHistoryStore.getState().hydrate();
+    expect(useWatchHistoryStore.getState().entries).toEqual([validEntry]);
+
+    const isolatedStore = createWatchHistoryStore(createThrowingStorage());
+    expect(isolatedStore.getState().entries).toEqual([]);
+    expect(() =>
+      isolatedStore.getState().record(createHistoryInput({ contentId: 'mem-1' })),
+    ).not.toThrow();
+    expect(isolatedStore.getState().entries).toHaveLength(1);
   });
 });
 
-describe('preferencesStore', () => {
+describe('usePreferencesStore', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    usePreferencesStore.getState().hydrate();
   });
 
-  it('returns default preferences when nothing is persisted', () => {
-    expect(preferencesStore.load()).toEqual(DEFAULT_PREFERENCES);
+  it('returns default preferences when nothing is persisted and syncs document theme on hydrate', () => {
+    const state = usePreferencesStore.getState();
+    expect({
+      theme: state.theme,
+      playbackRate: state.playbackRate,
+      watchLayout: state.watchLayout,
+      autoPlayNext: state.autoPlayNext,
+    }).toEqual(DEFAULT_PREFERENCES);
     expect(DEFAULT_PREFERENCES).toEqual({
       theme: 'light',
       playbackRate: 1,
       watchLayout: 'side',
       autoPlayNext: true,
     });
+    expect(document.documentElement.dataset.theme).toBe('light');
   });
 
-  it('merges partial updates and persists under sctv.preferences.v1', () => {
-    const afterTheme = preferencesStore.update({ theme: 'dark', playbackRate: 1.5 });
-    expect(afterTheme).toEqual({
+  it('merges partial updates, syncs dataset.theme, updates React selectors, and persists under sctv.preferences.v1', () => {
+    const { result } = renderHook(() => ({
+      theme: usePreferencesStore((state) => state.theme),
+      playbackRate: usePreferencesStore((state) => state.playbackRate),
+      watchLayout: usePreferencesStore((state) => state.watchLayout),
+      autoPlayNext: usePreferencesStore((state) => state.autoPlayNext),
+    }));
+
+    act(() => {
+      usePreferencesStore.getState().update({ theme: 'dark', playbackRate: 1.5 });
+    });
+    expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
       watchLayout: 'side',
       autoPlayNext: true,
     });
+    expect(document.documentElement.dataset.theme).toBe('dark');
 
-    const afterLayout = preferencesStore.update({
-      watchLayout: 'cinema',
-      autoPlayNext: false,
+    act(() => {
+      usePreferencesStore.getState().update({
+        watchLayout: 'cinema',
+        autoPlayNext: false,
+      });
     });
-    expect(afterLayout).toEqual({
+    expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
       watchLayout: 'cinema',
@@ -218,12 +340,14 @@ describe('preferencesStore', () => {
     });
     expect(
       JSON.parse(window.localStorage.getItem(PREFERENCES_STORAGE_KEY) ?? 'null'),
-    ).toEqual(afterLayout);
+    ).toEqual(result.current);
   });
 
-  it('ignores invalid persisted values and recovers from corrupted JSON', () => {
+  it('ignores invalid persisted values and invalid runtime patches, and isolates custom-storage DOM writes', () => {
     window.localStorage.setItem(PREFERENCES_STORAGE_KEY, 'not json');
-    expect(preferencesStore.load()).toEqual(DEFAULT_PREFERENCES);
+    usePreferencesStore.getState().hydrate();
+    expect(usePreferencesStore.getState().theme).toBe('light');
+    expect(usePreferencesStore.getState().playbackRate).toBe(1);
 
     window.localStorage.setItem(
       PREFERENCES_STORAGE_KEY,
@@ -234,11 +358,29 @@ describe('preferencesStore', () => {
         autoPlayNext: 'yes',
       }),
     );
-    expect(preferencesStore.load()).toEqual({
+    usePreferencesStore.getState().hydrate();
+    expect({
+      theme: usePreferencesStore.getState().theme,
+      playbackRate: usePreferencesStore.getState().playbackRate,
+      watchLayout: usePreferencesStore.getState().watchLayout,
+      autoPlayNext: usePreferencesStore.getState().autoPlayNext,
+    }).toEqual({
       theme: 'light',
       playbackRate: 1,
       watchLayout: 'cinema',
       autoPlayNext: true,
     });
+
+    usePreferencesStore.getState().update({
+      theme: 'sepia' as 'light',
+      playbackRate: -2,
+    });
+    expect(usePreferencesStore.getState().theme).toBe('light');
+    expect(usePreferencesStore.getState().playbackRate).toBe(1);
+
+    const isolatedStore = createPreferencesStore(createThrowingStorage());
+    isolatedStore.getState().update({ theme: 'dark' });
+    expect(isolatedStore.getState().theme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('light');
   });
 });

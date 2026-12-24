@@ -1,3 +1,6 @@
+import { create } from 'zustand';
+import type { StoreApi, UseBoundStore } from 'zustand';
+
 import {
   isPlainRecord,
   readStorageJson,
@@ -41,11 +44,14 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
 };
 
 /**
- * Public API exposed by {@link preferencesStore}.
+ * Flat state and actions exposed by {@link usePreferencesStore}.
+ * Flat fields allow fine-grained Zustand subscriptions such as
+ * `usePreferencesStore((state) => state.theme)`.
  */
-export interface PreferencesStore {
-  load(): UserPreferences;
-  update(patch: Partial<UserPreferences>): UserPreferences;
+export interface PreferencesState extends UserPreferences {
+  update: (patch: Partial<UserPreferences>) => void;
+  /** Reloads persisted preferences from storage (used for cross-tab sync and tests). */
+  hydrate: () => void;
 }
 
 function isValidTheme(value: unknown): value is UserTheme {
@@ -92,31 +98,70 @@ function mergeValidPreferences(
   };
 }
 
-/**
- * Creates a preferences store bound to the provided storage backend
- * (defaults to `window.localStorage`).
- */
-export function createPreferencesStore(
+function loadPreferencesFromStorage(
   storage?: StorageLike | null,
-): PreferencesStore {
-  const load = (): UserPreferences =>
-    readStorageJson<UserPreferences>(
-      PREFERENCES_STORAGE_KEY,
-      { ...DEFAULT_PREFERENCES },
-      (raw) => mergeValidPreferences({ ...DEFAULT_PREFERENCES }, raw),
-      storage,
-    );
+): UserPreferences {
+  return readStorageJson<UserPreferences>(
+    PREFERENCES_STORAGE_KEY,
+    { ...DEFAULT_PREFERENCES },
+    (raw) => mergeValidPreferences({ ...DEFAULT_PREFERENCES }, raw),
+    storage,
+  );
+}
 
-  const update = (patch: Partial<UserPreferences>): UserPreferences => {
-    const next = mergeValidPreferences(load(), patch);
-    writeStorageJson(PREFERENCES_STORAGE_KEY, next, storage);
-    return next;
-  };
-
-  return { load, update };
+function syncDocumentTheme(theme: UserTheme): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = theme;
+  }
 }
 
 /**
- * Default browser-backed preferences store.
+ * Creates a Zustand preferences store backed by the provided storage engine
+ * (defaults to `window.localStorage`). Only the default browser-backed store
+ * mutates `document.documentElement.dataset.theme` so isolated test stores
+ * never leak global DOM state.
  */
-export const preferencesStore = createPreferencesStore();
+export function createPreferencesStore(
+  storage?: StorageLike | null,
+): UseBoundStore<StoreApi<PreferencesState>> {
+  const shouldSyncDom = storage === undefined;
+
+  return create<PreferencesState>()((set, get) => ({
+    ...loadPreferencesFromStorage(storage),
+
+    update: (patch: Partial<UserPreferences>) => {
+      const current = get();
+      const next = mergeValidPreferences(
+        {
+          theme: current.theme,
+          playbackRate: current.playbackRate,
+          watchLayout: current.watchLayout,
+          autoPlayNext: current.autoPlayNext,
+        },
+        patch,
+      );
+
+      writeStorageJson(PREFERENCES_STORAGE_KEY, next, storage);
+      set(next);
+
+      if (shouldSyncDom && patch.theme !== undefined) {
+        syncDocumentTheme(next.theme);
+      }
+    },
+
+    hydrate: () => {
+      const next = loadPreferencesFromStorage(storage);
+      set(next);
+
+      if (shouldSyncDom) {
+        syncDocumentTheme(next.theme);
+      }
+    },
+  }));
+}
+
+/**
+ * Shared Zustand store for theme and playback preferences persisted under
+ * `sctv.preferences.v1`.
+ */
+export const usePreferencesStore = createPreferencesStore();

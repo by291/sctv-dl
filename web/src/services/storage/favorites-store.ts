@@ -1,3 +1,6 @@
+import { create } from 'zustand';
+import type { StoreApi, UseBoundStore } from 'zustand';
+
 import {
   isNonEmptyString,
   readStorageJson,
@@ -12,12 +15,14 @@ import type { StorageLike } from './storage-utils.js';
 export const FAVORITES_STORAGE_KEY = 'sctv.favorites.v1';
 
 /**
- * Public API exposed by {@link favoritesStore}.
+ * State and actions exposed by {@link useFavoritesStore}.
  */
-export interface FavoritesStore {
-  load(): string[];
-  toggle(id: string): string[];
-  has(id: string): boolean;
+export interface FavoritesState {
+  ids: string[];
+  toggle: (id: string) => void;
+  has: (id: string) => boolean;
+  /** Reloads persisted IDs from storage (used for cross-tab sync and tests). */
+  hydrate: () => void;
 }
 
 function parseFavorites(raw: unknown): string[] | null {
@@ -29,35 +34,50 @@ function parseFavorites(raw: unknown): string[] | null {
   return Array.from(new Set(raw));
 }
 
-/**
- * Creates a favorites store bound to the provided storage backend
- * (defaults to `window.localStorage`).
- */
-export function createFavoritesStore(storage?: StorageLike | null): FavoritesStore {
-  const load = (): string[] =>
-    readStorageJson<string[]>(FAVORITES_STORAGE_KEY, [], parseFavorites, storage);
-
-  const toggle = (id: string): string[] => {
-    const current = load();
-
-    if (id.length === 0) {
-      return current;
-    }
-
-    const next = current.includes(id)
-      ? current.filter((existingId) => existingId !== id)
-      : [...current, id];
-
-    writeStorageJson(FAVORITES_STORAGE_KEY, next, storage);
-    return next;
-  };
-
-  const has = (id: string): boolean => load().includes(id);
-
-  return { load, toggle, has };
+function loadFavoritesFromStorage(storage?: StorageLike | null): string[] {
+  return readStorageJson<string[]>(
+    FAVORITES_STORAGE_KEY,
+    [],
+    parseFavorites,
+    storage,
+  );
 }
 
 /**
- * Default browser-backed store for favorite programme IDs.
+ * Creates a Zustand favorites store backed by the provided storage engine
+ * (defaults to `window.localStorage`). Use this factory when an isolated
+ * store instance is needed in unit tests.
  */
-export const favoritesStore = createFavoritesStore();
+export function createFavoritesStore(
+  storage?: StorageLike | null,
+): UseBoundStore<StoreApi<FavoritesState>> {
+  return create<FavoritesState>()((set, get) => ({
+    ids: loadFavoritesFromStorage(storage),
+
+    toggle: (id: string) => {
+      if (id.length === 0) {
+        return;
+      }
+
+      const current = get().ids;
+      const next = current.includes(id)
+        ? current.filter((existingId) => existingId !== id)
+        : [...current, id];
+
+      writeStorageJson(FAVORITES_STORAGE_KEY, next, storage);
+      set({ ids: next });
+    },
+
+    has: (id: string) => get().ids.includes(id),
+
+    hydrate: () => {
+      set({ ids: loadFavoritesFromStorage(storage) });
+    },
+  }));
+}
+
+/**
+ * Shared Zustand store for favorite programme IDs persisted under
+ * `sctv.favorites.v1`.
+ */
+export const useFavoritesStore = createFavoritesStore();
