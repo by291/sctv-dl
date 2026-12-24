@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { DownloadExportItem, Programme, ProgrammeContent } from '@sctv/core';
-import { ArrowLeft, Heart, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Pin, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
@@ -354,7 +354,7 @@ export function WatchView({
     toggleFavorite(programmeId);
     appToaster.create({
       type: 'info',
-      title: isFavorite ? `已取消收藏「${programmeName}」` : `已收藏「${programmeName}」`,
+      title: isFavorite ? `已取消置顶「${programmeName}」` : `已置顶「${programmeName}」`,
     });
   };
 
@@ -393,12 +393,12 @@ export function WatchView({
               }
               onClick={handleToggleFavorite}
             >
-              <Heart
+              <Pin
                 size={14}
                 fill={isFavorite ? 'currentColor' : 'none'}
                 aria-hidden="true"
               />
-              <span>{isFavorite ? '已收藏' : '收藏'}</span>
+              <span>{isFavorite ? '已置顶' : '置顶'}</span>
             </button>
 
             <button

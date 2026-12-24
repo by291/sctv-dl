@@ -1,4 +1,4 @@
-import { Play, SearchX, Star, Tv } from 'lucide-react';
+import { Pin, Play, SearchX, Tv } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Programme } from '@sctv/core';
 
@@ -7,10 +7,7 @@ import { Skeleton } from '../../ui/Skeleton.js';
 import { StateView } from '../../ui/StateView.js';
 import styles from './ProgrammeGallery.module.css';
 
-/** Filter tabs supported by {@link ProgrammeGallery}. */
-export type GalleryFilter = 'all' | 'favorites';
-
-const SKELETON_CARD_COUNT = 8;
+const SKELETON_CARD_COUNT = 10;
 
 /**
  * Props accepted by {@link ProgrammeGallery}.
@@ -18,17 +15,13 @@ const SKELETON_CARD_COUNT = 8;
 export interface ProgrammeGalleryProps {
   /** Full catalogue list returned by `/api/v1/programmes`. */
   programmes: Programme[];
-  /** Favorited programme IDs used for both favorites-first ordering and filtering. */
+  /** Pinned programme IDs floated cleanly to the front of the gallery. */
   favoriteIds: string[];
-  /** Active filter pill (`'all'` or `'favorites'`). */
-  filter: GalleryFilter;
-  /** Callback fired when toggling between `全部` and `我的收藏`. */
-  onFilterChange: (filter: GalleryFilter) => void;
-  /** Callback fired when clicking a card's star favorite toggle. */
+  /** Callback fired when clicking a card's top-right pin toggle. */
   onToggleFavorite: (programmeId: string) => void;
   /** Callback fired when selecting a programme card to browse/watch. */
   onSelectProgramme: (programme: Programme) => void;
-  /** Shows shimmering 4-column poster skeletons while fetching metadata. */
+  /** Shows shimmering poster skeletons while fetching metadata. */
   loading?: boolean | undefined;
   /** Optional error message triggering an error `StateView` with retry. */
   error?: string | null | undefined;
@@ -41,15 +34,13 @@ export interface ProgrammeGalleryProps {
 }
 
 /**
- * Responsive 4-column 16:9 poster gallery (`节目广场`) featuring hover lift and
- * play shimmer, accessible top-right favorite star toggles, `全部 / 我的收藏`
- * segmented pills, favorites-first sorting, skeletons, and recovery states.
+ * Frameless 5-column 16:9 poster gallery (`全部节目`) with pure pin-to-top
+ * ordering (no separate favorites tab), hover play overlays, skeletons, and
+ * recovery states.
  */
 export function ProgrammeGallery({
   programmes,
   favoriteIds,
-  filter,
-  onFilterChange,
   onToggleFavorite,
   onSelectProgramme,
   loading = false,
@@ -58,21 +49,15 @@ export function ProgrammeGallery({
   searchQuery = '',
   onClearSearch,
 }: ProgrammeGalleryProps) {
-  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const pinnedSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
   const hasQuery = normalizedQuery.length > 0;
 
-  const { displayedProgrammes, totalFavorites } = useMemo(() => {
-    let favCount = 0;
-    const favoritedMatches: Programme[] = [];
+  const displayedProgrammes = useMemo(() => {
+    const pinnedMatches: Programme[] = [];
     const regularMatches: Programme[] = [];
 
     for (const programme of programmes) {
-      const isFavorite = favoriteSet.has(programme.id);
-      if (isFavorite) {
-        favCount += 1;
-      }
-
       if (
         hasQuery &&
         !programme.name.toLocaleLowerCase().includes(normalizedQuery)
@@ -80,30 +65,20 @@ export function ProgrammeGallery({
         continue;
       }
 
-      if (filter === 'favorites' && !isFavorite) {
-        continue;
-      }
-
-      if (isFavorite) {
-        favoritedMatches.push(programme);
+      if (pinnedSet.has(programme.id)) {
+        pinnedMatches.push(programme);
       } else {
         regularMatches.push(programme);
       }
     }
 
-    // Stable partition ensures favorites always lead while preserving catalogue order.
-    return {
-      displayedProgrammes: [...favoritedMatches, ...regularMatches],
-      totalFavorites: favCount,
-    };
-  }, [programmes, favoriteSet, filter, hasQuery, normalizedQuery]);
+    // Stable partition ensures pinned programmes lead while preserving catalogue order.
+    return [...pinnedMatches, ...regularMatches];
+  }, [programmes, pinnedSet, hasQuery, normalizedQuery]);
 
-  const countLabel =
-    filter === 'favorites'
-      ? `${displayedProgrammes.length} 档收藏`
-      : hasQuery
-        ? `找到 ${displayedProgrammes.length} 档`
-        : `${programmes.length} 档节目`;
+  const countLabel = hasQuery
+    ? `找到 ${displayedProgrammes.length} 档`
+    : `${programmes.length}`;
 
   const renderContent = () => {
     if (loading) {
@@ -116,10 +91,7 @@ export function ProgrammeGallery({
           {Array.from({ length: SKELETON_CARD_COUNT }, (_, idx) => (
             <div key={idx} className={styles.skeletonCard} aria-hidden="true">
               <Skeleton aspectRatio="16 / 9" radius="md" />
-              <div className={styles.skeletonBody}>
-                <Skeleton width="68%" height={18} radius="sm" />
-                <Skeleton width="42%" height={13} radius="sm" />
-              </div>
+              <Skeleton width="64%" height={16} radius="sm" />
             </div>
           ))}
         </div>
@@ -151,22 +123,6 @@ export function ProgrammeGallery({
     }
 
     if (displayedProgrammes.length === 0) {
-      if (filter === 'favorites') {
-        return (
-          <StateView
-            variant="empty"
-            icon={<Star size={24} aria-hidden="true" />}
-            title={hasQuery ? '收藏中无匹配节目' : '暂无收藏节目'}
-            actionLabel={hasQuery && onClearSearch ? '清空搜索' : '查看全部'}
-            onAction={
-              hasQuery && onClearSearch
-                ? onClearSearch
-                : () => onFilterChange('all')
-            }
-          />
-        );
-      }
-
       return (
         <StateView
           variant="empty"
@@ -181,13 +137,13 @@ export function ProgrammeGallery({
     return (
       <div className={styles.grid}>
         {displayedProgrammes.map((programme, index) => {
-          const isFavorite = favoriteSet.has(programme.id);
+          const isPinned = pinnedSet.has(programme.id);
 
           return (
             <article
               key={programme.id}
               data-programme-id={programme.id}
-              data-favorite={isFavorite ? 'true' : 'false'}
+              data-favorite={isPinned ? 'true' : 'false'}
               className={styles.card}
             >
               <button
@@ -200,13 +156,12 @@ export function ProgrammeGallery({
                   <CoverImage
                     src={programme.coverUrl}
                     title={programme.name}
-                    priority={index < 4}
+                    priority={index < 5}
                     className={styles.poster}
                     overlay={
                       <span className={styles.posterOverlay} aria-hidden="true">
-                        <span className={styles.shimmerSweep} />
                         <span className={styles.playCircle}>
-                          <Play size={20} fill="currentColor" />
+                          <Play size={18} fill="currentColor" />
                         </span>
                       </span>
                     }
@@ -215,28 +170,29 @@ export function ProgrammeGallery({
 
                 <div className={styles.cardBody}>
                   <h3 className={styles.cardTitle}>{programme.name}</h3>
+                  {isPinned && <span className={styles.pinTag}>置顶</span>}
                 </div>
               </button>
 
               <button
                 type="button"
                 className={
-                  isFavorite
-                    ? `${styles.favoriteButton} ${styles.favoriteActive}`
-                    : styles.favoriteButton
+                  isPinned
+                    ? `${styles.pinButton} ${styles.pinButtonActive}`
+                    : styles.pinButton
                 }
-                aria-pressed={isFavorite}
+                aria-pressed={isPinned}
                 aria-label={
-                  isFavorite
-                    ? `取消收藏 ${programme.name}`
-                    : `收藏 ${programme.name}`
+                  isPinned
+                    ? `取消置顶 ${programme.name}`
+                    : `置顶 ${programme.name}`
                 }
-                title={isFavorite ? '取消收藏' : '收藏节目'}
+                title={isPinned ? '取消置顶' : '置顶节目'}
                 onClick={() => onToggleFavorite(programme.id)}
               >
-                <Star
-                  size={16}
-                  fill={isFavorite ? 'currentColor' : 'none'}
+                <Pin
+                  size={14}
+                  fill={isPinned ? 'currentColor' : 'none'}
                   strokeWidth={2}
                   aria-hidden="true"
                 />
@@ -259,41 +215,6 @@ export function ProgrammeGallery({
           {!loading && !error && (
             <span className={styles.countPill}>{countLabel}</span>
           )}
-        </div>
-
-        <div className={styles.filterGroup} role="group" aria-label="节目筛选">
-          <button
-            type="button"
-            className={
-              filter === 'all'
-                ? `${styles.filterPill} ${styles.filterPillActive}`
-                : styles.filterPill
-            }
-            aria-pressed={filter === 'all'}
-            onClick={() => onFilterChange('all')}
-          >
-            全部
-          </button>
-          <button
-            type="button"
-            className={
-              filter === 'favorites'
-                ? `${styles.filterPill} ${styles.filterPillActive}`
-                : styles.filterPill
-            }
-            aria-pressed={filter === 'favorites'}
-            onClick={() => onFilterChange('favorites')}
-          >
-            <Star
-              size={13}
-              fill={filter === 'favorites' ? 'currentColor' : 'none'}
-              aria-hidden="true"
-            />
-            我的收藏
-            {totalFavorites > 0 && (
-              <span className={styles.filterCount}>{totalFavorites}</span>
-            )}
-          </button>
         </div>
       </div>
 

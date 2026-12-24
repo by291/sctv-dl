@@ -6,7 +6,7 @@ import { CoverImage } from '../../ui/CoverImage.js';
 import { getWatchProgressSummary } from '../history/watch-progress.js';
 import styles from './ContinueWatching.module.css';
 
-const DEFAULT_MAX_CARDS = 3;
+const DEFAULT_MAX_CARDS = 4;
 
 /**
  * Props accepted by {@link ContinueWatching}.

@@ -328,6 +328,20 @@ export function AppShell() {
     [navigate],
   );
 
+  const handlePlayCarouselContent = useCallback(
+    (target: { programmeId: string; dateId: string; videoId: string }) => {
+      setSearchQuery('');
+      void navigate(
+        buildWatchPath({
+          programmeId: target.programmeId,
+          dateId: target.dateId,
+          videoId: target.videoId,
+        }),
+      );
+    },
+    [navigate],
+  );
+
   const handleResumeHistory = useCallback(
     (entry: WatchHistoryEntry) => {
       setSearchQuery('');
@@ -413,6 +427,7 @@ export function AppShell() {
                 searchQuery={searchQuery}
                 onClearSearch={() => setSearchQuery('')}
                 onSelectProgramme={handleSelectProgramme}
+                onPlayContent={handlePlayCarouselContent}
                 onResumeHistory={handleResumeHistory}
                 onOpenHistory={() => setHistoryOpen(true)}
               />

@@ -281,7 +281,7 @@ describe('HomeView', () => {
     expect(screen.queryByRole('heading', { name: '今日视点' })).not.toBeInTheDocument();
   });
 
-  it('sorts favorited programmes first, filters to 我的收藏, and handles favorite toggle and card click', async () => {
+  it('pins starred programmes first without a separate favorites tab and handles pin toggle and card click', async () => {
     const user = userEvent.setup();
     const onSelectProgramme = vi.fn();
     const onToggleFavorite = vi.fn();
@@ -301,18 +301,95 @@ describe('HomeView', () => {
     const gallery = screen.getByRole('region', { name: '节目广场' });
     const cards = within(gallery).getAllByRole('article');
 
-    // Favorites preserve relative catalogue order (`今日视点` then `新闻现场`).
+    // Pinned programmes preserve relative catalogue order (`今日视点` then `新闻现场`).
     expect(cards.map((card) => card.dataset.programmeId)).toEqual(['2', '4', '1', '3']);
+    expect(screen.queryByRole('button', { name: /我的收藏/ })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '收藏 四川新闻联播' }));
+    await user.click(screen.getByRole('button', { name: '置顶 四川新闻联播' }));
     expect(onToggleFavorite).toHaveBeenCalledWith('1');
 
     await user.click(screen.getByRole('button', { name: '观看 今日视点' }));
     expect(onSelectProgramme).toHaveBeenCalledWith(SAMPLE_PROGRAMMES[1]);
+  });
 
-    await user.click(screen.getByRole('button', { name: /我的收藏/ }));
-    const filteredCards = within(gallery).getAllByRole('article');
-    expect(filteredCards.map((card) => card.dataset.programmeId)).toEqual(['2', '4']);
+  it('renders 最新播出 carousel with real latest broadcast clips and jumps directly on click', async () => {
+    const user = userEvent.setup();
+    const onPlayContent = vi.fn();
+
+    vi.spyOn(programmeApi, 'getDates').mockImplementation(async (programmeId) => [
+      { id: `d-${programmeId}`, date: '2026-12-24' },
+    ]);
+    vi.spyOn(programmeApi, 'getContents').mockImplementation(
+      async (programmeId, dateId) => [
+        {
+          id: `v-${programmeId}-1`,
+          title: `节目 ${programmeId} 头条视频`,
+          coverUrl: 'https://kscgc.scgchc.com/sctv/lead.jpg',
+          videoUrl: `https://fscgc.scgchc.com/NewsMedia/${dateId}-1.mp4`,
+          standardVideoUrl: null,
+          pubTime: '2026-12-24 18:11:15',
+          playable: true,
+        },
+        {
+          id: `v-${programmeId}-2`,
+          title: `节目 ${programmeId} 第二条视频`,
+          coverUrl: 'https://kscgc.scgchc.com/sctv/second.jpg',
+          videoUrl: `https://fscgc.scgchc.com/NewsMedia/${dateId}-2.mp4`,
+          standardVideoUrl: null,
+          pubTime: '2026-12-24 18:15:00',
+          playable: true,
+        },
+      ],
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <HomeView
+          programmes={SAMPLE_PROGRAMMES.slice(0, 2)}
+          searchQuery=""
+          historyEntries={[]}
+          favoriteIds={['2']}
+          onSelectProgramme={vi.fn()}
+          onPlayContent={onPlayContent}
+          onResumeHistory={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Pinned programme (`2`, 今日视点) is featured as the lead slide.
+    const carousel = await screen.findByRole('region', { name: '最新播出' });
+    await waitFor(() => {
+      expect(within(carousel).getByText('节目 2 头条视频')).toBeInTheDocument();
+    });
+
+    await user.click(
+      within(carousel).getByRole('button', { name: '立即观看 节目 2 头条视频' }),
+    );
+    expect(onPlayContent).toHaveBeenCalledWith({
+      programmeId: '2',
+      dateId: 'd-2',
+      videoId: 'v-2-1',
+    });
+
+    // Clicking indicator dots switches slides cleanly without duplicate arrows.
+    await user.click(
+      within(carousel).getByRole('tab', { name: '切换到 四川新闻联播' }),
+    );
+    expect(
+      within(carousel).getByRole('button', { name: '立即观看 节目 1 头条视频' }),
+    ).toBeInTheDocument();
+    await user.click(
+      within(carousel).getByRole('tab', { name: '切换到 今日视点' }),
+    );
+    expect(
+      within(carousel).getByRole('button', { name: '立即观看 节目 2 头条视频' }),
+    ).toBeInTheDocument();
+
+    vi.restoreAllMocks();
   });
 
   it('renders loading skeletons and error retry state', async () => {
