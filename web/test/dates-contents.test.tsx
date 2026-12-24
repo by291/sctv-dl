@@ -293,6 +293,21 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
 });
 
 describe('EpisodesSection', () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+
+  beforeAll(() => {
+    // jsdom omits ResizeObserver, which @floating-ui/dom uses for Ark UI Tooltip positioning.
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  });
+
+  afterAll(() => {
+    globalThis.ResizeObserver = originalResizeObserver;
+  });
+
   beforeEach(() => {
     window.localStorage.clear();
     useWatchHistoryStore.getState().hydrate();
@@ -407,6 +422,90 @@ describe('EpisodesSection', () => {
       screen.getByRole('button', { name: `播放 ${SAMPLE_CONTENTS[1]!.title}` }),
     );
     expect(onPlay).toHaveBeenCalledWith(SAMPLE_CONTENTS[1]);
+  });
+
+  it('opens tooltips on keyboard focus and hover for long playable and unplayable titles', async () => {
+    const user = userEvent.setup();
+    const longPlayableTitle = '2026年12月24日 四川新闻联播 完整版 超长标题用于验证聚焦和悬浮提示';
+    const longUnavailableTitle = '2021年06月08日 历史失效节目 超长标题用于验证不可播放悬浮提示';
+
+    const tooltipContents: ProgrammeContent[] = [
+      {
+        id: 't1',
+        title: longPlayableTitle,
+        coverUrl: null,
+        videoUrl: 'https://fscgc.scgchc.com/NewsMedia/t1.mp4',
+        standardVideoUrl: null,
+        pubTime: '2026-12-24 19:30:00',
+        playable: true,
+      },
+      {
+        id: 't2',
+        title: longUnavailableTitle,
+        coverUrl: null,
+        videoUrl: null,
+        standardVideoUrl: null,
+        pubTime: '2021-06-08 19:30:00',
+        playable: false,
+      },
+    ];
+
+    const { container } = render(
+      <EpisodesSection
+        contents={tooltipContents}
+        layout="side"
+        broadcastDate="2026-12-24"
+        historyEntries={[]}
+        onPlay={vi.fn()}
+      />,
+    );
+
+    const playableButton = screen.getByRole('button', {
+      name: `播放 ${longPlayableTitle}`,
+    });
+
+    // Keyboard tab lands on the playable <button>, which is now the Tooltip.Trigger.
+    await user.tab(); // 批量下载 button
+    await user.tab(); // playable episode button
+    expect(playableButton).toHaveFocus();
+
+    await waitFor(() => {
+      expect(screen.getByRole('tooltip')).toHaveTextContent(longPlayableTitle);
+    });
+
+    // Hovering out closes the first tooltip before testing the unplayable row.
+    await user.tab(); // download sibling button
+    await waitFor(() => {
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
+    // Hovering the playable button also opens the tooltip.
+    await user.hover(playableButton);
+    await waitFor(
+      () => {
+        expect(screen.getByRole('tooltip')).toHaveTextContent(longPlayableTitle);
+      },
+      { timeout: 1500 },
+    );
+
+    await user.unhover(playableButton);
+    await waitFor(() => {
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
+    // Unplayable row attaches Tooltip.Trigger to a non-disabled wrapper around <button disabled>.
+    const unavailableItem = container.querySelector('[data-playable="false"]');
+    const unavailableHost = unavailableItem?.firstElementChild as HTMLElement | null;
+    expect(unavailableHost).not.toBeNull();
+    expect(unavailableHost).not.toHaveAttribute('disabled');
+
+    await user.hover(unavailableHost!);
+    await waitFor(
+      () => {
+        expect(screen.getByRole('tooltip')).toHaveTextContent(longUnavailableTitle);
+      },
+      { timeout: 1500 },
+    );
   });
 
   it('renders loading, error retry, and empty states cleanly', async () => {

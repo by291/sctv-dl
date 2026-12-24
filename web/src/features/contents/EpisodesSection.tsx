@@ -384,6 +384,122 @@ export function EpisodesSection({
               </>
             );
 
+            const actionBody = (
+              <>
+                <div
+                  className={
+                    layout === 'side' ? styles.sideThumb : styles.cinemaThumb
+                  }
+                >
+                  <CoverImage
+                    src={item.coverUrl}
+                    title={item.title}
+                    badge={badge}
+                    overlay={overlay}
+                  />
+                </div>
+
+                <div
+                  className={
+                    layout === 'side' ? styles.sideMeta : styles.cinemaMeta
+                  }
+                >
+                  <span className={styles.title}>{item.title}</span>
+
+                  <div className={styles.subMetaRow}>
+                    {formattedPubTime && (
+                      <span className={styles.pubTime}>{formattedPubTime}</span>
+                    )}
+                    {isActive && (
+                      <span className={styles.playingTag}>播放中</span>
+                    )}
+                  </div>
+
+                  {progress && (
+                    <span
+                      className={
+                        historyEntry?.completed
+                          ? `${styles.progressText} ${styles.progressTextDone}`
+                          : styles.progressText
+                      }
+                    >
+                      {progress.statusLabel}
+                    </span>
+                  )}
+                </div>
+              </>
+            );
+
+            const playButton = (
+              <button
+                type="button"
+                disabled={!isPlayable}
+                aria-label={
+                  batchMode ? `切换选择 ${item.title}` : `播放 ${item.title}`
+                }
+                className={
+                  layout === 'side'
+                    ? styles.sidePlayAction
+                    : styles.cinemaPlayAction
+                }
+                onClick={handlePrimaryClick}
+              >
+                {actionBody}
+              </button>
+            );
+
+            // Attach Tooltip.Trigger to the focusable <button> for playable rows
+            // (so keyboard focus and pointer hover both open it), and to a
+            // non-disabled wrapper for unplayable rows (browsers suppress pointer
+            // events on descendants of <button disabled>).
+            const interactiveAction = isPlayable ? (
+              <Tooltip.Root
+                openDelay={350}
+                closeDelay={100}
+                disabled={!enableTooltip}
+                positioning={{ placement: 'top' }}
+                lazyMount
+                unmountOnExit
+              >
+                <Tooltip.Trigger asChild>{playButton}</Tooltip.Trigger>
+                <Portal>
+                  <Tooltip.Positioner className={styles.tooltipPositioner}>
+                    <Tooltip.Content className={styles.tooltipContent}>
+                      {item.title}
+                    </Tooltip.Content>
+                  </Tooltip.Positioner>
+                </Portal>
+              </Tooltip.Root>
+            ) : (
+              <Tooltip.Root
+                openDelay={350}
+                closeDelay={100}
+                disabled={!enableTooltip}
+                positioning={{ placement: 'top' }}
+                lazyMount
+                unmountOnExit
+              >
+                <Tooltip.Trigger asChild>
+                  <div
+                    className={
+                      layout === 'side'
+                        ? styles.unavailableHostSide
+                        : styles.unavailableHostCinema
+                    }
+                  >
+                    {playButton}
+                  </div>
+                </Tooltip.Trigger>
+                <Portal>
+                  <Tooltip.Positioner className={styles.tooltipPositioner}>
+                    <Tooltip.Content className={styles.tooltipContent}>
+                      {item.title}
+                    </Tooltip.Content>
+                  </Tooltip.Positioner>
+                </Portal>
+              </Tooltip.Root>
+            );
+
             return (
               <li
                 key={item.id}
@@ -422,85 +538,7 @@ export function EpisodesSection({
                   </Checkbox.Root>
                 )}
 
-                <button
-                  type="button"
-                  disabled={!isPlayable}
-                  aria-label={
-                    batchMode
-                      ? `切换选择 ${item.title}`
-                      : `播放 ${item.title}`
-                  }
-                  className={
-                    layout === 'side'
-                      ? styles.sidePlayAction
-                      : styles.cinemaPlayAction
-                  }
-                  onClick={handlePrimaryClick}
-                >
-                  <div
-                    className={
-                      layout === 'side'
-                        ? styles.sideThumb
-                        : styles.cinemaThumb
-                    }
-                  >
-                    <CoverImage
-                      src={item.coverUrl}
-                      title={item.title}
-                      badge={badge}
-                      overlay={overlay}
-                    />
-                  </div>
-
-                  <div
-                    className={
-                      layout === 'side' ? styles.sideMeta : styles.cinemaMeta
-                    }
-                  >
-                    <Tooltip.Root
-                      openDelay={350}
-                      closeDelay={100}
-                      disabled={!enableTooltip}
-                      positioning={{ placement: 'top' }}
-                      lazyMount
-                      unmountOnExit
-                    >
-                      <Tooltip.Trigger asChild>
-                        <span className={styles.title}>{item.title}</span>
-                      </Tooltip.Trigger>
-                      <Portal>
-                        <Tooltip.Positioner className={styles.tooltipPositioner}>
-                          <Tooltip.Content className={styles.tooltipContent}>
-                            {item.title}
-                          </Tooltip.Content>
-                        </Tooltip.Positioner>
-                      </Portal>
-                    </Tooltip.Root>
-
-                    <div className={styles.subMetaRow}>
-                      {formattedPubTime && (
-                        <span className={styles.pubTime}>
-                          {formattedPubTime}
-                        </span>
-                      )}
-                      {isActive && (
-                        <span className={styles.playingTag}>播放中</span>
-                      )}
-                    </div>
-
-                    {progress && (
-                      <span
-                        className={
-                          historyEntry?.completed
-                            ? `${styles.progressText} ${styles.progressTextDone}`
-                            : styles.progressText
-                        }
-                      >
-                        {progress.statusLabel}
-                      </span>
-                    )}
-                  </div>
-                </button>
+                {interactiveAction}
 
                 {/* Rendered as a sibling of the play `<button>` to avoid invalid nested buttons. */}
                 {!batchMode && isPlayable && (
