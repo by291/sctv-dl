@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { DownloadExportItem, Programme, ProgrammeContent } from '@sctv/core';
-import { ChevronLeft, Heart, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Heart, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
@@ -366,21 +366,18 @@ export function WatchView({
   return (
     <main className={styles.main}>
       <div className={styles.container}>
-        {/* Quiet top programme context strip */}
+        {/* Clean programme title bar above the 2-column stage */}
         <div className={styles.contextBar}>
-          <div className={styles.breadcrumb}>
+          <div className={styles.titleGroup}>
             <button
               type="button"
               className={styles.backButton}
               onClick={onGoHome}
+              aria-label="返回"
+              title="返回"
             >
-              <ChevronLeft size={15} aria-hidden="true" />
-              <span>节目广场</span>
+              <ArrowLeft size={16} aria-hidden="true" />
             </button>
-
-            <span className={styles.divider} aria-hidden="true">
-              /
-            </span>
 
             <span className={styles.channelName}>{programmeName}</span>
 
