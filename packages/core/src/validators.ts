@@ -14,8 +14,9 @@ export const ENTITY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const TRUSTED_MEDIA_ROOT_DOMAINS = ['scgchc.com', 'sctv-tf.com'] as const;
 
 const IPV4_HOSTNAME_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const DNS_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ASCII_CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
-const AUTHORITY_TERMINATOR_PATTERN = /[\\/?#]/;
+const AUTHORITY_TERMINATOR_PATTERN = /[/?#]/;
 
 /**
  * Validates that a programme or broadcast-date identifier matches {@link ENTITY_ID_PATTERN}.
@@ -36,9 +37,9 @@ export function validateEntityId(raw: string): string {
  * Security invariants enforced:
  * - Only `http:` (required for legacy 2017 archives) and `https:` schemes are allowed.
  * - Leading/trailing whitespace and ASCII control characters are rejected.
- * - Embedded credentials (`user:pass@`, `trusted@evil`, or empty `@`) are rejected.
+ * - Embedded credentials (`user:pass@`, `trusted@evil`, or empty `@`) and backslashes in the authority are rejected.
  * - Non-default ports are rejected (only scheme-default 80 for `http:` and 443 for `https:`).
- * - Trailing dots on hostnames and IPv4/IPv6 literals are rejected.
+ * - Leading/trailing/repeated dots, malformed DNS labels, and IPv4/IPv6 literals are rejected.
  * - Hostname must exactly match or be a proper subdomain of `scgchc.com` or `sctv-tf.com`.
  */
 export function isTrustedMediaUrl(raw: string): boolean {
@@ -63,7 +64,7 @@ export function isTrustedMediaUrl(raw: string): boolean {
   const terminatorIndex = afterScheme.search(AUTHORITY_TERMINATOR_PATTERN);
   const authority = terminatorIndex === -1 ? afterScheme : afterScheme.slice(0, terminatorIndex);
 
-  if (authority.length === 0 || authority.includes('@')) {
+  if (authority.length === 0 || authority.includes('@') || authority.includes('\\')) {
     return false;
   }
 
@@ -93,10 +94,13 @@ export function isTrustedMediaUrl(raw: string): boolean {
 
   if (
     hostname.length === 0 ||
+    hostname.startsWith('.') ||
     hostname.endsWith('.') ||
+    hostname.includes('..') ||
     hostname.startsWith('[') ||
     hostname.includes(':') ||
-    IPV4_HOSTNAME_PATTERN.test(hostname)
+    IPV4_HOSTNAME_PATTERN.test(hostname) ||
+    !hostname.split('.').every((label) => DNS_LABEL_PATTERN.test(label))
   ) {
     return false;
   }

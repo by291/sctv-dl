@@ -85,6 +85,10 @@ describe('sanitizeVideoFilename', () => {
     expect(filename).toBe('2026-12-24_新闻联播.mp4');
     expect(filename).not.toContain('\uFFFD');
     expect(/[\uD800-\uDFFF]/.test(filename)).toBe(false);
+
+    // Unpaired surrogates adjacent to edge dots must be removed before dot trimming.
+    expect(sanitizeVideoFilename('\uD800.abc')).toBe('abc.mp4');
+    expect(sanitizeVideoFilename('abc.\uDC00')).toBe('abc.mp4');
   });
 });
 
@@ -151,15 +155,19 @@ describe('download exporters', () => {
       // Single-quote in title `'; $(rm -rf /) `whoami`` must be escaped as `'\''`,
       // keeping `$(...)` and backticks inside single-quoted string segments.
       expect(script).toContain("-o ''\\''; $(rm -rf ) `whoami`.mp4'");
+      // Option terminator `--` must appear before the single-quoted target URL.
+      expect(script).toContain("-- 'https://fscgc.sctv-tf.com/NewsMedia/b.mp4'");
 
       const curlLines = script
         .split('\n')
         .filter((line) => line.startsWith('curl '));
       expect(curlLines).toHaveLength(2);
 
-      // Verify no unescaped $( or backticks or semicolons appear outside single-quoted arguments.
+      // Verify `--` precedes the final quoted URL and no unescaped $(, backticks,
+      // or semicolons appear outside single-quoted arguments.
       // Strip POSIX escaped single-quote sequences (`'\''`) before removing `'...'` spans.
       for (const line of curlLines) {
+        expect(line).toMatch(/ -- '.*'$/);
         const outsideSingleQuotes = line.replaceAll("'\\''", '').replace(/'[^']*'/g, '');
         expect(outsideSingleQuotes).not.toContain('$(');
         expect(outsideSingleQuotes).not.toContain('`');

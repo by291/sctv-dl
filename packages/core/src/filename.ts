@@ -18,19 +18,6 @@ const ASCII_FALLBACK_DISALLOWED_PATTERN = /[^A-Za-z0-9._-]+/g;
 const utf8Encoder = new TextEncoder();
 
 /**
- * Normalizes a raw title or date segment by removing control and OS-illegal
- * characters, collapsing full-width and repeated spaces, and trimming edge
- * dots/spaces that Windows and some archive tools reject.
- */
-function cleanFilenameSegment(raw: string): string {
-  return raw
-    .replace(CONTROL_CHARACTERS_PATTERN, '')
-    .replace(OS_ILLEGAL_CHARACTERS_PATTERN, '')
-    .replace(REPEATED_SPACES_PATTERN, ' ')
-    .replace(EDGE_DOTS_AND_SPACES_PATTERN, '');
-}
-
-/**
  * Returns true if a single-code-unit string yielded by `for...of` is an
  * unpaired UTF-16 surrogate (`0xD800`–`0xDFFF`). Valid surrogate pairs are
  * yielded by `for...of` as length-2 strings and return false.
@@ -42,6 +29,37 @@ function isUnpairedSurrogate(codePointUnit: string): boolean {
 
   const codeUnit = codePointUnit.charCodeAt(0);
   return codeUnit >= 0xd800 && codeUnit <= 0xdfff;
+}
+
+/**
+ * Strips unpaired UTF-16 surrogates (`0xD800`–`0xDFFF`) while keeping valid
+ * surrogate pairs intact.
+ */
+function stripUnpairedSurrogates(raw: string): string {
+  let result = '';
+
+  for (const codePoint of raw) {
+    if (!isUnpairedSurrogate(codePoint)) {
+      result += codePoint;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Normalizes a raw title or date segment by removing unpaired surrogates,
+ * control and OS-illegal characters, collapsing full-width and repeated spaces,
+ * and trimming edge dots/spaces that Windows and some archive tools reject.
+ */
+function cleanFilenameSegment(raw: string): string {
+  // Strip unpaired surrogates before trimming edge dots/spaces so inputs like
+  // `"\uD800.abc"` do not leave a leading dot behind.
+  return stripUnpairedSurrogates(raw)
+    .replace(CONTROL_CHARACTERS_PATTERN, '')
+    .replace(OS_ILLEGAL_CHARACTERS_PATTERN, '')
+    .replace(REPEATED_SPACES_PATTERN, ' ')
+    .replace(EDGE_DOTS_AND_SPACES_PATTERN, '');
 }
 
 /**

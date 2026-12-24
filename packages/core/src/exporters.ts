@@ -69,6 +69,7 @@ export function exportCurlScript(items: readonly DownloadExportItem[]): string {
       'curl -L --fail --continue-at -',
       `-H ${refererArg}`,
       `-o ${quotePosixShellArg(filename)}`,
+      '--',
       quotePosixShellArg(safeUrl),
     ].join(' ');
   });
