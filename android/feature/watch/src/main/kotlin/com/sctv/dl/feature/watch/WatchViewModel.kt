@@ -174,7 +174,7 @@ data class WatchUiState(
                 }
             } else {
                 item.takeIf { current ->
-                    current.programmeId == programmeId && (
+                    !current.isOfflineOnly && current.programmeId == programmeId && (
                         current.dateId == activeDateId ||
                             contents.any { it.id == current.content.id } ||
                             current.content.id == args?.videoId
@@ -920,7 +920,8 @@ class WatchViewModel internal constructor(
             if (args.videoId != null) {
                 val activeItem = playbackController.playbackState.value.currentItem
                 val alreadyPlayingSameItem = activeItem?.content?.id == args.videoId &&
-                    activeItem.programmeId == args.programmeId
+                    activeItem.programmeId == args.programmeId &&
+                    !activeItem.isOfflineOnly
                 val localTask = downloadRepository.getTask(args.videoId)
                 val resolvedLocal = if (localTask != null) {
                     mediaSourceResolver.resolveOfflineOnly(args.videoId)
@@ -1132,9 +1133,16 @@ class WatchViewModel internal constructor(
             return
         }
 
-        // Preserve smooth local-first resume without restarting the already playing video.
-        val activePlayingId = playbackController.playbackState.value.currentItem?.content?.id
-        if (keepExistingPlaybackIfSameVideo && preferredVideoId != null && activePlayingId == preferredVideoId) {
+        // Preserve smooth local-first resume without reusing a lingering offline-only queue item.
+        val activeItem = playbackController.playbackState.value.currentItem
+        if (
+            keepExistingPlaybackIfSameVideo &&
+            preferredVideoId != null &&
+            activeItem != null &&
+            !activeItem.isOfflineOnly &&
+            activeItem.programmeId == programmeId &&
+            activeItem.content.id == preferredVideoId
+        ) {
             return
         }
 

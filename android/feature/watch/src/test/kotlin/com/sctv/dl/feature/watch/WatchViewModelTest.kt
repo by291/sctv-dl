@@ -659,6 +659,98 @@ class WatchViewModelTest {
             }
         }
 
+    @Test
+    fun `switching from offline mode to online mode for same clip replaces offline-only queue`() =
+        runTest(testDispatcher) {
+            val localUri = "content://media/external/video/media/901"
+            val offlineTask = completedTask(
+                contentId = "shared-id",
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-25",
+                title = "同一条新闻",
+                uri = localUri,
+            )
+            val otherOfflineTask = completedTask(
+                contentId = "other-off",
+                programmeId = "p2",
+                programmeName = "今日视线",
+                dateId = "d2",
+                broadcastDate = "2026-12-24",
+                title = "其他离线视频",
+                uri = "content://media/external/video/media/902",
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(
+                        clip("shared-id", "同一条新闻", playable = true),
+                        clip("sibling-id", "同日另一条", playable = true),
+                    ),
+                ),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(offlineTask, otherOfflineTask),
+                readableUris = setOf(localUri, otherOfflineTask.mediaStoreUri!!),
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            // Start in dedicated offline mode (cross-programme isOfflineOnly = true queue).
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", offlineContentId = "shared-id"))
+            advanceUntilIdle()
+            assertEquals(1, playback.loadQueueCalls.size)
+            assertTrue(playback.loadQueueCalls.single().items.all { it.isOfflineOnly })
+
+            // Tap "在线查看该节目 ›" for the exact same programmeId/dateId/videoId.
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "shared-id"))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isOfflineMode)
+            assertEquals(2, playback.loadQueueCalls.size)
+            val onlineQueue = playback.loadQueueCalls.last().items
+            assertTrue(onlineQueue.none { it.isOfflineOnly })
+            assertEquals("shared-id", onlineQueue.single().content.id)
+            assertEquals("https://vod.sctv.com/shared-id.mp4", onlineQueue.single().content.videoUrl)
+            assertFalse(viewModel.uiState.value.scopedCurrentItem!!.isOfflineOnly)
+            assertEquals("shared-id", viewModel.uiState.value.scopedCurrentItem?.content?.id)
+        }
+
+    @Test
+    fun `online scopedCurrentItem ignores lingering offline-only item for same programme and videoId`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "无网络"),
+            )
+            val playback = FakeWatchPlaybackController()
+            playback.seedCurrentItem(
+                PlaybackQueueItem(
+                    programmeId = "p1",
+                    programmeName = "四川新闻联播",
+                    dateId = "d1",
+                    broadcastDate = "2026-12-25",
+                    content = clip("shared-id", "离线中视频", playable = true).copy(videoUrl = null),
+                    isOfflineOnly = true,
+                ),
+            )
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "shared-id"))
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.scopedCurrentItem)
+        }
+
     private fun createViewModel(
         programmeRepository: ProgrammeRepository = FakeProgrammeRepository(),
         watchHistoryRepository: WatchHistoryRepository = FakeWatchHistoryRepository(),
