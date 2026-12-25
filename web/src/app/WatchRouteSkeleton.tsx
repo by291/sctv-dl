@@ -1,12 +1,14 @@
+import episodeStyles from '../features/contents/EpisodesSection.module.css';
+import playerStyles from '../features/player/CinemaPlayer.module.css';
 import { Skeleton } from '../ui/Skeleton.js';
 import watchStyles from './WatchView.module.css';
 
-const SKELETON_EPISODE_ROWS = 5;
+const SKELETON_EPISODE_ROWS = 6;
 
 /**
- * Full two-column route fallback mirroring `WatchView`'s exact container width,
- * 16:9 player stage, elevated info card, and equal-height right playlist pod
- * so resolving the lazy `WatchView` chunk causes zero layout flash.
+ * Full two-column route fallback reusing the exact CSS modules of `WatchView`,
+ * `CinemaPlayer`, and `EpisodesSection` so resolving the lazy `WatchView` chunk
+ * produces zero size or position shift.
  */
 export function WatchRouteSkeleton() {
   return (
@@ -19,7 +21,7 @@ export function WatchRouteSkeleton() {
         <div className={watchStyles.contextBar} aria-hidden="true">
           <div className={watchStyles.titleGroup}>
             <Skeleton width={32} height={32} radius="circle" />
-            <Skeleton width={160} height={22} radius="sm" />
+            <Skeleton width={148} height={22} radius="sm" />
           </div>
 
           <div className={watchStyles.channelActions}>
@@ -29,98 +31,59 @@ export function WatchRouteSkeleton() {
         </div>
 
         <div className={watchStyles.stageRow} aria-hidden="true">
-          <div
-            className={watchStyles.playerColumn}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 'var(--space-4)',
-            }}
-          >
-            <div
-              style={{
-                width: '100%',
-                aspectRatio: '16 / 9',
-                maxHeight: 'max(420px, calc(100dvh - 220px))',
-                borderRadius: 'var(--radius-lg)',
-                overflow: 'hidden',
-              }}
-            >
-              <Skeleton width="100%" height="100%" radius="lg" />
-            </div>
+          <div className={watchStyles.playerColumn}>
+            <div className={playerStyles.root}>
+              <div className={playerStyles.stage} />
 
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-3)',
-                padding: 'var(--space-4) var(--space-5)',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <Skeleton width="58%" height={22} radius="sm" />
-              <Skeleton width={140} height={14} radius="sm" />
-              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                <Skeleton width={96} height={34} radius="pill" />
-                <Skeleton width={92} height={34} radius="pill" />
+              <div className={playerStyles.toolbar}>
+                <div className={playerStyles.titleBlock}>
+                  <Skeleton width="62%" height={24} radius="sm" />
+                  <Skeleton width={132} height={14} radius="sm" />
+                </div>
+
+                <div className={playerStyles.toolbarRow}>
+                  <div className={playerStyles.primaryActions}>
+                    <Skeleton width={96} height={34} radius="pill" />
+                    <Skeleton width={92} height={34} radius="pill" />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
           <aside className={watchStyles.podSlot}>
-            <div
-              className={watchStyles.episodePod}
-              style={{ gap: 'var(--space-3)', overflow: 'hidden' }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  height: 32,
-                }}
-              >
-                <Skeleton width={96} height={20} radius="sm" />
-                <Skeleton width={82} height={30} radius="pill" />
-              </div>
+            <div className={watchStyles.episodePod}>
+              <div className={watchStyles.podListWrap}>
+                <div
+                  className={`${episodeStyles.section} ${episodeStyles.sideSection}`}
+                >
+                  <div className={episodeStyles.header}>
+                    <Skeleton width={96} height={20} radius="sm" />
+                    <Skeleton width={82} height={30} radius="pill" />
+                  </div>
 
-              <Skeleton width="100%" height={36} radius="sm" />
+                  <div className={episodeStyles.subHeader}>
+                    <Skeleton width="100%" height={36} radius="sm" />
+                  </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 'var(--space-2)',
-                  marginTop: 4,
-                }}
-              >
-                {Array.from({ length: SKELETON_EPISODE_ROWS }, (_, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: 'var(--space-3)',
-                      padding: 6,
-                    }}
-                  >
-                    <Skeleton width={120} aspectRatio="16 / 9" radius="sm" />
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                        flex: 1,
-                        paddingTop: 2,
-                      }}
-                    >
-                      <Skeleton width="92%" height={14} radius="sm" />
-                      <Skeleton width="56%" height={12} radius="sm" />
+                  <div className={episodeStyles.sideListViewport}>
+                    <div className={episodeStyles.sideList}>
+                      {Array.from({ length: SKELETON_EPISODE_ROWS }, (_, idx) => (
+                        <div key={idx} className={episodeStyles.skeletonSideRow}>
+                          <Skeleton
+                            aspectRatio="16/9"
+                            radius="sm"
+                            className={episodeStyles.skeletonSideThumb}
+                          />
+                          <div className={episodeStyles.skeletonMeta}>
+                            <Skeleton width="90%" height={14} radius="sm" />
+                            <Skeleton width="58%" height={12} radius="sm" />
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                ))}
+                </div>
               </div>
             </div>
           </aside>
