@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import type { UserTheme } from '../services/storage/preferences-store.js';
 import { useWatchHistoryStore } from '../services/storage/watch-history-store.js';
+import { prefersReducedMotion } from '../shared/motion.js';
 import styles from './AppHeader.module.css';
 
 /**
@@ -20,12 +21,6 @@ export interface AppHeaderProps {
   onOpenHistory: () => void;
   /** Optional override for displayed history badge count (defaults to store length). */
   historyCount?: number | undefined;
-  /** Optional theme override for isolated tests (defaults to `usePreferencesStore`). */
-  theme?: UserTheme | undefined;
-  /** Optional theme toggle override (defaults to updating `usePreferencesStore`). */
-  onToggleTheme?: (() => void) | undefined;
-  /** Custom prompt label displayed inside the centered search trigger pill. */
-  searchPlaceholder?: string | undefined;
 }
 
 function formatBadgeCount(count: number): string {
@@ -51,27 +46,18 @@ export function AppHeader({
   onGoHome,
   onOpenHistory,
   historyCount: historyCountProp,
-  theme: themeProp,
-  onToggleTheme: onToggleThemeProp,
-  searchPlaceholder = '搜索节目、视频或日期…',
 }: AppHeaderProps) {
   // Select primitive store fields so React 19 + Zustand v5 avoid unnecessary re-renders.
-  const storeTheme = usePreferencesStore((state) => state.theme);
+  const theme = usePreferencesStore((state) => state.theme);
   const updatePreferences = usePreferencesStore((state) => state.update);
   const storeHistoryCount = useWatchHistoryStore(
     (state) => state.entries.length,
   );
 
-  const theme = themeProp ?? storeTheme;
   const historyCount = historyCountProp ?? storeHistoryCount;
   const shortcutLabel = getSearchShortcutLabel();
 
   const handleToggleTheme = () => {
-    if (onToggleThemeProp) {
-      onToggleThemeProp();
-      return;
-    }
-
     const nextTheme: UserTheme = theme === 'dark' ? 'light' : 'dark';
     const applyTheme = () => {
       flushSync(() => {
@@ -83,13 +69,9 @@ export function AppHeader({
     const docWithTransition = document as Document & {
       startViewTransition?: (callback: () => void) => unknown;
     };
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (
-      !prefersReducedMotion &&
+      !prefersReducedMotion() &&
       typeof docWithTransition.startViewTransition === 'function'
     ) {
       docWithTransition.startViewTransition(applyTheme);
@@ -132,7 +114,7 @@ export function AppHeader({
               aria-hidden="true"
             />
             <span className={styles.searchPlaceholder}>
-              {searchPlaceholder}
+              搜索节目、视频或日期…
             </span>
             <kbd className={styles.shortcutHint} aria-hidden="true">
               {shortcutLabel}

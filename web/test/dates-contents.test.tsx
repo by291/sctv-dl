@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BroadcastDate, ProgrammeContent } from '@sctv/core';
 
 import { EpisodesSection } from '../src/features/contents/EpisodesSection.js';
@@ -141,21 +141,6 @@ describe('buildDateIndex', () => {
 });
 
 describe('DateNavigator and HistoricalCalendarPopover', () => {
-  const originalResizeObserver = globalThis.ResizeObserver;
-
-  beforeAll(() => {
-    // jsdom omits ResizeObserver, which @floating-ui/dom uses for Ark UI Popover positioning.
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  });
-
-  afterAll(() => {
-    globalThis.ResizeObserver = originalResizeObserver;
-  });
-
   afterEach(() => {
     cleanup();
   });
@@ -317,21 +302,6 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
 });
 
 describe('EpisodesSection', () => {
-  const originalResizeObserver = globalThis.ResizeObserver;
-
-  beforeAll(() => {
-    // jsdom omits ResizeObserver, which @floating-ui/dom uses for Ark UI Tooltip positioning.
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  });
-
-  afterAll(() => {
-    globalThis.ResizeObserver = originalResizeObserver;
-  });
-
   beforeEach(() => {
     window.localStorage.clear();
     useWatchHistoryStore.getState().hydrate();

@@ -1,6 +1,8 @@
 import type { Programme, ProgrammeContent } from '@sctv/core';
 
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
+import { formatPublishTime } from '../../shared/format-time.js';
+import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
 import { getWatchProgressSummary } from '../history/watch-progress.js';
 import { scoreTextMatch } from './pinyin-match.js';
 import { parseSearchQuery } from './query-parser.js';
@@ -107,38 +109,6 @@ export interface QuickJumpEngineInput {
   cachedClips: readonly CachedSearchClip[];
   watchContext: ActiveWatchContext | null;
   referenceDate?: Date | undefined;
-}
-
-function formatShortPubTime(pubTime: string | null): string | null {
-  if (!pubTime) {
-    return null;
-  }
-
-  const trimmed = pubTime.trim();
-  const timeMatch = /(\d{2}:\d{2})/.exec(trimmed);
-  return timeMatch?.[1] ?? (trimmed.length > 0 ? trimmed : null);
-}
-
-/**
- * Orders programmes with pinned items first while preserving catalogue order
- * within each partition.
- */
-function orderProgrammesWithPins(
-  programmes: readonly Programme[],
-  pinnedSet: ReadonlySet<string>,
-): Programme[] {
-  const pinned: Programme[] = [];
-  const regular: Programme[] = [];
-
-  for (const programme of programmes) {
-    if (pinnedSet.has(programme.id)) {
-      pinned.push(programme);
-    } else {
-      regular.push(programme);
-    }
-  }
-
-  return [...pinned, ...regular];
 }
 
 function scoreAndRankProgrammes(
@@ -407,7 +377,7 @@ export function buildQuickJumpGroups(
         items: topClips.map(({ content }) => {
           seenContentIds.add(content.id);
           const isPlaying = watchContext.activeVideoId === content.id;
-          const shortTime = formatShortPubTime(content.pubTime);
+          const shortTime = formatPublishTime(content.pubTime, 'time');
 
           let badge: string | undefined;
           let badgeTone: QuickJumpItem['badgeTone'];

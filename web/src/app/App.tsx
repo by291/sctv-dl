@@ -34,6 +34,7 @@ import type {
   QuickJumpAction,
 } from '../features/search/quick-jump-engine.js';
 import { programmeApi } from '../services/api/programme-api.js';
+import { programmeKeys } from '../services/api/programme-queries.js';
 import {
   FAVORITES_STORAGE_KEY,
   useFavoritesStore,
@@ -47,6 +48,7 @@ import {
   useWatchHistoryStore,
 } from '../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../services/storage/watch-history-store.js';
+import { getErrorMessage } from '../shared/error-utils.js';
 import { AppToaster } from '../ui/Toaster.js';
 import { AppHeader } from './AppHeader.js';
 import { WatchRouteSkeleton } from './WatchRouteSkeleton.js';
@@ -74,14 +76,6 @@ const LazyQuickJumpDialog = lazy(() =>
     default: module.QuickJumpDialog,
   })),
 );
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-
-  return fallback;
-}
 
 interface WatchRouteViewProps {
   programmes: Programme[];
@@ -250,13 +244,6 @@ export function AppShell() {
 
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
 
-  const theme = usePreferencesStore((state) => state.theme);
-
-  // Keep `document.documentElement.dataset.theme` synced with store state.
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
   // Synchronize localStorage-backed stores cleanly across browser tabs.
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -276,7 +263,7 @@ export function AppShell() {
   }, []);
 
   const programmesQuery = useQuery({
-    queryKey: ['programmes'],
+    queryKey: programmeKeys.all,
     queryFn: ({ signal }) => {
       const refresh = programmesBypassRef.current;
       programmesBypassRef.current = false;

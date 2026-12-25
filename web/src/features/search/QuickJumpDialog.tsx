@@ -2,6 +2,7 @@ import { Dialog } from '@ark-ui/react/dialog';
 import { Portal } from '@ark-ui/react/portal';
 import { useQueryClient } from '@tanstack/react-query';
 import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+import clsx from 'clsx';
 import { Calendar, CornerDownLeft, Search, X } from 'lucide-react';
 import {
   useCallback,
@@ -13,6 +14,7 @@ import {
 } from 'react';
 import type { KeyboardEvent } from 'react';
 
+import { programmeKeys } from '../../services/api/programme-queries.js';
 import { useFavoritesStore } from '../../services/storage/favorites-store.js';
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
@@ -55,7 +57,7 @@ function readCachedClipsFromQueryClient(
   programmes: readonly Programme[],
 ): CachedSearchClip[] {
   const cachedContentQueries = queryClient.getQueriesData<ProgrammeContent[]>({
-    queryKey: ['contents'],
+    queryKey: programmeKeys.contentsRoot,
   });
 
   if (cachedContentQueries.length === 0) {
@@ -89,7 +91,7 @@ function readCachedClipsFromQueryClient(
 
   const dateLabelMap = new Map<string, string>();
   const cachedDateQueries = queryClient.getQueriesData<BroadcastDate[]>({
-    queryKey: ['dates'],
+    queryKey: programmeKeys.datesRoot,
   });
 
   for (const [queryKey, data] of cachedDateQueries) {
@@ -419,22 +421,20 @@ export function QuickJumpDialog({
                       const isActive = itemIndex === resolvedActiveIndex;
                       const optionDomId = `${listboxId}-${item.id}`;
 
-                      const rowClasses = [
+                      const rowClasses = clsx(
                         styles.option,
-                        isActive ? styles.optionActive : '',
-                        item.disabled ? styles.optionDisabled : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ');
+                        isActive && styles.optionActive,
+                        item.disabled && styles.optionDisabled,
+                      );
 
-                      const badgeClasses = [
+                      const badgeClasses = clsx(
                         styles.badge,
                         item.badgeTone === 'accent'
                           ? styles.badgeAccent
                           : item.badgeTone === 'muted'
                             ? styles.badgeMuted
                             : styles.badgeNeutral,
-                      ].join(' ');
+                      );
 
                       return (
                         <div
