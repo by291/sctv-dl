@@ -66,6 +66,10 @@ class PlaybackCoordinator internal constructor(
     /** Live in-process [Player] hosted by [SctvPlaybackService], or `null` before first load. */
     val playerFlow: StateFlow<Player?> = serviceBridge.playerFlow
 
+    /** Current in-process [Player] snapshot matching [playerFlow], or `null` before first load. */
+    val player: Player?
+        get() = playerFlow.value
+
     private val commandMutex = Mutex()
     private var activeEngine: PlaybackEngine? = null
     private var positionTickerJob: Job? = null
@@ -76,6 +80,12 @@ class PlaybackCoordinator internal constructor(
 
     // Stores an explicit resume position until the engine reports media duration for 95% checks.
     private var pendingResumeCheckMs: Long? = null
+
+    // Tracks temporary press-and-hold speed boost so engine speed callbacks do not overwrite state.speed.
+    private var temporarySpeedOverride: Float? = null
+
+    // Monotonic token incremented on every queue/episode/source transition to reject stale callbacks.
+    private var playbackGeneration: Long = 0L
 
     // Prevents duplicate watch-history writes during intentional pauseAndPersist / source swaps.
     private var suppressPausePersist: Boolean = false
@@ -146,13 +156,21 @@ class PlaybackCoordinator internal constructor(
         }
 
         override fun onSpeedChanged(speed: Float) {
+            if (temporarySpeedOverride != null) {
+                return
+            }
             _playbackState.update { it.copy(speed = speed) }
         }
 
         override fun onPlaybackEnded() {
             stopTickers()
             val snapshot = _playbackState.value
+            val endedGeneration = playbackGeneration
+            val endedIndex = snapshot.currentIndex
+            val endedAutoPlayNext = snapshot.autoPlayNext
             val finalPositionMs = snapshot.durationMs.takeIf { it > 0L } ?: snapshot.positionMs
+            val endedEntry = buildHistoryEntry(overridePositionMs = finalPositionMs)
+
             _playbackState.update { state ->
                 state.copy(
                     isPlaying = false,
@@ -162,19 +180,23 @@ class PlaybackCoordinator internal constructor(
             }
 
             scope.launch {
-                buildHistoryEntry(overridePositionMs = finalPositionMs)?.let { entry ->
+                endedEntry?.let { entry ->
                     watchHistoryRepository.recordProgress(entry)
                 }
 
-                if (_playbackState.value.autoPlayNext) {
-                    commandMutex.withLock {
-                        val currentState = _playbackState.value
-                        playNextPlayableLocked(
-                            queue = currentState.queue,
-                            startIndex = currentState.currentIndex + 1,
-                            persistCurrent = false,
-                        )
+                if (!endedAutoPlayNext) {
+                    return@launch
+                }
+
+                commandMutex.withLock {
+                    if (playbackGeneration != endedGeneration || !_playbackState.value.autoPlayNext) {
+                        return@withLock
                     }
+                    playNextPlayableLocked(
+                        queue = _playbackState.value.queue,
+                        startIndex = endedIndex + 1,
+                        persistCurrent = false,
+                    )
                 }
             }
         }
@@ -203,6 +225,9 @@ class PlaybackCoordinator internal constructor(
         startIndex: Int,
         resumePositionMs: Long? = null,
     ) = commandMutex.withLock {
+        playbackGeneration += 1L
+        temporarySpeedOverride = null
+
         if (items.isEmpty()) {
             stopTickers()
             withSuppressedPausePersist { activeEngine?.stop() }
@@ -224,6 +249,7 @@ class PlaybackCoordinator internal constructor(
                 queue = items,
                 speed = prefs.defaultPlaybackSpeed,
                 autoPlayNext = prefs.autoPlayNext,
+                transientMessage = null,
             )
         }
 
@@ -243,6 +269,14 @@ class PlaybackCoordinator internal constructor(
      */
     fun clearResumedNotice() {
         _playbackState.update { it.copy(resumedFromMs = null) }
+    }
+
+    /**
+     * Dismisses a non-blocking one-shot message emitted by failed mid-playback actions such as
+     * unavailable quality switches or missing next episodes.
+     */
+    fun clearTransientMessage() {
+        _playbackState.update { it.copy(transientMessage = null) }
     }
 
     /**
@@ -276,7 +310,7 @@ class PlaybackCoordinator internal constructor(
             content = item.content,
             preferredQuality = quality,
         ) ?: run {
-            _playbackState.update { it.copy(errorMessage = "当前清晰度暂不可用") }
+            _playbackState.update { it.copy(transientMessage = "当前清晰度暂不可用") }
             return@withLock
         }
 
@@ -284,8 +318,10 @@ class PlaybackCoordinator internal constructor(
         val preservePositionMs = engine.currentPositionMs.takeIf { it > 0L } ?: state.positionMs
         val wasPlayWhenReady = engine.playWhenReady || state.isPlaying
 
+        playbackGeneration += 1L
         explicitQualityOverride = resolved.quality
         pendingResumeCheckMs = null
+        temporarySpeedOverride = null
 
         _playbackState.update { current ->
             current.copy(
@@ -293,6 +329,7 @@ class PlaybackCoordinator internal constructor(
                 isLocalPlayback = resolved.isLocal,
                 positionMs = preservePositionMs,
                 errorMessage = null,
+                transientMessage = null,
                 resumedFromMs = null,
             )
         }
@@ -312,9 +349,20 @@ class PlaybackCoordinator internal constructor(
      * Updates the active playback speed and persists it as the default preference.
      */
     suspend fun setSpeed(speed: Float) {
+        temporarySpeedOverride = null
         activeEngine?.setPlaybackSpeed(speed)
         _playbackState.update { it.copy(speed = speed) }
         preferencesRepository.setDefaultPlaybackSpeed(speed)
+    }
+
+    /**
+     * Temporarily overrides playback speed (for example, press-and-hold `2.0x`) without mutating
+     * [ActivePlaybackState.speed] or saved preferences. Passing `null` restores the active speed.
+     */
+    fun setTemporarySpeed(speed: Float?) {
+        temporarySpeedOverride = speed
+        val targetSpeed = speed ?: _playbackState.value.speed
+        activeEngine?.setPlaybackSpeed(targetSpeed)
     }
 
     /**
@@ -366,6 +414,8 @@ class PlaybackCoordinator internal constructor(
         val state = _playbackState.value
         if (index !in state.queue.indices) return@withLock
 
+        playbackGeneration += 1L
+        temporarySpeedOverride = null
         persistCurrentProgressSuspend()
         explicitQualityOverride = null
 
@@ -394,7 +444,7 @@ class PlaybackCoordinator internal constructor(
             _playbackState.update { current ->
                 current.copy(
                     hasNext = false,
-                    errorMessage = current.errorMessage ?: "暂无可播放的下一集",
+                    transientMessage = "暂无可播放的下一集",
                 )
             }
         }
@@ -422,12 +472,15 @@ class PlaybackCoordinator internal constructor(
         }
 
         val engine = ensureEngine()
+        playbackGeneration += 1L
+        temporarySpeedOverride = null
         _playbackState.update { current ->
             current.copy(
                 activeQuality = resolved.quality,
                 isLocalPlayback = resolved.isLocal,
                 hasStandardQuality = computeHasStandardQuality(item),
                 errorMessage = null,
+                transientMessage = null,
                 isBuffering = true,
             )
         }
@@ -592,6 +645,8 @@ class PlaybackCoordinator internal constructor(
         }
 
         val engine = ensureEngine()
+        playbackGeneration += 1L
+        temporarySpeedOverride = null
         stopTickers()
 
         _playbackState.value = ActivePlaybackState(
@@ -610,6 +665,7 @@ class PlaybackCoordinator internal constructor(
             isLocalPlayback = resolved.isLocal,
             hasNext = hasPlayableNext(queue, index),
             errorMessage = null,
+            transientMessage = null,
             resumedFromMs = resumedFromMs,
         )
 

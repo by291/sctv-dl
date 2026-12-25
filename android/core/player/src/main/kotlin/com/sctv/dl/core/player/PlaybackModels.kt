@@ -47,6 +47,7 @@ data class ActivePlaybackState(
     val isLocalPlayback: Boolean = false,
     val hasNext: Boolean = false,
     val errorMessage: String? = null,
+    val transientMessage: String? = null,
     val resumedFromMs: Long? = null,
 )
 

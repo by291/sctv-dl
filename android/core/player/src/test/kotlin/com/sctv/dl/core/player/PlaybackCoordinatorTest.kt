@@ -10,12 +10,14 @@ import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -338,6 +340,102 @@ class PlaybackCoordinatorTest {
         assertEquals(1, harness.history.recordedEntries.size)
     }
 
+    @Test
+    fun `temporary 2x speed hold preserves state speed and restores prior speed on release`() = runTest {
+        val harness = createHarness(
+            scope = this,
+            initialPreferences = UserPreferences(defaultPlaybackSpeed = 1.25f),
+        )
+        harness.coordinator.loadQueue(listOf(queueItem("c1")), startIndex = 0)
+        harness.engine.simulateReady(durationMs = 120_000L, positionMs = 10_000L)
+        runCurrent()
+
+        assertEquals(1.25f, harness.engine.playbackSpeed)
+        assertEquals(1.25f, harness.coordinator.playbackState.value.speed)
+
+        // Holding 2.0x must not overwrite state.speed or persisted preference.
+        harness.coordinator.setTemporarySpeed(2.0f)
+        runCurrent()
+        assertEquals(2.0f, harness.engine.playbackSpeed)
+        assertEquals(1.25f, harness.coordinator.playbackState.value.speed)
+        assertEquals(1.25f, harness.preferences.current.defaultPlaybackSpeed)
+
+        // Releasing restores the pre-hold 1.25x speed.
+        harness.coordinator.setTemporarySpeed(null)
+        runCurrent()
+        assertEquals(1.25f, harness.engine.playbackSpeed)
+        assertEquals(1.25f, harness.coordinator.playbackState.value.speed)
+    }
+
+    @Test
+    fun `manual episode switch during suspended end persistence prevents stale auto-advance`() = runTest {
+        val harness = createHarness(this, UserPreferences(autoPlayNext = true))
+        val gate = CompletableDeferred<Unit>()
+        harness.history.recordGate = gate
+        harness.history.gateContentId = "c1"
+
+        val items = listOf(queueItem("c1"), queueItem("c2"), queueItem("c3"))
+        harness.coordinator.loadQueue(items, startIndex = 0)
+        harness.engine.simulateReady(durationMs = 60_000L, positionMs = 60_000L)
+        runCurrent()
+
+        // Ending c1 suspends inside recordProgress("c1").
+        harness.engine.simulateEnded()
+        runCurrent()
+
+        // Before persistence finishes, user manually jumps to c3.
+        val switchJob = launch { harness.coordinator.playIndex(2) }
+        runCurrent()
+        assertEquals("c3", harness.coordinator.playbackState.value.currentItem?.content?.id)
+
+        // Unblocking the suspended end write must NOT auto-advance to c2.
+        gate.complete(Unit)
+        switchJob.join()
+        runCurrent()
+
+        assertEquals(2, harness.coordinator.playbackState.value.currentIndex)
+        assertEquals("c3", harness.coordinator.playbackState.value.currentItem?.content?.id)
+    }
+
+    @Test
+    fun `failed switchQuality and playNext emit transientMessage without blocking errorMessage`() = runTest {
+        val harness = createHarness(this)
+        val originalOnly = queueItem("c1").copy(
+            content = queueItem("c1").content.copy(standardVideoUrl = null),
+        )
+        harness.coordinator.loadQueue(listOf(originalOnly), startIndex = 0)
+        harness.engine.simulateReady(durationMs = 120_000L, positionMs = 15_000L)
+        runCurrent()
+
+        harness.coordinator.switchQuality(DownloadQuality.STANDARD)
+        runCurrent()
+
+        val afterFailedQuality = harness.coordinator.playbackState.value
+        assertNull(afterFailedQuality.errorMessage)
+        assertEquals("当前清晰度暂不可用", afterFailedQuality.transientMessage)
+        assertTrue(afterFailedQuality.isPlaying)
+        assertEquals(DownloadQuality.ORIGINAL, afterFailedQuality.activeQuality)
+
+        harness.coordinator.clearTransientMessage()
+        assertNull(harness.coordinator.playbackState.value.transientMessage)
+
+        harness.coordinator.playNext()
+        runCurrent()
+
+        val afterNoNext = harness.coordinator.playbackState.value
+        assertNull(afterNoNext.errorMessage)
+        assertEquals("暂无可播放的下一集", afterNoNext.transientMessage)
+        assertTrue(afterNoNext.isPlaying)
+        assertFalse(afterNoNext.hasNext)
+    }
+
+    @Test
+    fun `player snapshot property mirrors playerFlow`() = runTest {
+        val harness = createHarness(this)
+        assertNull(harness.coordinator.player)
+        assertEquals(harness.coordinator.playerFlow.value, harness.coordinator.player)
+    }
+
     private fun createHarness(
         scope: TestScope,
         initialPreferences: UserPreferences = UserPreferences(),
@@ -437,6 +535,8 @@ class PlaybackCoordinatorTest {
         private val entries = mutableMapOf<String, WatchHistoryEntry>()
         private val flow = MutableStateFlow<List<WatchHistoryEntry>>(emptyList())
         val recordedEntries = mutableListOf<WatchHistoryEntry>()
+        var recordGate: CompletableDeferred<Unit>? = null
+        var gateContentId: String? = null
 
         fun seed(entry: WatchHistoryEntry) {
             entries[entry.contentId] = entry
@@ -448,6 +548,12 @@ class PlaybackCoordinatorTest {
         override suspend fun getEntry(contentId: String): WatchHistoryEntry? = entries[contentId]
 
         override suspend fun recordProgress(entry: WatchHistoryEntry) {
+            if (gateContentId == entry.contentId) {
+                val activeGate = recordGate
+                // Gate only the first matching call so a concurrent manual switch can proceed.
+                recordGate = null
+                activeGate?.await()
+            }
             recordedEntries += entry
             entries[entry.contentId] = entry
             flow.value = entries.values.toList()

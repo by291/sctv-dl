@@ -122,21 +122,41 @@ fun SctvVideoPlayer(
             p.seekTo((p.currentPosition + deltaMs).coerceIn(0L, duration))
         }
     },
-    onTempSpeedChange: (Float?) -> Unit = { overrideSpeed ->
-        player?.setPlaybackSpeed(overrideSpeed ?: state.speed)
-    },
+    onTempSpeedChange: ((Float?) -> Unit)? = null,
 ) {
     val cinemaStage = SctvTheme.extraColors.cinemaStage
     var controlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var isScrubbing by remember { mutableStateOf(false) }
     var openMenuCount by remember { mutableStateOf(0) }
+    var preHoldSpeed by remember { mutableStateOf<Float?>(null) }
+
+    val handleTempSpeedChange: (Float?) -> Unit = { overrideSpeed ->
+        if (onTempSpeedChange != null) {
+            onTempSpeedChange(overrideSpeed)
+        } else if (overrideSpeed != null) {
+            if (preHoldSpeed == null) {
+                preHoldSpeed = state.speed
+            }
+            player?.setPlaybackSpeed(overrideSpeed)
+        } else {
+            val restoreSpeed = preHoldSpeed ?: state.speed
+            preHoldSpeed = null
+            player?.setPlaybackSpeed(restoreSpeed)
+        }
+    }
 
     LaunchedEffect(isLandscapeFullscreen) {
         if (!isLandscapeFullscreen) {
             isLocked = false
         }
         controlsVisible = true
+    }
+
+    // Prevent stale menu/scrub flags from disabling auto-hide after mode, lock, or error transitions.
+    LaunchedEffect(isLandscapeFullscreen, isLocked, state.errorMessage != null) {
+        openMenuCount = 0
+        isScrubbing = false
     }
 
     // Auto-hide chrome during uninterrupted playback while keeping it visible on pause/error/menus.
@@ -187,7 +207,7 @@ fun SctvVideoPlayer(
                 onToggleControls = { controlsVisible = !controlsVisible },
                 onSeekTo = onSeekTo,
                 onSeekBy = onSeekBy,
-                onTempSpeedChange = onTempSpeedChange,
+                onTempSpeedChange = handleTempSpeedChange,
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (state.errorMessage == null) {
