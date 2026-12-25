@@ -12,13 +12,14 @@ import {
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MEDIA_REFERER, sanitizeVideoFilename } from '@sctv/core';
-import type { DownloadExportItem, ProgrammeContent } from '@sctv/core';
+import { sanitizeVideoFilename } from '@sctv/core';
+import type { ProgrammeContent } from '@sctv/core';
 
 import { WatchView } from '../src/app/WatchView.js';
-import { BatchActionPill } from '../src/features/downloads/BatchActionPill.js';
-import { triggerTextFileDownload } from '../src/features/downloads/download-utils.js';
-import { ExportCommandsDialog } from '../src/features/downloads/ExportCommandsDialog.js';
+import {
+  dispatchPacedDownloads,
+  triggerTextFileDownload,
+} from '../src/features/downloads/download-utils.js';
 import { CinemaPlayer } from '../src/features/player/CinemaPlayer.js';
 import type {
   CinemaPlayerFactory,
@@ -61,21 +62,6 @@ const UNPLAYABLE_CONTENT: ProgrammeContent = {
   pubTime: '2017-07-01 19:00:00',
   playable: false,
 };
-
-const EXPORT_ITEMS: DownloadExportItem[] = [
-  {
-    id: 'c-hd',
-    title: HD_CONTENT.title,
-    date: '2026-12-24',
-    videoUrl: HD_CONTENT.videoUrl!,
-  },
-  {
-    id: 'c-single',
-    title: SINGLE_QUALITY_CONTENT.title,
-    date: '2026-12-24',
-    videoUrl: SINGLE_QUALITY_CONTENT.videoUrl!,
-  },
-];
 
 interface FakePlayerHarness {
   factory: CinemaPlayerFactory;
@@ -243,111 +229,60 @@ function ShortcutHarness({
   );
 }
 
-describe('ExportCommandsDialog', () => {
-  beforeEach(() => {
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
-    });
-  });
-
+describe('download utilities', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('switches between aria2c, curl, and raw URL tabs with Referer and sanitized filenames', async () => {
-    const user = userEvent.setup();
-    const expectedFilename = sanitizeVideoFilename(HD_CONTENT.title, '2026-12-24');
+  it('paces sequential downloads at 350ms intervals and supports cancellation', () => {
+    vi.useFakeTimers();
 
-    render(
-      <ExportCommandsDialog
-        open
-        onOpenChange={vi.fn()}
-        items={EXPORT_ITEMS}
-      />,
+    const clickedDownloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clickedDownloads.push(this.href);
+    });
+    const onComplete = vi.fn();
+
+    const cancel = dispatchPacedDownloads(
+      [
+        { url: 'https://example.com/a.mp4', filename: 'a.mp4' },
+        { url: 'https://example.com/b.mp4', filename: 'b.mp4' },
+      ],
+      { onComplete },
     );
 
-    const aria2Tab = screen.getByRole('tab', { name: 'aria2c 批量文件' });
-    const curlTab = screen.getByRole('tab', { name: 'curl 脚本' });
-    const rawTab = screen.getByRole('tab', { name: '原始直链' });
+    expect(clickedDownloads).toHaveLength(1);
 
-    expect(aria2Tab).toHaveAttribute('aria-selected', 'true');
-    const aria2Code =
-      screen
-        .getByRole('tabpanel', { name: 'aria2c 批量文件' })
-        .querySelector('code')?.textContent ?? '';
-    expect(aria2Code).toContain(`header=Referer: ${MEDIA_REFERER}`);
-    expect(aria2Code).toContain(`out=${expectedFilename}`);
-    expect(aria2Code).toContain(HD_CONTENT.videoUrl!);
+    act(() => {
+      vi.advanceTimersByTime(349);
+    });
+    expect(clickedDownloads).toHaveLength(1);
 
-    await user.click(curlTab);
-    expect(curlTab).toHaveAttribute('aria-selected', 'true');
-    const curlCode =
-      screen
-        .getByRole('tabpanel', { name: 'curl 脚本' })
-        .querySelector('code')?.textContent ?? '';
-    expect(curlCode).toContain('#!/usr/bin/env bash');
-    expect(curlCode).toContain(`Referer: ${MEDIA_REFERER}`);
-    expect(curlCode).toContain(expectedFilename);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(clickedDownloads).toHaveLength(2);
+    expect(onComplete).toHaveBeenCalledWith(2);
 
-    await user.click(rawTab);
-    expect(rawTab).toHaveAttribute('aria-selected', 'true');
-    const rawCode =
-      screen
-        .getByRole('tabpanel', { name: '原始直链' })
-        .querySelector('code')?.textContent ?? '';
-    expect(rawCode).toContain(HD_CONTENT.videoUrl!);
-    expect(rawCode).toContain(SINGLE_QUALITY_CONTENT.videoUrl!);
-    expect(rawCode).not.toContain('Referer:');
+    // Cancelling stops queued items before they fire.
+    clickedDownloads.length = 0;
+    const cancelPending = dispatchPacedDownloads([
+      { url: 'https://example.com/c.mp4', filename: 'c.mp4' },
+      { url: 'https://example.com/d.mp4', filename: 'd.mp4' },
+    ]);
+    expect(clickedDownloads).toHaveLength(1);
+    cancelPending();
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(clickedDownloads).toHaveLength(1);
+    cancel();
   });
 
-  it('copies the active tab output to clipboard and triggers file save', async () => {
-    const user = userEvent.setup();
-    // Spy after `userEvent.setup()` because userEvent installs its own clipboard stub.
-    const writeTextSpy = vi
-      .spyOn(navigator.clipboard, 'writeText')
-      .mockResolvedValue(undefined);
-    const clickedAnchors: Array<{ download: string; href: string }> = [];
-    const originalCreateObjectURL = URL.createObjectURL;
-    const originalRevokeObjectURL = URL.revokeObjectURL;
-
-    URL.createObjectURL = vi.fn(() => 'blob:sctv-export-test');
-    URL.revokeObjectURL = vi.fn();
-
-    const anchorClickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clickedAnchors.push({ download: this.download, href: this.href });
-      });
-
-    try {
-      render(
-        <ExportCommandsDialog
-          open
-          onOpenChange={vi.fn()}
-          items={EXPORT_ITEMS}
-        />,
-      );
-
-      await user.click(screen.getByRole('button', { name: /复制/ }));
-      expect(writeTextSpy).toHaveBeenCalledTimes(1);
-      expect(writeTextSpy.mock.calls[0]?.[0]).toContain(
-        `header=Referer: ${MEDIA_REFERER}`,
-      );
-
-      await user.click(screen.getByRole('tab', { name: 'curl 脚本' }));
-      await user.click(screen.getByRole('button', { name: /保存/ }));
-
-      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
-      expect(clickedAnchors[0]?.download).toMatch(/\.sh$/);
-    } finally {
-      URL.createObjectURL = originalCreateObjectURL;
-      URL.revokeObjectURL = originalRevokeObjectURL;
-    }
-  });
   it('defers URL.revokeObjectURL by 1000ms after triggering a Blob download', () => {
     vi.useFakeTimers();
 
@@ -864,7 +799,6 @@ describe('WatchView refresh bypass lifecycle', () => {
           onInitialRefreshConsumed={onInitialRefreshConsumed}
           onGoHome={vi.fn()}
           onUpdateWatch={vi.fn()}
-          onOpenExport={vi.fn()}
           batchMode={false}
           onBatchModeChange={vi.fn()}
           selectedIds={new Set()}
@@ -894,7 +828,6 @@ describe('WatchView refresh bypass lifecycle', () => {
           onInitialRefreshConsumed={onInitialRefreshConsumed}
           onGoHome={vi.fn()}
           onUpdateWatch={vi.fn()}
-          onOpenExport={vi.fn()}
           batchMode={false}
           onBatchModeChange={vi.fn()}
           selectedIds={new Set()}
@@ -931,7 +864,6 @@ describe('WatchView refresh bypass lifecycle', () => {
           onInitialRefreshConsumed={onInitialRefreshConsumed}
           onGoHome={vi.fn()}
           onUpdateWatch={vi.fn()}
-          onOpenExport={vi.fn()}
           batchMode={false}
           onBatchModeChange={vi.fn()}
           selectedIds={new Set()}
@@ -944,88 +876,5 @@ describe('WatchView refresh bypass lifecycle', () => {
       expect(contentsRefreshFlags).toHaveLength(4);
     });
     expect(contentsRefreshFlags[3]).toEqual({ dateId: 'd1', refresh: false });
-  });
-});
-
-describe('BatchActionPill', () => {
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  it('paces sequential downloads at 350ms intervals, opens export modal, and exits batch mode', () => {
-    vi.useFakeTimers();
-
-    const clickedDownloads: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      clickedDownloads.push(this.href);
-    });
-    const toasterSpy = vi.spyOn(appToaster, 'create');
-
-    const onExport = vi.fn();
-    const onExit = vi.fn();
-
-    render(
-      <BatchActionPill
-        visible
-        items={[HD_CONTENT, SINGLE_QUALITY_CONTENT]}
-        broadcastDate="2026-12-24"
-        onExport={onExport}
-        onExit={onExit}
-      />,
-    );
-
-    expect(screen.getByText(/已选 2 项/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /逐个下载/ }));
-    expect(clickedDownloads).toHaveLength(1);
-
-    act(() => {
-      vi.advanceTimersByTime(349);
-    });
-    expect(clickedDownloads).toHaveLength(1);
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(clickedDownloads).toHaveLength(2);
-    expect(toasterSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'success',
-        title: '已发起 2 个视频下载',
-        description: expect.stringContaining('多文件下载'),
-      }),
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /导出 aria2c/ }));
-    expect(onExport).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: '退出' }));
-    expect(onExit).toHaveBeenCalledTimes(1);
-  });
-
-  it('omits the multi-file popup-blocker hint when downloading a single item', () => {
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const toasterSpy = vi.spyOn(appToaster, 'create');
-
-    render(
-      <BatchActionPill
-        visible
-        items={[SINGLE_QUALITY_CONTENT]}
-        broadcastDate="2026-12-24"
-        onExport={vi.fn()}
-        onExit={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /逐个下载/ }));
-    expect(toasterSpy).toHaveBeenCalledTimes(1);
-    expect(toasterSpy.mock.calls[0]?.[0]).toEqual({
-      type: 'success',
-      title: '已发起 1 个视频下载',
-    });
   });
 });

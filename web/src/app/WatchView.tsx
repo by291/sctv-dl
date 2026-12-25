@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import type { DownloadExportItem, Programme, ProgrammeContent } from '@sctv/core';
+import { sanitizeVideoFilename } from '@sctv/core';
+import type { Programme, ProgrammeContent } from '@sctv/core';
 import { ArrowLeft, Pin, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -10,8 +11,10 @@ import {
   findClosestBroadcastDate,
 } from '../features/dates/date-index.js';
 import { DateNavigator } from '../features/dates/DateNavigator.js';
-import { BatchActionPill } from '../features/downloads/BatchActionPill.js';
-import { triggerBrowserDownload } from '../features/downloads/download-utils.js';
+import {
+  dispatchPacedDownloads,
+  triggerBrowserDownload,
+} from '../features/downloads/download-utils.js';
 import { CinemaPlayer } from '../features/player/CinemaPlayer.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
 import type { ActiveWatchContext } from '../features/search/quick-jump-engine.js';
@@ -46,8 +49,6 @@ export interface WatchViewProps {
   onGoHome: () => void;
   /** Updates query parameters for resolved dates and selected episodes. */
   onUpdateWatch: (patch: WatchRoutePatch, options?: RouteTransitionOptions) => void;
-  /** Opens the `ExportCommandsDialog` with one or more export items. */
-  onOpenExport: (items: DownloadExportItem[]) => void;
   /** Controlled batch selection flag shared with global `Escape` handling. */
   batchMode: boolean;
   onBatchModeChange: (next: boolean) => void;
@@ -56,22 +57,6 @@ export interface WatchViewProps {
   onSelectedIdsChange: (next: Set<string>) => void;
   /** Optional listener reporting the active watch context to the global Quick Jump palette. */
   onActiveWatchContextChange?: ((context: ActiveWatchContext | null) => void) | undefined;
-}
-
-function toExportItem(
-  content: ProgrammeContent,
-  broadcastDate: string | null,
-): DownloadExportItem | null {
-  if (!content.playable || !content.videoUrl) {
-    return null;
-  }
-
-  return {
-    id: content.id,
-    title: content.title,
-    date: broadcastDate,
-    videoUrl: content.videoUrl,
-  };
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -101,7 +86,6 @@ export function WatchView({
   onInitialRefreshConsumed,
   onGoHome,
   onUpdateWatch,
-  onOpenExport,
   batchMode,
   onBatchModeChange,
   selectedIds,
@@ -119,6 +103,7 @@ export function WatchView({
   const contentsBypassRef = useRef<boolean>(initialRefresh);
   const lastProgrammeIdRef = useRef<string>(programmeId);
   const notifiedFallbackKeyRef = useRef<string | null>(null);
+  const cancelBatchDownloadRef = useRef<(() => void) | null>(null);
 
   if (lastProgrammeIdRef.current !== programmeId) {
     lastProgrammeIdRef.current = programmeId;
@@ -201,11 +186,20 @@ export function WatchView({
     }
   }, [resolvedDateId, dateId, dateFallback, activeDate, programmeId, onUpdateWatch]);
 
-  // Clear batch selection whenever the broadcast edition changes.
+  // Clear batch selection and cancel pending paced downloads when switching editions.
   useEffect(() => {
+    cancelBatchDownloadRef.current?.();
+    cancelBatchDownloadRef.current = null;
     onBatchModeChange(false);
     onSelectedIdsChange(new Set());
   }, [resolvedDateId, onBatchModeChange, onSelectedIdsChange]);
+
+  useEffect(() => {
+    return () => {
+      cancelBatchDownloadRef.current?.();
+      cancelBatchDownloadRef.current = null;
+    };
+  }, []);
 
   const contentsQuery = useQuery({
     queryKey: ['contents', programmeId, resolvedDateId, refreshNonce],
@@ -276,14 +270,6 @@ export function WatchView({
 
     return null;
   }, [contents, activeContent]);
-
-  const selectedPlayableItems = useMemo(
-    () =>
-      contents.filter(
-        (item) => item.playable && Boolean(item.videoUrl) && selectedIds.has(item.id),
-      ),
-    [contents, selectedIds],
-  );
 
   const isFavorite = favoriteIds.includes(programmeId);
   const programmeName = programme?.name ?? `节目 #${programmeId}`;
@@ -375,23 +361,49 @@ export function WatchView({
     [],
   );
 
-  const handleOpenExportForItems = useCallback(
+  const handleBatchDownload = useCallback(
     (items: ProgrammeContent[]) => {
-      const exportable = items
-        .map((item) => toExportItem(item, activeDate))
-        .filter((item): item is DownloadExportItem => item !== null);
+      const queue = items
+        .filter((item): item is ProgrammeContent & { videoUrl: string } =>
+          item.playable && Boolean(item.videoUrl),
+        )
+        .map((item) => {
+          const filename = sanitizeVideoFilename(item.title, activeDate);
+          return {
+            filename,
+            url: programmeApi.buildVideoDownloadUrl(item.videoUrl, filename),
+          };
+        });
 
-      if (exportable.length === 0) {
+      if (queue.length === 0) {
         appToaster.create({
           type: 'error',
-          title: '没有可导出的有效视频链接',
+          title: '没有可下载的有效视频',
         });
         return;
       }
 
-      onOpenExport(exportable);
+      cancelBatchDownloadRef.current?.();
+      cancelBatchDownloadRef.current = dispatchPacedDownloads(queue, {
+        onComplete: (total) => {
+          cancelBatchDownloadRef.current = null;
+          appToaster.create({
+            type: 'success',
+            title: `已发起 ${total} 个视频下载`,
+            ...(total > 1
+              ? {
+                  description:
+                    '若浏览器拦截多个下载，请在地址栏允许此站点的多文件下载。',
+                }
+              : {}),
+          });
+        },
+      });
+
+      onBatchModeChange(false);
+      onSelectedIdsChange(new Set());
     },
-    [activeDate, onOpenExport],
+    [activeDate, onBatchModeChange, onSelectedIdsChange],
   );
 
   const handleRefresh = () => {
@@ -406,11 +418,6 @@ export function WatchView({
       type: 'info',
       title: isFavorite ? `已取消置顶「${programmeName}」` : `已置顶「${programmeName}」`,
     });
-  };
-
-  const handleExitBatchMode = () => {
-    onBatchModeChange(false);
-    onSelectedIdsChange(new Set());
   };
 
   return (
@@ -526,7 +533,7 @@ export function WatchView({
                     onRetry={() => void contentsQuery.refetch()}
                     onPlay={handlePlayContent}
                     onDownloadSingle={handleDownloadSingle}
-                    onBatchDownload={handleOpenExportForItems}
+                    onBatchDownload={handleBatchDownload}
                     batchMode={batchMode}
                     onBatchModeChange={onBatchModeChange}
                     selectedIds={selectedIds}
@@ -538,14 +545,6 @@ export function WatchView({
           </div>
         )}
       </div>
-
-      <BatchActionPill
-        visible={batchMode && selectedPlayableItems.length > 0}
-        items={selectedPlayableItems}
-        broadcastDate={activeDate}
-        onExport={handleOpenExportForItems}
-        onExit={handleExitBatchMode}
-      />
     </main>
   );
 }

@@ -135,7 +135,7 @@ export function EpisodesSection({
     () => new Set(),
   );
 
-  // Support both uncontrolled (isolated) and controlled (WatchView + BatchActionPill)
+  // Support both uncontrolled (isolated) and controlled (WatchView) batch state.
   // batch selection so Escape and date resets stay synchronized cleanly.
   const batchMode = batchModeProp ?? internalBatchMode;
   const selectedIds = selectedIdsProp ?? internalSelectedIds;

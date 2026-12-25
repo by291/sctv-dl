@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from '@tanstack/react-query';
-import type { DownloadExportItem, Programme } from '@sctv/core';
+import type { Programme } from '@sctv/core';
 import {
   Suspense,
   lazy,
@@ -25,7 +25,6 @@ import {
   useSearchParams,
 } from 'react-router';
 
-import { ExportCommandsDialog } from '../features/downloads/ExportCommandsDialog.js';
 import { WatchHistoryDrawer } from '../features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../features/home/HomeView.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
@@ -90,7 +89,6 @@ interface WatchRouteViewProps {
   initialRefresh: boolean;
   onInitialRefreshConsumed: () => void;
   onGoHome: () => void;
-  onOpenExport: (items: DownloadExportItem[]) => void;
   batchMode: boolean;
   onBatchModeChange: (next: boolean) => void;
   selectedIds: Set<string>;
@@ -108,7 +106,6 @@ function WatchRouteView({
   initialRefresh,
   onInitialRefreshConsumed,
   onGoHome,
-  onOpenExport,
   batchMode,
   onBatchModeChange,
   selectedIds,
@@ -212,7 +209,6 @@ function WatchRouteView({
         onInitialRefreshConsumed={onInitialRefreshConsumed}
         onGoHome={onGoHome}
         onUpdateWatch={handleUpdateWatch}
-        onOpenExport={onOpenExport}
         batchMode={batchMode}
         onBatchModeChange={onBatchModeChange}
         selectedIds={selectedIds}
@@ -249,8 +245,6 @@ export function AppShell() {
   const [activeWatchContext, setActiveWatchContext] =
     useState<ActiveWatchContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
-  const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
-  const [exportItems, setExportItems] = useState<DownloadExportItem[]>([]);
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
@@ -397,23 +391,18 @@ export function AppShell() {
     [handleResumeHistory, handleSelectProgramme, navigate],
   );
 
-  const handleOpenExport = useCallback((items: DownloadExportItem[]) => {
-    setExportItems(items);
-    setExportDialogOpen(true);
-  }, []);
-
   const handleEscape = useCallback(() => {
-    if (batchMode && !exportDialogOpen && !historyOpen && !quickJumpOpen) {
+    if (batchMode && !historyOpen && !quickJumpOpen) {
       setBatchMode(false);
       setSelectedIds(new Set());
     }
-  }, [batchMode, exportDialogOpen, historyOpen, quickJumpOpen]);
+  }, [batchMode, historyOpen, quickJumpOpen]);
 
   const handleConsumeInitialRefresh = useCallback(() => {
     setInitialWatchRefresh(false);
   }, []);
 
-  const isOverlayOpen = historyOpen || exportDialogOpen || quickJumpOpen;
+  const isOverlayOpen = historyOpen || quickJumpOpen;
 
   usePlayerShortcuts(
     {
@@ -480,7 +469,6 @@ export function AppShell() {
               initialRefresh={initialWatchRefresh}
               onInitialRefreshConsumed={handleConsumeInitialRefresh}
               onGoHome={handleGoHome}
-              onOpenExport={handleOpenExport}
               batchMode={batchMode}
               onBatchModeChange={setBatchMode}
               selectedIds={selectedIds}
@@ -509,12 +497,6 @@ export function AppShell() {
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         onResume={handleResumeHistory}
-      />
-
-      <ExportCommandsDialog
-        open={exportDialogOpen}
-        onOpenChange={setExportDialogOpen}
-        items={exportItems}
       />
 
       <AppToaster />
