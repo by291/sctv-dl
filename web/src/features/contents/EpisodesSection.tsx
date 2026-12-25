@@ -245,35 +245,37 @@ export function EpisodesSection({
       aria-label={heading}
     >
       <div className={styles.header}>
-        <div className={styles.titleRow}>
-          <span className={styles.accentBar} aria-hidden="true" />
-          <h2 className={styles.heading}>{heading}</h2>
-          {!loading && contents.length > 0 && (
-            <span className={styles.countPill}>{contents.length}</span>
-          )}
-        </div>
+        {batchMode && !loading && !error && contents.length > 0 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            pill
+            disabled={playableItems.length === 0}
+            leftIcon={
+              allPlayableSelected ? (
+                <CheckSquare size={14} aria-hidden="true" />
+              ) : (
+                <Square size={14} aria-hidden="true" />
+              )
+            }
+            onClick={handleToggleSelectAll}
+          >
+            {allPlayableSelected ? '取消全选' : '全选'}
+          </Button>
+        ) : (
+          <div className={styles.titleRow}>
+            <span className={styles.accentBar} aria-hidden="true" />
+            <h2 className={styles.heading}>{heading}</h2>
+            {!loading && contents.length > 0 && (
+              <span className={styles.countPill}>{contents.length}</span>
+            )}
+          </div>
+        )}
 
         {!loading && !error && contents.length > 0 && (
           <div className={styles.toolbar}>
             {batchMode ? (
               <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  pill
-                  disabled={playableItems.length === 0}
-                  leftIcon={
-                    allPlayableSelected ? (
-                      <CheckSquare size={14} aria-hidden="true" />
-                    ) : (
-                      <Square size={14} aria-hidden="true" />
-                    )
-                  }
-                  onClick={handleToggleSelectAll}
-                >
-                  {allPlayableSelected ? '取消全选' : '全选'}
-                </Button>
-
                 <Button
                   variant="primary"
                   size="sm"
@@ -401,13 +403,18 @@ export function EpisodesSection({
               onPlay(item);
             };
 
+            const badgeTrailingClass = batchMode ? ` ${styles.badgeTrailing}` : '';
             const badge = !isPlayable ? (
-              <span className={`${styles.badge} ${styles.badgeUnavailable}`}>
+              <span
+                className={`${styles.badge} ${styles.badgeUnavailable}${badgeTrailingClass}`}
+              >
                 <AlertCircle size={11} aria-hidden="true" />
                 <span>暂不可用</span>
               </span>
             ) : isFullEpisode ? (
-              <span className={`${styles.badge} ${styles.badgeFull}`}>
+              <span
+                className={`${styles.badge} ${styles.badgeFull}${badgeTrailingClass}`}
+              >
                 完整版
               </span>
             ) : null;
