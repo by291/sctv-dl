@@ -58,6 +58,7 @@ import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatDurationMs
 import com.sctv.dl.core.designsystem.util.watchProgressFraction
 import com.sctv.dl.core.model.WatchHistoryEntry
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Reverse-chronological watch history screen with crimson resume progress bars, swipe-to-dismiss
@@ -75,7 +76,7 @@ fun HistoryScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
+        viewModel.events.collectLatest { event ->
             // Dismiss any active snackbar so rapid swipes always offer Undo for the newest entry.
             snackbarHostState.currentSnackbarData?.dismiss()
             when (event) {
