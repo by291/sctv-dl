@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,13 +125,18 @@ internal fun PlayerGestureOverlay(
     var seekPreviewTargetMs by remember { mutableLongStateOf(0L) }
     var seekPreviewDeltaMs by remember { mutableLongStateOf(0L) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
+    var hasAdjustedBrightness by rememberSaveable { mutableStateOf(false) }
     var doubleTapBadge by remember { mutableStateOf<DoubleTapBadge?>(null) }
 
-    // Ensure temporary 2x speed is always cleared if the composable leaves composition mid-hold.
-    DisposableEffect(Unit) {
+    // Ensure temporary 2x speed and any window brightness override are cleared on exit
+    // (skipping brightness reset during configuration changes so rotation does not flicker).
+    DisposableEffect(activity) {
         onDispose {
             if (isSpeedBoostActive) {
                 onTempSpeedChangeState(null)
+            }
+            if (hasAdjustedBrightness && activity?.isChangingConfigurations != true) {
+                restoreWindowBrightness(activity)
             }
         }
     }
@@ -265,6 +272,7 @@ internal fun PlayerGestureOverlay(
                                 dragBrightness = (dragBrightness + deltaFraction)
                                     .coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
                                 applyWindowBrightness(activity, dragBrightness)
+                                hasAdjustedBrightness = true
                                 brightnessFraction = dragBrightness
                             }
 
@@ -476,6 +484,13 @@ private fun applyWindowBrightness(activity: Activity?, brightness: Float) {
     val window = activity?.window ?: return
     val layoutParams = window.attributes
     layoutParams.screenBrightness = brightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+    window.attributes = layoutParams
+}
+
+private fun restoreWindowBrightness(activity: Activity?) {
+    val window = activity?.window ?: return
+    val layoutParams = window.attributes
+    layoutParams.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     window.attributes = layoutParams
 }
 

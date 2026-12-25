@@ -109,6 +109,7 @@ fun SctvAppShell(
     isInPipMode: Boolean,
     onRequestFullscreen: (Boolean) -> Unit,
     onUpdatePipState: (WatchPipState) -> Unit,
+    onEnterPip: () -> Unit,
     onEnsureNotificationPermission: () -> Unit,
     onWatchRouteActiveChanged: (Boolean) -> Unit,
     onExitApp: () -> Unit,
@@ -185,6 +186,7 @@ fun SctvAppShell(
         isInPipMode,
         onRequestFullscreen,
         onUpdatePipState,
+        onEnterPip,
         onEnsureNotificationPermission,
         onExitApp,
     ) {
@@ -292,6 +294,7 @@ fun SctvAppShell(
                     },
                     onRequestFullscreen = onRequestFullscreen,
                     onUpdatePipState = onUpdatePipState,
+                    onEnterPip = onEnterPip,
                     onEnsureNotificationPermission = onEnsureNotificationPermission,
                 )
             }

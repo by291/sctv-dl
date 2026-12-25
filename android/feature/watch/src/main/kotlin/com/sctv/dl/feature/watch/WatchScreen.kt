@@ -2,12 +2,12 @@ package com.sctv.dl.feature.watch
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
-import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -62,9 +62,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,11 +113,13 @@ fun WatchScreen(
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
     onRequestFullscreen: (Boolean) -> Unit,
     onUpdatePipState: (WatchPipState) -> Unit,
+    onEnterPip: () -> Unit = {},
     onEnsureNotificationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val player by viewModel.playerFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -123,6 +127,8 @@ fun WatchScreen(
     var videoSourceRect by remember { mutableStateOf<Rect?>(null) }
 
     val latestOnUpdatePipState by rememberUpdatedState(onUpdatePipState)
+    val latestOnRequestFullscreen by rememberUpdatedState(onRequestFullscreen)
+    val latestIsFullscreen by rememberUpdatedState(isFullscreen)
 
     // Subscribe before bindArgs so buffered snackbars from synchronous cache hits render immediately.
     LaunchedEffect(viewModel) {
@@ -197,6 +203,10 @@ fun WatchScreen(
     DisposableEffect(Unit) {
         onDispose {
             latestOnUpdatePipState(WatchPipState(isAutoPipEnabled = false, videoSourceRect = null))
+            // Unlock orientation if WatchScreen leaves the back stack externally while fullscreen.
+            if (latestIsFullscreen && context.findActivity()?.isChangingConfigurations != true) {
+                latestOnRequestFullscreen(false)
+            }
         }
     }
 
@@ -233,13 +243,18 @@ fun WatchScreen(
         val localUri = uiState.currentDownloadTask
             ?.takeIf { it.status == DownloadStatus.COMPLETED }
             ?.mediaStoreUri
-        shareEpisode(
+        val launched = shareEpisode(
             context = context,
             title = title,
             programmeName = uiState.programmeName,
             broadcastDate = uiState.activeCalendarDate,
             localMediaStoreUri = localUri,
         )
+        if (!launched) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("无法分享该视频")
+            }
+        }
     }
 
     val triggerDownloadCurrent: () -> Unit = {
@@ -251,29 +266,13 @@ fun WatchScreen(
     }
 
     val triggerEnterPip: () -> Unit = {
-        val activity = context.findActivity()
-        if (activity != null) {
-            latestOnUpdatePipState(
-                WatchPipState(
-                    isAutoPipEnabled = uiState.playbackState.currentItem != null,
-                    videoSourceRect = videoSourceRect,
-                ),
-            )
-            val paramsBuilder = android.app.PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-            videoSourceRect?.let { rect ->
-                if (!rect.isEmpty) {
-                    paramsBuilder.setSourceRectHint(rect)
-                }
-            }
-            try {
-                activity.enterPictureInPictureMode(paramsBuilder.build())
-            } catch (_: IllegalStateException) {
-                // Ignore if the window is no longer eligible to enter PiP.
-            } catch (_: UnsupportedOperationException) {
-                // Ignore on devices without Picture-in-Picture support.
-            }
-        }
+        latestOnUpdatePipState(
+            WatchPipState(
+                isAutoPipEnabled = uiState.playbackState.currentItem != null,
+                videoSourceRect = videoSourceRect,
+            ),
+        )
+        onEnterPip()
     }
 
     val playerBoundsModifier = Modifier.onGloballyPositioned { coordinates ->
@@ -1120,12 +1119,15 @@ private fun shareEpisode(
     programmeName: String,
     broadcastDate: String?,
     localMediaStoreUri: String?,
-) {
+): Boolean {
     val shareIntent = if (!localMediaStoreUri.isNullOrBlank() && localMediaStoreUri.startsWith("content://")) {
+        val parsedUri = Uri.parse(localMediaStoreUri)
         Intent(Intent.ACTION_SEND).apply {
             type = "video/mp4"
-            putExtra(Intent.EXTRA_STREAM, Uri.parse(localMediaStoreUri))
+            putExtra(Intent.EXTRA_STREAM, parsedUri)
             putExtra(Intent.EXTRA_TITLE, title)
+            // Attach ClipData so Android 12+ consistently grants temporary read access through Chooser.
+            clipData = ClipData.newRawUri(title, parsedUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     } else {
@@ -1147,10 +1149,13 @@ private fun shareEpisode(
         }
     }
 
-    try {
+    return try {
         context.startActivity(Intent.createChooser(shareIntent, "分享视频"))
+        true
     } catch (_: ActivityNotFoundException) {
-        // Ignore on devices with no share targets installed.
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }
 

@@ -6,6 +6,7 @@ import android.content.Intent
 import com.sctv.dl.core.database.dao.DownloadTaskDao
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,33 +33,58 @@ class DownloadActionReceiver : BroadcastReceiver() {
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                when (action) {
-                    DownloadNotifications.ACTION_PAUSE -> {
-                        if (!contentId.isNullOrBlank()) {
-                            downloadManager.pause(contentId)
-                        }
-                    }
-
-                    DownloadNotifications.ACTION_CANCEL -> {
-                        if (!contentId.isNullOrBlank()) {
-                            downloadManager.cancel(contentId)
-                        }
-                    }
-
-                    DownloadNotifications.ACTION_PAUSE_ALL -> {
-                        downloadManager.pauseAll()
-                    }
-
-                    DownloadNotifications.ACTION_CANCEL_ALL -> {
-                        val activeTasks = downloadTaskDao.getActiveTasks()
-                        activeTasks.forEach { task ->
-                            downloadManager.cancel(task.contentId)
-                        }
-                    }
-                }
+                handleDownloadNotificationAction(
+                    action = action,
+                    contentId = contentId,
+                    downloadManager = downloadManager,
+                    downloadTaskDao = downloadTaskDao,
+                )
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+}
+
+/**
+ * Dispatches a notification broadcast [action] against [downloadManager] and [downloadTaskDao],
+ * catching transient IO/SQLite failures so background broadcast handling cannot crash the app
+ * process while preserving cooperative coroutine cancellation.
+ */
+internal suspend fun handleDownloadNotificationAction(
+    action: String,
+    contentId: String?,
+    downloadManager: SctvDownloadManager,
+    downloadTaskDao: DownloadTaskDao,
+) {
+    try {
+        when (action) {
+            DownloadNotifications.ACTION_PAUSE -> {
+                if (!contentId.isNullOrBlank()) {
+                    downloadManager.pause(contentId)
+                }
+            }
+
+            DownloadNotifications.ACTION_CANCEL -> {
+                if (!contentId.isNullOrBlank()) {
+                    downloadManager.cancel(contentId)
+                }
+            }
+
+            DownloadNotifications.ACTION_PAUSE_ALL -> {
+                downloadManager.pauseAll()
+            }
+
+            DownloadNotifications.ACTION_CANCEL_ALL -> {
+                val activeTasks = downloadTaskDao.getActiveTasks()
+                activeTasks.forEach { task ->
+                    downloadManager.cancel(task.contentId)
+                }
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // Prevent process crashes on transient Room/IO errors from notification broadcasts.
     }
 }

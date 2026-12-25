@@ -10,11 +10,21 @@ import android.os.IBinder
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -31,11 +41,18 @@ import java.net.HttpURLConnection
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
@@ -135,7 +152,10 @@ class SctvPlaybackService : MediaSessionService() {
     @Inject
     lateinit var playbackCoordinator: PlaybackCoordinator
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private var mediaSession: MediaSession? = null
+    private var sessionPlayer: SctvSessionPlayer? = null
     private var engine: ExoPlayerEngine? = null
 
     @OptIn(UnstableApi::class)
@@ -157,7 +177,18 @@ class SctvPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        val sessionBuilder = MediaSession.Builder(this, player)
+        val wrappedSessionPlayer = SctvSessionPlayer(
+            player = player,
+            hasNextProvider = { playbackCoordinator.playbackState.value.hasNext },
+            onSeekToNext = {
+                serviceScope.launch {
+                    playbackCoordinator.playNext()
+                }
+            },
+        )
+        sessionPlayer = wrappedSessionPlayer
+
+        val sessionBuilder = MediaSession.Builder(this, wrappedSessionPlayer)
         buildSessionActivityPendingIntent()?.let(sessionBuilder::setSessionActivity)
         val session = sessionBuilder.build()
 
@@ -167,6 +198,15 @@ class SctvPlaybackService : MediaSessionService() {
         val exoEngine = ExoPlayerEngine(player)
         engine = exoEngine
         serviceBridge.attach(exoEngine, player)
+
+        serviceScope.launch {
+            playbackCoordinator.playbackState
+                .map { it.hasNext }
+                .distinctUntilChanged()
+                .collect {
+                    wrappedSessionPlayer.notifyAvailableCommandsChanged()
+                }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -188,6 +228,7 @@ class SctvPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         playbackCoordinator.persistProgressNow()
 
         engine?.let { activeEngine ->
@@ -201,6 +242,7 @@ class SctvPlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        sessionPlayer = null
 
         super.onDestroy()
     }
@@ -225,6 +267,270 @@ class SctvPlaybackService : MediaSessionService() {
 
     private companion object {
         const val SESSION_ACTIVITY_REQUEST_CODE = 1001
+    }
+}
+
+/**
+ * [ForwardingPlayer] exposed strictly to [MediaSession] so lock-screen, notification, and
+ * Bluetooth `Next` controls reflect and advance [PlaybackCoordinator]'s queue even though
+ * [ExoPlayerEngine] loads one [MediaItem] at a time.
+ *
+ * Wraps registered [Player.Listener]s so `onAvailableCommandsChanged` emitted directly by the
+ * underlying [ExoPlayer] never strips `COMMAND_SEEK_TO_NEXT` / `COMMAND_SEEK_TO_NEXT_MEDIA_ITEM`
+ * while [hasNextProvider] returns `true`.
+ */
+@OptIn(UnstableApi::class)
+internal class SctvSessionPlayer(
+    player: Player,
+    private val hasNextProvider: () -> Boolean,
+    private val onSeekToNext: () -> Unit,
+) : ForwardingPlayer(player) {
+
+    private val listenerWrappers = LinkedHashMap<Player.Listener, Player.Listener>()
+    private var lastNotifiedHasNext: Boolean? = null
+
+    override fun addListener(listener: Player.Listener) {
+        if (listener in listenerWrappers) {
+            return
+        }
+        val wrapper = CommandsInterceptingListener(
+            owner = this,
+            delegate = listener,
+            hasNextProvider = hasNextProvider,
+        )
+        listenerWrappers[listener] = wrapper
+        wrappedPlayer.addListener(wrapper)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        val wrapper = listenerWrappers.remove(listener) ?: return
+        wrappedPlayer.removeListener(wrapper)
+    }
+
+    override fun getAvailableCommands(): Player.Commands =
+        adjustAvailableCommands(super.getAvailableCommands(), hasNextProvider())
+
+    override fun isCommandAvailable(command: Int): Boolean = when (command) {
+        COMMAND_SEEK_TO_NEXT,
+        COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        -> hasNextProvider()
+
+        else -> super.isCommandAvailable(command)
+    }
+
+    override fun hasNextMediaItem(): Boolean = hasNextProvider()
+
+    override fun seekToNext() {
+        if (hasNextProvider()) {
+            onSeekToNext()
+        }
+    }
+
+    override fun seekToNextMediaItem() {
+        if (hasNextProvider()) {
+            onSeekToNext()
+        }
+    }
+
+    /**
+     * Pushes updated available commands to all registered [MediaSession] listeners whenever
+     * [hasNextProvider] transitions between `true` and `false`.
+     */
+    fun notifyAvailableCommandsChanged() {
+        val currentHasNext = hasNextProvider()
+        if (lastNotifiedHasNext == currentHasNext) {
+            return
+        }
+        lastNotifiedHasNext = currentHasNext
+
+        val listenersSnapshot = listenerWrappers.keys.toList()
+        if (listenersSnapshot.isEmpty()) {
+            return
+        }
+
+        val updatedCommands = availableCommands
+        val events = Player.Events(
+            FlagSet.Builder().add(EVENT_AVAILABLE_COMMANDS_CHANGED).build(),
+        )
+        listenersSnapshot.forEach { listener ->
+            listener.onAvailableCommandsChanged(updatedCommands)
+            listener.onEvents(this, events)
+        }
+    }
+
+    private companion object {
+        fun adjustAvailableCommands(baseCommands: Player.Commands, hasNext: Boolean): Player.Commands =
+            baseCommands.buildUpon().apply {
+                if (hasNext) {
+                    add(COMMAND_SEEK_TO_NEXT)
+                    add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                } else {
+                    remove(COMMAND_SEEK_TO_NEXT)
+                    remove(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                }
+            }.build()
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    private class CommandsInterceptingListener(
+        private val owner: Player,
+        private val delegate: Player.Listener,
+        private val hasNextProvider: () -> Boolean,
+    ) : Player.Listener {
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            delegate.onEvents(owner, events)
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            delegate.onTimelineChanged(timeline, reason)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            delegate.onMediaItemTransition(mediaItem, reason)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            delegate.onTracksChanged(tracks)
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            delegate.onMediaMetadataChanged(mediaMetadata)
+        }
+
+        override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
+            delegate.onPlaylistMetadataChanged(mediaMetadata)
+        }
+
+        override fun onIsLoadingChanged(isLoading: Boolean) {
+            delegate.onIsLoadingChanged(isLoading)
+        }
+
+        override fun onLoadingChanged(isLoading: Boolean) {
+            delegate.onLoadingChanged(isLoading)
+        }
+
+        override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+            delegate.onAvailableCommandsChanged(
+                adjustAvailableCommands(availableCommands, hasNextProvider()),
+            )
+        }
+
+        override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+            delegate.onTrackSelectionParametersChanged(parameters)
+        }
+
+        override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) {
+            delegate.onPlayerStateChanged(playWhenReady, playbackState)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            delegate.onPlaybackStateChanged(playbackState)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            delegate.onPlayWhenReadyChanged(playWhenReady, reason)
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            delegate.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            delegate.onIsPlayingChanged(isPlaying)
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            delegate.onRepeatModeChanged(repeatMode)
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            delegate.onShuffleModeEnabledChanged(shuffleModeEnabled)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            delegate.onPlayerError(error)
+        }
+
+        override fun onPlayerErrorChanged(error: PlaybackException?) {
+            delegate.onPlayerErrorChanged(error)
+        }
+
+        override fun onPositionDiscontinuity(reason: Int) {
+            delegate.onPositionDiscontinuity(reason)
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            delegate.onPositionDiscontinuity(oldPosition, newPosition, reason)
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            delegate.onPlaybackParametersChanged(playbackParameters)
+        }
+
+        override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) {
+            delegate.onSeekBackIncrementChanged(seekBackIncrementMs)
+        }
+
+        override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) {
+            delegate.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+        }
+
+        override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) {
+            delegate.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            delegate.onAudioSessionIdChanged(audioSessionId)
+        }
+
+        override fun onAudioAttributesChanged(audioAttributes: AudioAttributes) {
+            delegate.onAudioAttributesChanged(audioAttributes)
+        }
+
+        override fun onVolumeChanged(volume: Float) {
+            delegate.onVolumeChanged(volume)
+        }
+
+        override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) {
+            delegate.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+        }
+
+        override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+            delegate.onDeviceInfoChanged(deviceInfo)
+        }
+
+        override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
+            delegate.onDeviceVolumeChanged(volume, muted)
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            delegate.onVideoSizeChanged(videoSize)
+        }
+
+        override fun onSurfaceSizeChanged(width: Int, height: Int) {
+            delegate.onSurfaceSizeChanged(width, height)
+        }
+
+        override fun onRenderedFirstFrame() {
+            delegate.onRenderedFirstFrame()
+        }
+
+        override fun onCues(cues: MutableList<Cue>) {
+            delegate.onCues(cues)
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            delegate.onCues(cueGroup)
+        }
+
+        override fun onMetadata(metadata: Metadata) {
+            delegate.onMetadata(metadata)
+        }
     }
 }
 
