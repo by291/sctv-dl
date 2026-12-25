@@ -1,0 +1,1162 @@
+package com.sctv.dl.feature.watch
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import android.util.Rational
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sctv.dl.core.designsystem.component.SectionHeader
+import com.sctv.dl.core.designsystem.component.ShimmerBox
+import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.designsystem.theme.SctvTheme
+import com.sctv.dl.core.designsystem.util.formatBytes
+import com.sctv.dl.core.designsystem.util.formatDurationMs
+import com.sctv.dl.core.model.DownloadStatus
+import com.sctv.dl.core.model.DownloadTask
+import com.sctv.dl.core.player.ui.SctvVideoPlayer
+import com.sctv.dl.feature.watch.components.DateNavigatorBar
+import com.sctv.dl.feature.watch.components.EpisodeListRow
+import com.sctv.dl.feature.watch.components.EpisodesSectionHeader
+import com.sctv.dl.feature.watch.components.HistoricalCalendarSheet
+import com.sctv.dl.feature.watch.components.LandscapeEpisodesDrawer
+import com.sctv.dl.feature.watch.components.OfflineQueueRow
+import com.sctv.dl.feature.watch.components.PlaybackSettingsSheet
+import com.sctv.dl.feature.watch.components.downloadProgressPercent
+
+private val EXPANDED_LAYOUT_MIN_WIDTH = 840.dp
+
+/**
+ * Adaptive native Watch screen supporting portrait single-column, expanded 2-pane tablet/foldable
+ * layout, immersive landscape fullscreen with side episodes drawer, auto-PiP bounds reporting,
+ * 10-year historical calendar jumps, and dedicated zero-network offline playback.
+ */
+@Composable
+fun WatchScreen(
+    args: WatchRouteArgs,
+    isInPipMode: Boolean,
+    onBack: () -> Unit,
+    onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
+    onRequestFullscreen: (Boolean) -> Unit,
+    onUpdatePipState: (WatchPipState) -> Unit,
+    onEnsureNotificationPermission: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    viewModel: WatchViewModel = hiltViewModel(),
+) {
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val player by viewModel.playerFlow.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    var videoSourceRect by remember { mutableStateOf<Rect?>(null) }
+
+    val latestOnUpdatePipState by rememberUpdatedState(onUpdatePipState)
+
+    // Idempotent bind keeps playback uninterrupted across rotation and recomposition.
+    LaunchedEffect(args) {
+        viewModel.bindArgs(args)
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(uiState.playbackState.resumedFromMs) {
+        val resumedMs = uiState.playbackState.resumedFromMs ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "已从 ${formatDurationMs(resumedMs)} 恢复播放",
+            actionLabel = "从头播放",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.restartFromBeginning()
+        }
+        viewModel.clearResumedNotice()
+    }
+
+    LaunchedEffect(uiState.playbackState.transientMessage) {
+        val message = uiState.playbackState.transientMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearTransientMessage()
+    }
+
+    // Close the fullscreen drawer automatically when exiting fullscreen or entering PiP.
+    LaunchedEffect(isFullscreen, isInPipMode) {
+        if ((!isFullscreen || isInPipMode) && uiState.isEpisodesDrawerOpen) {
+            viewModel.closeEpisodesDrawer()
+        }
+    }
+
+    // Hide system bars immersively in landscape fullscreen or PiP, and restore cleanly on exit.
+    DisposableEffect(context, isFullscreen, isInPipMode) {
+        val activity = context.findActivity()
+        val controller = activity?.window?.let { window ->
+            WindowInsetsControllerCompat(window, window.decorView)
+        }
+        if (isFullscreen || isInPipMode) {
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+
+        onDispose {
+            if (isFullscreen && activity?.isChangingConfigurations != true) {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    // Report auto-PiP eligibility and player window rect to MainActivity.
+    val isAutoPipEnabled = uiState.playbackState.isPlaying && uiState.playbackState.currentItem != null
+    LaunchedEffect(isAutoPipEnabled, videoSourceRect) {
+        latestOnUpdatePipState(
+            WatchPipState(
+                isAutoPipEnabled = isAutoPipEnabled,
+                videoSourceRect = videoSourceRect,
+            ),
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnUpdatePipState(WatchPipState(isAutoPipEnabled = false, videoSourceRect = null))
+        }
+    }
+
+    val exitWatch: () -> Unit = {
+        if (isFullscreen) {
+            isFullscreen = false
+            onRequestFullscreen(false)
+        }
+        viewModel.onNavigateBack()
+        onBack()
+    }
+
+    val toggleFullscreen: () -> Unit = {
+        val next = !isFullscreen
+        isFullscreen = next
+        onRequestFullscreen(next)
+    }
+
+    BackHandler(enabled = !isInPipMode) {
+        when {
+            isFullscreen -> {
+                isFullscreen = false
+                onRequestFullscreen(false)
+            }
+
+            uiState.isEpisodesDrawerOpen -> viewModel.closeEpisodesDrawer()
+            uiState.isBatchMode -> viewModel.exitBatchMode()
+            else -> exitWatch()
+        }
+    }
+
+    val shareCurrent: () -> Unit = {
+        val title = uiState.activeTitle.ifBlank { uiState.programmeName }
+        val localUri = uiState.currentDownloadTask
+            ?.takeIf { it.status == DownloadStatus.COMPLETED }
+            ?.mediaStoreUri
+        shareEpisode(
+            context = context,
+            title = title,
+            programmeName = uiState.programmeName,
+            broadcastDate = uiState.activeCalendarDate,
+            localMediaStoreUri = localUri,
+        )
+    }
+
+    val triggerDownloadCurrent: () -> Unit = {
+        val status = uiState.currentDownloadTask?.status
+        if (status == null || status == DownloadStatus.FAILED || status == DownloadStatus.CANCELED) {
+            onEnsureNotificationPermission()
+        }
+        viewModel.downloadCurrent()
+    }
+
+    val triggerEnterPip: () -> Unit = {
+        val activity = context.findActivity()
+        if (activity != null) {
+            latestOnUpdatePipState(
+                WatchPipState(
+                    isAutoPipEnabled = uiState.playbackState.currentItem != null,
+                    videoSourceRect = videoSourceRect,
+                ),
+            )
+            val paramsBuilder = android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+            videoSourceRect?.let { rect ->
+                if (!rect.isEmpty) {
+                    paramsBuilder.setSourceRectHint(rect)
+                }
+            }
+            try {
+                activity.enterPictureInPictureMode(paramsBuilder.build())
+            } catch (_: IllegalStateException) {
+                // Ignore if the window is no longer eligible to enter PiP.
+            } catch (_: UnsupportedOperationException) {
+                // Ignore on devices without Picture-in-Picture support.
+            }
+        }
+    }
+
+    val playerBoundsModifier = Modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        val rect = Rect(
+            bounds.left.toInt(),
+            bounds.top.toInt(),
+            bounds.right.toInt(),
+            bounds.bottom.toInt(),
+        )
+        if (!rect.isEmpty && rect != videoSourceRect) {
+            videoSourceRect = rect
+        }
+    }
+
+    val renderPlayer: @Composable (Modifier) -> Unit = { playerModifier ->
+        SctvVideoPlayer(
+            player = player,
+            state = uiState.playbackState,
+            isLandscapeFullscreen = isFullscreen,
+            isInPipMode = isInPipMode,
+            onBack = exitWatch,
+            onToggleFullscreen = toggleFullscreen,
+            onEnterPip = triggerEnterPip,
+            onOpenPortraitMenu = viewModel::openSettingsSheet,
+            onOpenEpisodesDrawer = viewModel::openEpisodesDrawer,
+            onDownloadCurrent = triggerDownloadCurrent,
+            onSelectQuality = viewModel::selectQuality,
+            onSelectSpeed = viewModel::selectSpeed,
+            onToggleAutoPlayNext = { viewModel.setAutoPlayNext(!uiState.playbackState.autoPlayNext) },
+            onNext = viewModel::playNext,
+            onRetry = viewModel::retryCurrent,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSeekTo = viewModel::seekTo,
+            onSeekBy = viewModel::seekBy,
+            onTempSpeedChange = viewModel::setTemporarySpeed,
+            modifier = playerModifier.then(playerBoundsModifier),
+        )
+    }
+
+    if (isInPipMode) {
+        renderPlayer(Modifier.fillMaxSize())
+        return
+    }
+
+    if (isFullscreen) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(SctvTheme.extraColors.cinemaStage),
+        ) {
+            renderPlayer(Modifier.fillMaxSize())
+            LandscapeEpisodesDrawer(
+                visible = uiState.isEpisodesDrawerOpen,
+                isOfflineMode = uiState.isOfflineMode,
+                activeContentId = uiState.playbackState.currentItem?.content?.id,
+                contents = uiState.contents,
+                offlineTasks = uiState.offlineTasks,
+                downloadTasksByContentId = uiState.downloadTasksByContentId,
+                onSelectOnlineEpisode = viewModel::selectEpisode,
+                onSelectOfflineIndex = viewModel::playQueueIndex,
+                onDismiss = viewModel::closeEpisodesDrawer,
+            )
+        }
+        return
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        modifier = modifier.fillMaxSize(),
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding()),
+        ) {
+            val isExpanded = maxWidth >= EXPANDED_LAYOUT_MIN_WIDTH
+
+            if (isExpanded) {
+                ExpandedWatchContent(
+                    uiState = uiState,
+                    renderPlayer = renderPlayer,
+                    onDownloadCurrent = triggerDownloadCurrent,
+                    onShareCurrent = shareCurrent,
+                    onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
+                    viewModel = viewModel,
+                )
+            } else {
+                CompactWatchContent(
+                    uiState = uiState,
+                    renderPlayer = renderPlayer,
+                    onDownloadCurrent = triggerDownloadCurrent,
+                    onShareCurrent = shareCurrent,
+                    onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Floating Material 3 batch-download confirmation pill anchored cleanly above nav insets.
+            AnimatedVisibility(
+                visible = uiState.isBatchMode && !uiState.isOfflineMode,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = viewModel::exitBatchMode) {
+                            Text(text = "取消")
+                        }
+                        Button(
+                            onClick = {
+                                onEnsureNotificationPermission()
+                                viewModel.downloadSelected()
+                            },
+                            enabled = uiState.batchSelectedCount > 0,
+                            shape = CircleShape,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "加入下载队列 (${uiState.batchSelectedCount})",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (uiState.isCalendarOpen && !uiState.isOfflineMode) {
+        HistoricalCalendarSheet(
+            dateIndex = uiState.dateIndex,
+            activeDateId = uiState.activeDateId,
+            activeCalendarDate = uiState.activeCalendarDate,
+            onSelectEdition = viewModel::selectEdition,
+            onDismiss = viewModel::closeCalendar,
+        )
+    }
+
+    if (uiState.isSettingsSheetOpen) {
+        PlaybackSettingsSheet(
+            playbackState = uiState.playbackState,
+            isOfflineMode = uiState.isOfflineMode,
+            onSelectQuality = viewModel::selectQuality,
+            onSelectSpeed = viewModel::selectSpeed,
+            onToggleAutoPlayNext = viewModel::setAutoPlayNext,
+            onDismiss = viewModel::closeSettingsSheet,
+        )
+    }
+}
+
+@Composable
+private fun CompactWatchContent(
+    uiState: WatchUiState,
+    renderPlayer: @Composable (Modifier) -> Unit,
+    onDownloadCurrent: () -> Unit,
+    onShareCurrent: () -> Unit,
+    onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
+    viewModel: WatchViewModel,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Extend the dark cinema stage behind the status bar for seamless edge-to-edge playback.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SctvTheme.extraColors.cinemaStage)
+                .statusBarsPadding(),
+        ) {
+            renderPlayer(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f),
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 14.dp,
+                bottom = if (uiState.isBatchMode) 96.dp else 28.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (uiState.isOfflineMode) {
+                item(key = "offline_meta") {
+                    OfflineClipMetadataSection(
+                        task = uiState.activeOfflineTask,
+                        onShare = onShareCurrent,
+                        onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
+                    )
+                }
+
+                item(key = "offline_divider") {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                item(key = "offline_header") {
+                    SectionHeader(
+                        title = "已下载视频",
+                        count = uiState.offlineTasks.size,
+                    )
+                }
+
+                if (uiState.offlineTasks.isEmpty()) {
+                    item(key = "offline_empty") {
+                        StateMessageView(
+                            title = uiState.contentsError ?: "暂无已下载视频",
+                            icon = Icons.Rounded.CloudOff,
+                            compact = true,
+                        )
+                    }
+                } else {
+                    itemsIndexed(
+                        items = uiState.offlineTasks,
+                        key = { _, task -> task.contentId },
+                    ) { index, task ->
+                        OfflineQueueRow(
+                            task = task,
+                            isActive = task.contentId == uiState.playbackState.currentItem?.content?.id,
+                            onClick = { viewModel.playQueueIndex(index) },
+                        )
+                    }
+                }
+            } else {
+                uiState.offlineNotice?.let { notice ->
+                    item(key = "offline_notice") {
+                        OfflineNoticeBanner(
+                            message = notice,
+                            onRetry = viewModel::retryOnlineLoad,
+                        )
+                    }
+                }
+
+                item(key = "title_and_actions") {
+                    OnlineEpisodeHeaderAndActions(
+                        uiState = uiState,
+                        onDownloadCurrent = onDownloadCurrent,
+                        onShareCurrent = onShareCurrent,
+                    )
+                }
+
+                item(key = "online_divider") {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                item(key = "date_navigator") {
+                    OnlineDateNavigatorBlock(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                    )
+                }
+
+                item(key = "episodes_header") {
+                    EpisodesSectionHeader(
+                        episodeCount = uiState.contents.size,
+                        hasPlayableEpisodes = uiState.hasPlayableEpisodes,
+                        isBatchMode = uiState.isBatchMode,
+                        onEnterBatchMode = { viewModel.enterBatchMode() },
+                        onSelectAllPlayable = viewModel::selectAllPlayable,
+                        onExitBatchMode = viewModel::exitBatchMode,
+                    )
+                }
+
+                onlineEpisodeListItems(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedWatchContent(
+    uiState: WatchUiState,
+    renderPlayer: @Composable (Modifier) -> Unit,
+    onDownloadCurrent: () -> Unit,
+    onShareCurrent: () -> Unit,
+    onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
+    viewModel: WatchViewModel,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // Primary pane: video stage plus calm title/actions or offline clip metadata.
+        LazyColumn(
+            modifier = Modifier
+                .weight(1.35f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "expanded_player") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SctvTheme.extraColors.cinemaStage),
+                ) {
+                    renderPlayer(Modifier.fillMaxSize())
+                }
+            }
+
+            if (uiState.isOfflineMode) {
+                item(key = "expanded_offline_meta") {
+                    OfflineClipMetadataSection(
+                        task = uiState.activeOfflineTask,
+                        onShare = onShareCurrent,
+                        onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
+                    )
+                }
+            } else {
+                uiState.offlineNotice?.let { notice ->
+                    item(key = "expanded_offline_notice") {
+                        OfflineNoticeBanner(
+                            message = notice,
+                            onRetry = viewModel::retryOnlineLoad,
+                        )
+                    }
+                }
+
+                item(key = "expanded_online_meta") {
+                    OnlineEpisodeHeaderAndActions(
+                        uiState = uiState,
+                        onDownloadCurrent = onDownloadCurrent,
+                        onShareCurrent = onShareCurrent,
+                    )
+                }
+            }
+        }
+
+        // Secondary pane: date navigator + episodes (or offline downloads queue).
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = if (uiState.isBatchMode) 96.dp else 24.dp),
+        ) {
+            if (uiState.isOfflineMode) {
+                item(key = "expanded_offline_header") {
+                    SectionHeader(
+                        title = "已下载视频",
+                        count = uiState.offlineTasks.size,
+                    )
+                }
+
+                if (uiState.offlineTasks.isEmpty()) {
+                    item(key = "expanded_offline_empty") {
+                        StateMessageView(
+                            title = uiState.contentsError ?: "暂无已下载视频",
+                            icon = Icons.Rounded.CloudOff,
+                            compact = true,
+                        )
+                    }
+                } else {
+                    itemsIndexed(
+                        items = uiState.offlineTasks,
+                        key = { _, task -> task.contentId },
+                    ) { index, task ->
+                        OfflineQueueRow(
+                            task = task,
+                            isActive = task.contentId == uiState.playbackState.currentItem?.content?.id,
+                            onClick = { viewModel.playQueueIndex(index) },
+                        )
+                    }
+                }
+            } else {
+                item(key = "expanded_date_nav") {
+                    OnlineDateNavigatorBlock(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                    )
+                }
+
+                item(key = "expanded_episodes_header") {
+                    EpisodesSectionHeader(
+                        episodeCount = uiState.contents.size,
+                        hasPlayableEpisodes = uiState.hasPlayableEpisodes,
+                        isBatchMode = uiState.isBatchMode,
+                        onEnterBatchMode = { viewModel.enterBatchMode() },
+                        onSelectAllPlayable = viewModel::selectAllPlayable,
+                        onExitBatchMode = viewModel::exitBatchMode,
+                    )
+                }
+
+                onlineEpisodeListItems(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineEpisodeHeaderAndActions(
+    uiState: WatchUiState,
+    onDownloadCurrent: () -> Unit,
+    onShareCurrent: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = uiState.activeTitle.ifBlank { "加载中..." },
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        val subtitle = listOfNotNull(
+            uiState.programmeName.takeIf { it.isNotBlank() },
+            uiState.activeCalendarDate?.takeIf { it.isNotBlank() },
+            if (uiState.editionsForActiveDay.size > 1) {
+                "第 ${uiState.activeEditionNumber} 档"
+            } else {
+                null
+            },
+        ).joinToString(" · ")
+
+        if (subtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Portrait/below-player bar intentionally holds ONLY Download and Share.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DownloadActionButton(
+                task = uiState.currentDownloadTask,
+                onClick = onDownloadCurrent,
+                modifier = Modifier.weight(1f),
+            )
+
+            Surface(
+                onClick = onShareCurrent,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "分享",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadActionButton(
+    task: DownloadTask?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extraColors = SctvTheme.extraColors
+    val containerColor = when (task?.status) {
+        DownloadStatus.COMPLETED -> extraColors.statusSuccessContainer
+        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> extraColors.statusInfoContainer
+        DownloadStatus.PAUSED -> extraColors.statusWarningContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = when (task?.status) {
+        DownloadStatus.COMPLETED -> extraColors.statusSuccess
+        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> extraColors.statusInfo
+        DownloadStatus.PAUSED -> extraColors.statusWarning
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val label = when (task?.status) {
+        DownloadStatus.COMPLETED -> "已下载"
+        DownloadStatus.DOWNLOADING -> {
+            val pct = downloadProgressPercent(task)
+            if (pct != null) "下载中 $pct%" else "下载中"
+        }
+
+        DownloadStatus.QUEUED -> "等待下载"
+        DownloadStatus.PAUSED -> "已暂停"
+        else -> "下载视频"
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (task?.status) {
+                DownloadStatus.DOWNLOADING -> {
+                    val pct = downloadProgressPercent(task)
+                    if (pct != null) {
+                        CircularProgressIndicator(
+                            progress = { pct / 100f },
+                            strokeWidth = 2.dp,
+                            color = contentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = contentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                DownloadStatus.COMPLETED -> Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+
+                DownloadStatus.PAUSED -> Icon(
+                    imageVector = Icons.Rounded.PauseCircleOutline,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+
+                else -> Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineClipMetadataSection(
+    task: DownloadTask?,
+    onShare: () -> Unit,
+    onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
+) {
+    val extraColors = SctvTheme.extraColors
+    val displayBytes = task?.let { it.totalBytes.takeIf { size -> size > 0L } ?: it.downloadedBytes } ?: 0L
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = task?.title ?: "离线视频",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (task != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = listOfNotNull(
+                    task.programmeName.takeIf { it.isNotBlank() },
+                    task.broadcastDate?.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = extraColors.statusSuccessContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DownloadDone,
+                            contentDescription = null,
+                            tint = extraColors.statusSuccess,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "已离线 · ${formatBytes(displayBytes)}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = extraColors.statusSuccess,
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onShare,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "分享",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            TextButton(
+                onClick = {
+                    onSwitchToOnlineProgramme(task.programmeId, task.dateId, task.contentId)
+                },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "在线查看该节目",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineNoticeBanner(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry) {
+                Text(
+                    text = "重试",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineDateNavigatorBlock(
+    uiState: WatchUiState,
+    viewModel: WatchViewModel,
+) {
+    when {
+        uiState.isDatesLoading -> ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp),
+            cornerRadius = 21.dp,
+        )
+
+        uiState.datesError != null -> StateMessageView(
+            title = uiState.datesError,
+            icon = Icons.Rounded.CloudOff,
+            actionLabel = "重试",
+            onAction = viewModel::retryOnlineLoad,
+            compact = true,
+        )
+
+        else -> DateNavigatorBar(
+            activeCalendarDate = uiState.activeCalendarDate,
+            activeDateId = uiState.activeDateId,
+            editionsForActiveDay = uiState.editionsForActiveDay,
+            activeEditionNumber = uiState.activeEditionNumber,
+            canGoPrevious = uiState.previousDateId != null,
+            canGoNext = uiState.nextDateId != null,
+            onPreviousClick = viewModel::stepToPreviousDate,
+            onNextClick = viewModel::stepToNextDate,
+            onOpenCalendar = viewModel::openCalendar,
+            onSelectEdition = viewModel::selectEdition,
+        )
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItems(
+    uiState: WatchUiState,
+    viewModel: WatchViewModel,
+) {
+    when {
+        uiState.isContentsLoading -> {
+            items(count = 4, key = { index -> "shimmer_ep_$index" }) {
+                ShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(78.dp),
+                    cornerRadius = 12.dp,
+                )
+            }
+        }
+
+        uiState.contentsError != null -> {
+            item(key = "contents_error") {
+                StateMessageView(
+                    title = uiState.contentsError,
+                    icon = Icons.Rounded.CloudOff,
+                    actionLabel = "重试",
+                    onAction = viewModel::retryContents,
+                    compact = true,
+                )
+            }
+        }
+
+        uiState.contents.isEmpty() && !uiState.isDatesLoading && uiState.datesError == null && uiState.offlineNotice == null -> {
+            item(key = "contents_empty") {
+                StateMessageView(
+                    title = "该期暂无节目内容",
+                    compact = true,
+                )
+            }
+        }
+
+        else -> {
+            itemsIndexed(
+                items = uiState.contents,
+                key = { _, content -> content.id },
+            ) { _, content ->
+                EpisodeListRow(
+                    content = content,
+                    isActive = content.id == uiState.playbackState.currentItem?.content?.id,
+                    isBatchMode = uiState.isBatchMode,
+                    isSelected = content.id in uiState.selectedContentIds,
+                    downloadTask = uiState.downloadTasksByContentId[content.id],
+                    onPlay = { viewModel.selectEpisode(content) },
+                    onLongPressBatch = { viewModel.enterBatchMode(content.id) },
+                    onToggleSelect = { viewModel.toggleBatchSelection(content.id) },
+                )
+            }
+        }
+    }
+}
+
+private fun shareEpisode(
+    context: Context,
+    title: String,
+    programmeName: String,
+    broadcastDate: String?,
+    localMediaStoreUri: String?,
+) {
+    val shareIntent = if (!localMediaStoreUri.isNullOrBlank() && localMediaStoreUri.startsWith("content://")) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, Uri.parse(localMediaStoreUri))
+            putExtra(Intent.EXTRA_TITLE, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        val text = buildString {
+            if (programmeName.isNotBlank()) {
+                append(programmeName)
+                append(" · ")
+            }
+            append(title)
+            if (!broadcastDate.isNullOrBlank()) {
+                append("（")
+                append(broadcastDate)
+                append("）")
+            }
+        }
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+    }
+
+    try {
+        context.startActivity(Intent.createChooser(shareIntent, "分享视频"))
+    } catch (_: ActivityNotFoundException) {
+        // Ignore on devices with no share targets installed.
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

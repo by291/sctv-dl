@@ -1,0 +1,1113 @@
+package com.sctv.dl.feature.watch
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
+import com.sctv.dl.core.data.media.MediaSourceResolver
+import com.sctv.dl.core.data.repository.DownloadRepository
+import com.sctv.dl.core.data.repository.PreferencesRepository
+import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.WatchHistoryRepository
+import com.sctv.dl.core.download.SctvDownloadManager
+import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.BroadcastDateIndex
+import com.sctv.dl.core.model.DownloadQuality
+import com.sctv.dl.core.model.DownloadStatus
+import com.sctv.dl.core.model.DownloadTask
+import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.player.ActivePlaybackState
+import com.sctv.dl.core.player.PlaybackCoordinator
+import com.sctv.dl.core.player.PlaybackQueueItem
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Navigation arguments accepted by [WatchScreen].
+ *
+ * When [offlineContentId] is non-null, Watch opens in dedicated offline mode and makes zero
+ * metadata calls to [ProgrammeRepository].
+ */
+data class WatchRouteArgs(
+    val programmeId: String,
+    val dateId: String? = null,
+    val dateFallback: String? = null,
+    val videoId: String? = null,
+    val offlineContentId: String? = null,
+)
+
+/**
+ * Auto-PiP state reported to the host Activity so Android 12+ enters Picture-in-Picture cleanly
+ * with the live player window bounds.
+ */
+data class WatchPipState(
+    val isAutoPipEnabled: Boolean,
+    val videoSourceRect: android.graphics.Rect? = null,
+)
+
+/**
+ * Narrow playback contract decoupling [WatchViewModel] from the concrete [PlaybackCoordinator]
+ * so unit tests can run deterministically on the JVM without Media3 mocks.
+ */
+internal interface WatchPlaybackController {
+    val playbackState: StateFlow<ActivePlaybackState>
+
+    suspend fun loadQueue(
+        items: List<PlaybackQueueItem>,
+        startIndex: Int,
+        resumePositionMs: Long? = null,
+    )
+
+    suspend fun switchQuality(quality: DownloadQuality)
+    suspend fun setSpeed(speed: Float)
+    fun setTemporarySpeed(speed: Float?)
+    suspend fun setAutoPlayNext(enabled: Boolean)
+    fun togglePlayPause()
+    fun seekTo(positionMs: Long)
+    fun seekBy(deltaMs: Long)
+    suspend fun playIndex(index: Int)
+    suspend fun playNext()
+    suspend fun retryCurrent()
+    fun pauseAndPersist()
+    fun clearResumedNotice()
+    fun restartFromBeginning()
+    fun clearTransientMessage()
+}
+
+private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackController =
+    object : WatchPlaybackController {
+        override val playbackState: StateFlow<ActivePlaybackState>
+            get() = this@asWatchPlaybackController.playbackState
+
+        override suspend fun loadQueue(
+            items: List<PlaybackQueueItem>,
+            startIndex: Int,
+            resumePositionMs: Long?,
+        ) = this@asWatchPlaybackController.loadQueue(items, startIndex, resumePositionMs)
+
+        override suspend fun switchQuality(quality: DownloadQuality) =
+            this@asWatchPlaybackController.switchQuality(quality)
+
+        override suspend fun setSpeed(speed: Float) =
+            this@asWatchPlaybackController.setSpeed(speed)
+
+        override fun setTemporarySpeed(speed: Float?) =
+            this@asWatchPlaybackController.setTemporarySpeed(speed)
+
+        override suspend fun setAutoPlayNext(enabled: Boolean) =
+            this@asWatchPlaybackController.setAutoPlayNext(enabled)
+
+        override fun togglePlayPause() = this@asWatchPlaybackController.togglePlayPause()
+
+        override fun seekTo(positionMs: Long) = this@asWatchPlaybackController.seekTo(positionMs)
+
+        override fun seekBy(deltaMs: Long) = this@asWatchPlaybackController.seekBy(deltaMs)
+
+        override suspend fun playIndex(index: Int) = this@asWatchPlaybackController.playIndex(index)
+
+        override suspend fun playNext() = this@asWatchPlaybackController.playNext()
+
+        override suspend fun retryCurrent() = this@asWatchPlaybackController.retryCurrent()
+
+        override fun pauseAndPersist() = this@asWatchPlaybackController.pauseAndPersist()
+
+        override fun clearResumedNotice() = this@asWatchPlaybackController.clearResumedNotice()
+
+        override fun restartFromBeginning() = this@asWatchPlaybackController.restartFromBeginning()
+
+        override fun clearTransientMessage() =
+            this@asWatchPlaybackController.clearTransientMessage()
+    }
+
+/**
+ * Immutable UI snapshot consumed by [WatchScreen] and its supporting sheets and drawers.
+ */
+data class WatchUiState(
+    val args: WatchRouteArgs? = null,
+    val isOfflineMode: Boolean = false,
+    val programmeId: String = "",
+    val programmeName: String = "",
+    val programmeCoverUrl: String? = null,
+    val isDatesLoading: Boolean = false,
+    val datesError: String? = null,
+    val isContentsLoading: Boolean = false,
+    val contentsError: String? = null,
+    val offlineNotice: String? = null,
+    val dateIndex: BroadcastDateIndex? = null,
+    val activeDateId: String? = null,
+    val activeCalendarDate: String? = null,
+    val editionsForActiveDay: List<BroadcastDate> = emptyList(),
+    val activeEditionNumber: Int = 1,
+    val contents: List<ProgrammeContent> = emptyList(),
+    val offlineTasks: List<DownloadTask> = emptyList(),
+    val activeOfflineTask: DownloadTask? = null,
+    val downloadTasksByContentId: Map<String, DownloadTask> = emptyMap(),
+    val isBatchMode: Boolean = false,
+    val selectedContentIds: Set<String> = emptySet(),
+    val isCalendarOpen: Boolean = false,
+    val isSettingsSheetOpen: Boolean = false,
+    val isEpisodesDrawerOpen: Boolean = false,
+    val playbackState: ActivePlaybackState = ActivePlaybackState(),
+) {
+    /** Download task matching the currently playing episode or offline clip. */
+    val currentDownloadTask: DownloadTask?
+        get() = if (isOfflineMode) {
+            activeOfflineTask
+        } else {
+            playbackState.currentItem?.content?.id?.let { downloadTasksByContentId[it] }
+                ?: contents.firstOrNull { it.playable }?.let { downloadTasksByContentId[it.id] }
+        }
+
+    /** Adjacent older broadcast date ID, or `null` when unavailable or at the archive start. */
+    val previousDateId: String?
+        get() {
+            val index = dateIndex ?: return null
+            val dateId = activeDateId ?: return null
+            return index.previousDateId(dateId)
+        }
+
+    /** Adjacent newer broadcast date ID, or `null` when unavailable or at the latest edition. */
+    val nextDateId: String?
+        get() {
+            val index = dateIndex ?: return null
+            val dateId = activeDateId ?: return null
+            return index.nextDateId(dateId)
+        }
+
+    /** Headline title shown beneath the player. */
+    val activeTitle: String
+        get() = playbackState.currentItem?.content?.title
+            ?: activeOfflineTask?.title
+            ?: programmeName
+
+    /** Whether at least one episode in the active online edition is playable/downloadable. */
+    val hasPlayableEpisodes: Boolean
+        get() = contents.any { it.playable }
+
+    /** Count of selected playable clips in batch download mode. */
+    val batchSelectedCount: Int
+        get() = selectedContentIds.size
+}
+
+private data class LocalWatchState(
+    val args: WatchRouteArgs? = null,
+    val isOfflineMode: Boolean = false,
+    val programmeId: String = "",
+    val programmeName: String = "",
+    val programmeCoverUrl: String? = null,
+    val isDatesLoading: Boolean = false,
+    val datesError: String? = null,
+    val isContentsLoading: Boolean = false,
+    val contentsError: String? = null,
+    val offlineNotice: String? = null,
+    val dateIndex: BroadcastDateIndex? = null,
+    val activeDateId: String? = null,
+    val activeCalendarDate: String? = null,
+    val editionsForActiveDay: List<BroadcastDate> = emptyList(),
+    val contents: List<ProgrammeContent> = emptyList(),
+    val initialOfflineTask: DownloadTask? = null,
+    val isBatchMode: Boolean = false,
+    val selectedContentIds: Set<String> = emptySet(),
+    val isCalendarOpen: Boolean = false,
+    val isSettingsSheetOpen: Boolean = false,
+    val isEpisodesDrawerOpen: Boolean = false,
+)
+
+/**
+ * State holder driving both online programme playback (with 10-year calendar navigation,
+ * multi-edition switching, non-blocking local-first resume, and batch downloads) and dedicated
+ * offline playback backed strictly by [DownloadRepository].
+ */
+@HiltViewModel
+class WatchViewModel internal constructor(
+    private val programmeRepository: ProgrammeRepository,
+    private val watchHistoryRepository: WatchHistoryRepository,
+    private val preferencesRepository: PreferencesRepository,
+    private val downloadRepository: DownloadRepository,
+    private val mediaSourceResolver: MediaSourceResolver,
+    private val downloadManager: SctvDownloadManager,
+    private val playbackController: WatchPlaybackController,
+    /** Live in-process Media3 player exposed to `SctvVideoPlayer`. */
+    val playerFlow: StateFlow<Player?> = MutableStateFlow(null),
+) : ViewModel() {
+
+    @Inject
+    constructor(
+        programmeRepository: ProgrammeRepository,
+        watchHistoryRepository: WatchHistoryRepository,
+        preferencesRepository: PreferencesRepository,
+        downloadRepository: DownloadRepository,
+        mediaSourceResolver: MediaSourceResolver,
+        downloadManager: SctvDownloadManager,
+        playbackCoordinator: PlaybackCoordinator,
+    ) : this(
+        programmeRepository = programmeRepository,
+        watchHistoryRepository = watchHistoryRepository,
+        preferencesRepository = preferencesRepository,
+        downloadRepository = downloadRepository,
+        mediaSourceResolver = mediaSourceResolver,
+        downloadManager = downloadManager,
+        playbackController = playbackCoordinator.asWatchPlaybackController(),
+        playerFlow = playbackCoordinator.playerFlow,
+    )
+
+    private val localState = MutableStateFlow(LocalWatchState())
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** One-shot localized notifications for date snaps, downloads, and offline notices. */
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val downloadTasksFlow: StateFlow<List<DownloadTask>> = downloadRepository
+        .observeAllTasks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList(),
+        )
+
+    private var boundArgs: WatchRouteArgs? = null
+    private var loadJob: Job? = null
+    private var contentsJob: Job? = null
+    private var programmeMetaJob: Job? = null
+
+    /** Combined reactive UI snapshot consumed by [WatchScreen]. */
+    val uiState: StateFlow<WatchUiState> = combine(
+        localState,
+        playbackController.playbackState,
+        downloadTasksFlow,
+    ) { local, playback, allTasks ->
+        val tasksById = allTasks.associateBy { it.contentId }
+        val completedTasks = if (local.isOfflineMode) {
+            allTasks.filter { it.status == DownloadStatus.COMPLETED }
+        } else {
+            emptyList()
+        }
+
+        val activeOfflineTask = if (local.isOfflineMode) {
+            val playingId = playback.currentItem?.content?.id
+            val targetId = local.args?.offlineContentId
+            completedTasks.firstOrNull { it.contentId == playingId }
+                ?: completedTasks.firstOrNull { it.contentId == targetId }
+                ?: local.initialOfflineTask
+        } else {
+            null
+        }
+
+        val activeEditionNumber = local.editionsForActiveDay
+            .indexOfFirst { it.id == local.activeDateId }
+            .let { index -> if (index >= 0) index + 1 else 1 }
+
+        WatchUiState(
+            args = local.args,
+            isOfflineMode = local.isOfflineMode,
+            programmeId = activeOfflineTask?.programmeId ?: local.programmeId,
+            programmeName = activeOfflineTask?.programmeName ?: local.programmeName,
+            programmeCoverUrl = activeOfflineTask?.coverUrl ?: local.programmeCoverUrl,
+            isDatesLoading = local.isDatesLoading,
+            datesError = local.datesError,
+            isContentsLoading = local.isContentsLoading,
+            contentsError = local.contentsError,
+            offlineNotice = local.offlineNotice,
+            dateIndex = local.dateIndex,
+            activeDateId = activeOfflineTask?.dateId ?: local.activeDateId,
+            activeCalendarDate = activeOfflineTask?.broadcastDate ?: local.activeCalendarDate,
+            editionsForActiveDay = local.editionsForActiveDay,
+            activeEditionNumber = activeEditionNumber,
+            contents = local.contents,
+            offlineTasks = completedTasks,
+            activeOfflineTask = activeOfflineTask,
+            downloadTasksByContentId = tasksById,
+            isBatchMode = local.isBatchMode,
+            selectedContentIds = local.selectedContentIds,
+            isCalendarOpen = local.isCalendarOpen,
+            isSettingsSheetOpen = local.isSettingsSheetOpen,
+            isEpisodesDrawerOpen = local.isEpisodesDrawerOpen,
+            playbackState = playback,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = WatchUiState(),
+    )
+
+    /**
+     * Binds Navigation 3 route [args] idempotently so configuration changes such as rotation never
+     * tear down or reload an active stream.
+     */
+    fun bindArgs(args: WatchRouteArgs) {
+        if (boundArgs == args) {
+            return
+        }
+
+        boundArgs = args
+        loadJob?.cancel()
+        contentsJob?.cancel()
+        programmeMetaJob?.cancel()
+
+        if (args.offlineContentId != null) {
+            localState.value = LocalWatchState(
+                args = args,
+                isOfflineMode = true,
+                programmeId = args.programmeId,
+            )
+            loadOfflineMode(args.offlineContentId)
+        } else {
+            localState.value = LocalWatchState(
+                args = args,
+                isOfflineMode = false,
+                programmeId = args.programmeId,
+                isDatesLoading = true,
+            )
+            loadOnlineMode(args = args, forceRefresh = false)
+        }
+    }
+
+    /**
+     * Retries loading online broadcast dates and episodes, bypassing in-memory TTL caches.
+     */
+    fun retryOnlineLoad() {
+        val args = boundArgs ?: return
+        if (args.offlineContentId != null) {
+            return
+        }
+
+        loadJob?.cancel()
+        contentsJob?.cancel()
+        programmeMetaJob?.cancel()
+        localState.update {
+            it.copy(
+                isDatesLoading = true,
+                datesError = null,
+                contentsError = null,
+                offlineNotice = null,
+            )
+        }
+        loadOnlineMode(args = args, forceRefresh = true)
+    }
+
+    /**
+     * Retries loading episodes for the currently active broadcast edition.
+     */
+    fun retryContents() {
+        val current = localState.value
+        val dateId = current.activeDateId ?: return
+        if (current.isOfflineMode) {
+            return
+        }
+
+        contentsJob?.cancel()
+        contentsJob = viewModelScope.launch {
+            loadContents(
+                programmeId = current.programmeId,
+                dateId = dateId,
+                preferredVideoId = null,
+                keepExistingPlaybackIfSameVideo = false,
+                forceRefresh = true,
+            )
+        }
+    }
+
+    /** Steps to the chronologically previous (older) broadcast day. */
+    fun stepToPreviousDate() {
+        val targetId = uiState.value.previousDateId ?: return
+        selectDate(targetId)
+    }
+
+    /** Steps to the chronologically next (newer) broadcast day. */
+    fun stepToNextDate() {
+        val targetId = uiState.value.nextDateId ?: return
+        selectDate(targetId)
+    }
+
+    /** Switches to a specific broadcast edition [dateId] on the active calendar day or archive. */
+    fun selectEdition(dateId: String) {
+        selectDate(dateId)
+        localState.update { it.copy(isCalendarOpen = false) }
+    }
+
+    /**
+     * Selects a broadcast edition by [dateId], clearing any active batch selection and loading
+     * that edition's clip list.
+     */
+    fun selectDate(dateId: String) {
+        val current = localState.value
+        if (current.isOfflineMode) {
+            return
+        }
+
+        val index = current.dateIndex ?: return
+        val target = index.byId[dateId] ?: return
+        if (dateId == current.activeDateId) {
+            return
+        }
+
+        // Switching editions/dates always clears batch selection cleanly to prevent cross-edition queues.
+        localState.update {
+            it.copy(
+                activeDateId = target.id,
+                activeCalendarDate = target.date,
+                editionsForActiveDay = index.editionsFor(target.date),
+                isBatchMode = false,
+                selectedContentIds = emptySet(),
+                offlineNotice = null,
+                contentsError = null,
+            )
+        }
+
+        contentsJob?.cancel()
+        contentsJob = viewModelScope.launch {
+            loadContents(
+                programmeId = current.programmeId,
+                dateId = target.id,
+                preferredVideoId = null,
+                keepExistingPlaybackIfSameVideo = false,
+                forceRefresh = false,
+            )
+        }
+    }
+
+    /** Selects a calendar day from [HistoricalCalendarSheet] (used for single-edition dates). */
+    fun selectCalendarDate(isoDate: String) {
+        val editions = localState.value.dateIndex?.editionsFor(isoDate).orEmpty()
+        val firstEdition = editions.firstOrNull() ?: return
+        selectEdition(firstEdition.id)
+    }
+
+    /** Opens the 10-year historical broadcast calendar sheet. */
+    fun openCalendar() {
+        if (localState.value.isOfflineMode) return
+        localState.update { it.copy(isCalendarOpen = true) }
+    }
+
+    /** Dismisses the historical broadcast calendar sheet. */
+    fun closeCalendar() {
+        localState.update { it.copy(isCalendarOpen = false) }
+    }
+
+    /** Opens the portrait playback settings bottom sheet. */
+    fun openSettingsSheet() {
+        localState.update { it.copy(isSettingsSheetOpen = true) }
+    }
+
+    /** Dismisses the portrait playback settings bottom sheet. */
+    fun closeSettingsSheet() {
+        localState.update { it.copy(isSettingsSheetOpen = false) }
+    }
+
+    /** Opens the landscape fullscreen episodes drawer. */
+    fun openEpisodesDrawer() {
+        localState.update { it.copy(isEpisodesDrawerOpen = true) }
+    }
+
+    /** Closes the landscape fullscreen episodes drawer. */
+    fun closeEpisodesDrawer() {
+        localState.update { it.copy(isEpisodesDrawerOpen = false) }
+    }
+
+    /**
+     * Plays an episode row from the current online edition. When the episode is not currently in
+     * the coordinator's active queue (for example, after local-first single-clip resume), loads
+     * the full edition queue starting at that clip.
+     */
+    fun selectEpisode(content: ProgrammeContent) {
+        val current = uiState.value
+        if (current.isOfflineMode) {
+            return
+        }
+
+        val isDownloaded = current.downloadTasksByContentId[content.id]?.status == DownloadStatus.COMPLETED
+        if (!content.playable && !isDownloaded) {
+            return
+        }
+
+        val queueItems = buildOnlineQueue(
+            programmeId = current.programmeId,
+            programmeName = current.programmeName.ifBlank { current.programmeId },
+            dateId = current.activeDateId.orEmpty(),
+            broadcastDate = current.activeCalendarDate,
+            contents = current.contents,
+            preferredVideoId = content.id,
+        )
+        val targetIndex = queueItems.indexOfFirst { it.content.id == content.id }
+        if (targetIndex < 0) {
+            return
+        }
+
+        viewModelScope.launch {
+            val existingQueueIds = playbackController.playbackState.value.queue.map { it.content.id }
+            val newQueueIds = queueItems.map { it.content.id }
+            if (existingQueueIds == newQueueIds) {
+                playbackController.playIndex(targetIndex)
+            } else {
+                playbackController.loadQueue(items = queueItems, startIndex = targetIndex)
+            }
+        }
+    }
+
+    /** Switches playback to queue position [index] (used in offline queue and landscape drawer). */
+    fun playQueueIndex(index: Int) {
+        viewModelScope.launch {
+            playbackController.playIndex(index)
+        }
+    }
+
+    /**
+     * Enters batch download selection mode. When [initialContentId] refers to a playable episode
+     * in the active edition, it is pre-selected immediately.
+     */
+    fun enterBatchMode(initialContentId: String? = null) {
+        val current = localState.value
+        if (current.isOfflineMode) {
+            return
+        }
+
+        val initialSelection = if (initialContentId != null) {
+            val target = current.contents.firstOrNull { it.id == initialContentId }
+            if (target?.playable == true) setOf(target.id) else emptySet()
+        } else {
+            emptySet()
+        }
+
+        localState.update {
+            it.copy(
+                isBatchMode = true,
+                selectedContentIds = initialSelection,
+            )
+        }
+    }
+
+    /** Toggles selection for a single episode, strictly ignoring `playable == false` items. */
+    fun toggleBatchSelection(contentId: String) {
+        val current = localState.value
+        val item = current.contents.firstOrNull { it.id == contentId } ?: return
+        if (!item.playable) {
+            return
+        }
+
+        localState.update { state ->
+            val updated = if (contentId in state.selectedContentIds) {
+                state.selectedContentIds - contentId
+            } else {
+                state.selectedContentIds + contentId
+            }
+            state.copy(selectedContentIds = updated)
+        }
+    }
+
+    /** Selects every playable episode in the current edition. */
+    fun selectAllPlayable() {
+        localState.update { state ->
+            val playableIds = state.contents
+                .filter { it.playable }
+                .map { it.id }
+                .toSet()
+            state.copy(selectedContentIds = playableIds)
+        }
+    }
+
+    /** Exits batch download mode and clears all selected episode IDs. */
+    fun exitBatchMode() {
+        localState.update {
+            it.copy(
+                isBatchMode = false,
+                selectedContentIds = emptySet(),
+            )
+        }
+    }
+
+    /** Enqueues all selected playable episodes via [SctvDownloadManager] and exits batch mode. */
+    fun downloadSelected() {
+        val snapshot = uiState.value
+        val dateId = snapshot.activeDateId ?: run {
+            exitBatchMode()
+            return
+        }
+        val selectedContents = snapshot.contents.filter {
+            it.id in snapshot.selectedContentIds && it.playable
+        }
+        if (selectedContents.isEmpty()) {
+            exitBatchMode()
+            return
+        }
+
+        val programmeId = snapshot.programmeId
+        val programmeName = snapshot.programmeName.ifBlank { programmeId }
+        val broadcastDate = snapshot.activeCalendarDate
+
+        viewModelScope.launch {
+            val enqueuedCount = downloadManager.enqueueBatch(
+                programmeId = programmeId,
+                programmeName = programmeName,
+                dateId = dateId,
+                broadcastDate = broadcastDate,
+                contents = selectedContents,
+            )
+            exitBatchMode()
+
+            val feedback = if (enqueuedCount > 0) {
+                "已加入下载队列（$enqueuedCount 个视频）"
+            } else {
+                "所选视频已在队列或已下载"
+            }
+            _snackbarMessages.emit(feedback)
+        }
+    }
+
+    /** Enqueues the currently active online episode, or displays calm status feedback if already tracked. */
+    fun downloadCurrent() {
+        val snapshot = uiState.value
+        if (snapshot.isOfflineMode) {
+            return
+        }
+
+        val activeContent = snapshot.playbackState.currentItem?.content
+            ?: snapshot.contents.firstOrNull { it.playable }
+            ?: run {
+                viewModelScope.launch { _snackbarMessages.emit("当前暂无可下载的视频") }
+                return
+            }
+
+        val existingTask = snapshot.downloadTasksByContentId[activeContent.id]
+        val existingNotice = when (existingTask?.status) {
+            DownloadStatus.COMPLETED -> "该视频已下载，可在「下载」中查看"
+            DownloadStatus.DOWNLOADING -> "该视频正在下载中"
+            DownloadStatus.QUEUED -> "该视频已在下载队列中"
+            DownloadStatus.PAUSED -> "该视频已暂停下载，请在「下载」中继续"
+            else -> null
+        }
+        if (existingNotice != null) {
+            viewModelScope.launch { _snackbarMessages.emit(existingNotice) }
+            return
+        }
+
+        val dateId = snapshot.playbackState.currentItem?.dateId ?: snapshot.activeDateId ?: return
+        val programmeName = snapshot.playbackState.currentItem?.programmeName
+            ?.takeIf { it.isNotBlank() }
+            ?: snapshot.programmeName.ifBlank { snapshot.programmeId }
+        val broadcastDate = snapshot.playbackState.currentItem?.broadcastDate
+            ?: snapshot.activeCalendarDate
+
+        viewModelScope.launch {
+            val queued = downloadManager.enqueueSingle(
+                programmeId = snapshot.programmeId,
+                programmeName = programmeName,
+                dateId = dateId,
+                broadcastDate = broadcastDate,
+                content = activeContent,
+            )
+            _snackbarMessages.emit(
+                if (queued) "已加入下载队列" else "当前视频暂不可下载",
+            )
+        }
+    }
+
+    /** Switches active playback stream quality while preserving position. */
+    fun selectQuality(quality: DownloadQuality) {
+        viewModelScope.launch {
+            playbackController.switchQuality(quality)
+        }
+    }
+
+    /** Updates active playback speed and persists it as the default preference. */
+    fun selectSpeed(speed: Float) {
+        viewModelScope.launch {
+            playbackController.setSpeed(speed)
+        }
+    }
+
+    /** Temporarily overrides speed during press-and-hold without mutating saved preferences. */
+    fun setTemporarySpeed(speed: Float?) {
+        playbackController.setTemporarySpeed(speed)
+    }
+
+    /** Updates auto-play-next preference and applies it to the active session. */
+    fun setAutoPlayNext(enabled: Boolean) {
+        viewModelScope.launch {
+            playbackController.setAutoPlayNext(enabled)
+        }
+    }
+
+    /** Toggles between play and pause. */
+    fun togglePlayPause() {
+        playbackController.togglePlayPause()
+    }
+
+    /** Seeks to an absolute timestamp in milliseconds. */
+    fun seekTo(positionMs: Long) {
+        playbackController.seekTo(positionMs)
+    }
+
+    /** Seeks relative to the active playback timestamp. */
+    fun seekBy(deltaMs: Long) {
+        playbackController.seekBy(deltaMs)
+    }
+
+    /** Advances to the next playable item in the queue. */
+    fun playNext() {
+        viewModelScope.launch {
+            playbackController.playNext()
+        }
+    }
+
+    /** Retries playback of the active stream after a playback error. */
+    fun retryCurrent() {
+        viewModelScope.launch {
+            playbackController.retryCurrent()
+        }
+    }
+
+    /** Dismisses the transient auto-resume snackbar trigger. */
+    fun clearResumedNotice() {
+        playbackController.clearResumedNotice()
+    }
+
+    /** Restarts the active episode from `00:00`. */
+    fun restartFromBeginning() {
+        playbackController.restartFromBeginning()
+    }
+
+    /** Dismisses any transient playback coordinator snackbar message. */
+    fun clearTransientMessage() {
+        playbackController.clearTransientMessage()
+    }
+
+    /** Pauses playback and immediately flushes watch history before leaving the Watch screen. */
+    fun onNavigateBack() {
+        playbackController.pauseAndPersist()
+    }
+
+    private fun loadOfflineMode(offlineContentId: String) {
+        loadJob = viewModelScope.launch {
+            val completedTasks = downloadRepository.observeCompletedTasks().first()
+            val targetTask = completedTasks.firstOrNull { it.contentId == offlineContentId }
+                ?: downloadRepository.getTask(offlineContentId)?.takeIf {
+                    it.status == DownloadStatus.COMPLETED
+                }
+
+            val effectiveTasks = when {
+                targetTask == null -> completedTasks
+                completedTasks.any { it.contentId == targetTask.contentId } -> completedTasks
+                else -> listOf(targetTask) + completedTasks
+            }
+
+            if (effectiveTasks.isEmpty() || targetTask == null) {
+                localState.update {
+                    it.copy(
+                        contentsError = "该离线视频不存在或已被移除",
+                        initialOfflineTask = null,
+                    )
+                }
+                return@launch
+            }
+
+            val queue = effectiveTasks.map { task ->
+                PlaybackQueueItem(
+                    programmeId = task.programmeId,
+                    programmeName = task.programmeName,
+                    dateId = task.dateId,
+                    broadcastDate = task.broadcastDate,
+                    content = ProgrammeContent(
+                        id = task.contentId,
+                        title = task.title,
+                        coverUrl = task.coverUrl,
+                        videoUrl = null,
+                        standardVideoUrl = null,
+                        pubTime = null,
+                        playable = true,
+                    ),
+                    isOfflineOnly = true,
+                )
+            }
+            val startIndex = queue
+                .indexOfFirst { it.content.id == offlineContentId }
+                .coerceAtLeast(0)
+
+            localState.update {
+                it.copy(
+                    programmeId = targetTask.programmeId,
+                    programmeName = targetTask.programmeName,
+                    programmeCoverUrl = targetTask.coverUrl,
+                    activeDateId = targetTask.dateId,
+                    activeCalendarDate = targetTask.broadcastDate,
+                    initialOfflineTask = targetTask,
+                )
+            }
+
+            playbackController.loadQueue(items = queue, startIndex = startIndex)
+        }
+    }
+
+    private fun loadOnlineMode(
+        args: WatchRouteArgs,
+        forceRefresh: Boolean,
+    ) {
+        loadJob = viewModelScope.launch {
+            var localPlaybackStarted = false
+
+            // Start verified local playback immediately when resuming a downloaded clip so offline
+            // or slow metadata calls never block viewing.
+            if (args.videoId != null) {
+                val localTask = downloadRepository.getTask(args.videoId)
+                val resolvedLocal = if (localTask != null) {
+                    mediaSourceResolver.resolveOfflineOnly(args.videoId)
+                } else {
+                    null
+                }
+                if (localTask != null && resolvedLocal != null) {
+                    localPlaybackStarted = true
+                    localState.update {
+                        it.copy(
+                            programmeName = localTask.programmeName,
+                            programmeCoverUrl = localTask.coverUrl,
+                            activeDateId = args.dateId ?: localTask.dateId,
+                            activeCalendarDate = localTask.broadcastDate,
+                        )
+                    }
+                    val resumeItem = PlaybackQueueItem(
+                        programmeId = args.programmeId,
+                        programmeName = localTask.programmeName,
+                        dateId = args.dateId ?: localTask.dateId,
+                        broadcastDate = localTask.broadcastDate,
+                        content = ProgrammeContent(
+                            id = localTask.contentId,
+                            title = localTask.title,
+                            coverUrl = localTask.coverUrl,
+                            videoUrl = localTask.sourceUrl,
+                            standardVideoUrl = null,
+                            pubTime = null,
+                            playable = true,
+                        ),
+                        isOfflineOnly = false,
+                    )
+                    playbackController.loadQueue(items = listOf(resumeItem), startIndex = 0)
+                }
+            }
+
+            // Load programme display metadata in parallel without blocking dates or local playback.
+            programmeMetaJob = viewModelScope.launch {
+                val programme = try {
+                    programmeRepository.getProgrammes(forceRefresh = false)
+                        .firstOrNull { it.id == args.programmeId }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+
+                if (programme != null) {
+                    localState.update { state ->
+                        state.copy(
+                            programmeName = programme.name,
+                            programmeCoverUrl = programme.coverUrl ?: state.programmeCoverUrl,
+                        )
+                    }
+                }
+            }
+
+            val rawDates = try {
+                programmeRepository.getDates(
+                    programmeId = args.programmeId,
+                    forceRefresh = forceRefresh,
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                val message = error.message?.takeIf { it.isNotBlank() } ?: "期次列表加载失败，请检查网络后重试"
+                localState.update { state ->
+                    if (localPlaybackStarted) {
+                        state.copy(
+                            isDatesLoading = false,
+                            datesError = null,
+                            offlineNotice = "当前离线，正在播放本地缓存内容",
+                        )
+                    } else {
+                        state.copy(
+                            isDatesLoading = false,
+                            datesError = message,
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            val index = BroadcastDateIndex.from(rawDates)
+            if (index.entries.isEmpty()) {
+                localState.update { state ->
+                    state.copy(
+                        dateIndex = index,
+                        isDatesLoading = false,
+                        contents = emptyList(),
+                        datesError = if (localPlaybackStarted) null else "该节目暂无可播出的期次",
+                    )
+                }
+                return@launch
+            }
+
+            val targetDate = resolveInitialBroadcastDate(index = index, args = args)
+            localState.update { state ->
+                state.copy(
+                    dateIndex = index,
+                    activeDateId = targetDate.id,
+                    activeCalendarDate = targetDate.date,
+                    editionsForActiveDay = index.editionsFor(targetDate.date),
+                    isDatesLoading = false,
+                    datesError = null,
+                    offlineNotice = null,
+                )
+            }
+
+            loadContents(
+                programmeId = args.programmeId,
+                dateId = targetDate.id,
+                preferredVideoId = args.videoId,
+                keepExistingPlaybackIfSameVideo = localPlaybackStarted,
+                forceRefresh = forceRefresh,
+            )
+        }
+    }
+
+    private suspend fun resolveInitialBroadcastDate(
+        index: BroadcastDateIndex,
+        args: WatchRouteArgs,
+    ): BroadcastDate {
+        if (args.dateId != null) {
+            index.byId[args.dateId]?.let { return it }
+        }
+
+        if (args.dateFallback != null) {
+            val resolved = index.findClosestBroadcastDate(args.dateFallback)
+            if (resolved != null) {
+                if (resolved.date != args.dateFallback) {
+                    _snackbarMessages.emit("${args.dateFallback} 无播出，已定位至 ${resolved.date}")
+                }
+                return resolved
+            }
+        }
+
+        return index.latestDate?.let { latest -> index.editionsFor(latest).firstOrNull() }
+            ?: index.entries.first()
+    }
+
+    private suspend fun loadContents(
+        programmeId: String,
+        dateId: String,
+        preferredVideoId: String?,
+        keepExistingPlaybackIfSameVideo: Boolean,
+        forceRefresh: Boolean,
+    ) {
+        localState.update {
+            it.copy(
+                isContentsLoading = true,
+                contentsError = null,
+            )
+        }
+
+        val items = try {
+            programmeRepository.getContents(
+                programmeId = programmeId,
+                dateId = dateId,
+                forceRefresh = forceRefresh,
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            val message = error.message?.takeIf { it.isNotBlank() } ?: "本期节目加载失败，请稍后重试"
+            localState.update { state ->
+                if (keepExistingPlaybackIfSameVideo) {
+                    state.copy(
+                        isContentsLoading = false,
+                        contentsError = null,
+                        offlineNotice = "当前离线，正在继续播放本地缓存内容",
+                    )
+                } else {
+                    state.copy(
+                        isContentsLoading = false,
+                        contentsError = message,
+                    )
+                }
+            }
+            return
+        }
+
+        val currentState = localState.value
+        localState.update {
+            it.copy(
+                contents = items,
+                isContentsLoading = false,
+                contentsError = null,
+                offlineNotice = null,
+            )
+        }
+
+        if (items.isEmpty()) {
+            return
+        }
+
+        // Preserve smooth local-first resume without restarting the already playing video.
+        val activePlayingId = playbackController.playbackState.value.currentItem?.content?.id
+        if (keepExistingPlaybackIfSameVideo && preferredVideoId != null && activePlayingId == preferredVideoId) {
+            return
+        }
+
+        val queue = buildOnlineQueue(
+            programmeId = programmeId,
+            programmeName = currentState.programmeName.ifBlank { programmeId },
+            dateId = dateId,
+            broadcastDate = currentState.activeCalendarDate,
+            contents = items,
+            preferredVideoId = preferredVideoId,
+        )
+        if (queue.isEmpty()) {
+            return
+        }
+
+        val startIndex = if (preferredVideoId != null) {
+            queue.indexOfFirst { it.content.id == preferredVideoId }.takeIf { it >= 0 } ?: 0
+        } else {
+            0
+        }
+
+        playbackController.loadQueue(items = queue, startIndex = startIndex)
+    }
+
+    private fun buildOnlineQueue(
+        programmeId: String,
+        programmeName: String,
+        dateId: String,
+        broadcastDate: String?,
+        contents: List<ProgrammeContent>,
+        preferredVideoId: String?,
+    ): List<PlaybackQueueItem> {
+        val completedIds = downloadTasksFlow.value
+            .filter { it.status == DownloadStatus.COMPLETED }
+            .map { it.contentId }
+            .toSet()
+
+        return contents
+            .filter { item ->
+                item.playable || item.id == preferredVideoId || item.id in completedIds
+            }
+            .map { item ->
+                PlaybackQueueItem(
+                    programmeId = programmeId,
+                    programmeName = programmeName,
+                    dateId = dateId,
+                    broadcastDate = broadcastDate,
+                    content = item,
+                    isOfflineOnly = false,
+                )
+            }
+    }
+}

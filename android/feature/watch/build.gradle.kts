@@ -10,6 +10,8 @@ dependencies {
     implementation(projects.core.download)
     implementation(projects.core.player)
 
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.compose.material3.adaptive.layout)
