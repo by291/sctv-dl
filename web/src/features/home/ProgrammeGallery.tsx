@@ -1,5 +1,5 @@
 import { Pin, Play, Tv } from 'lucide-react';
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Programme } from '@sctv/core';
 
 import { CoverImage } from '../../ui/CoverImage.js';
@@ -8,6 +8,8 @@ import { StateView } from '../../ui/StateView.js';
 import styles from './ProgrammeGallery.module.css';
 
 const SKELETON_CARD_COUNT = 10;
+const FLIP_DURATION_MS = 280;
+const FLIP_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /**
  * Props accepted by {@link ProgrammeGallery}.
@@ -44,6 +46,9 @@ export function ProgrammeGallery({
   onRetry,
 }: ProgrammeGalleryProps) {
   const pinnedSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const cardNodesRef = useRef<Map<string, HTMLElement>>(new Map());
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const movedProgrammeIdRef = useRef<string | null>(null);
 
   const displayedProgrammes = useMemo(() => {
     const pinnedMatches: Programme[] = [];
@@ -60,6 +65,82 @@ export function ProgrammeGallery({
     // Stable partition ensures pinned programmes lead while preserving catalogue order.
     return [...pinnedMatches, ...regularMatches];
   }, [programmes, pinnedSet]);
+
+  const orderSignature = useMemo(
+    () => displayedProgrammes.map((programme) => programme.id).join(','),
+    [displayedProgrammes],
+  );
+
+  // FLIP-animate cards smoothly to their new slots when pinning/unpinning
+  // reorders the grid, using Web Animations API so CSS hover states stay intact.
+  useLayoutEffect(() => {
+    const prevRects = prevRectsRef.current;
+    if (prevRects.size === 0) {
+      return;
+    }
+
+    const movedId = movedProgrammeIdRef.current;
+    prevRectsRef.current = new Map();
+    movedProgrammeIdRef.current = null;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    for (const [id, element] of cardNodesRef.current.entries()) {
+      const prev = prevRects.get(id);
+      if (!prev || typeof element.animate !== 'function') {
+        continue;
+      }
+
+      const next = element.getBoundingClientRect();
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+        continue;
+      }
+
+      const isMovedCard = id === movedId;
+      if (isMovedCard) {
+        element.style.zIndex = '2';
+      }
+
+      const animation = element.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: FLIP_DURATION_MS,
+          easing: FLIP_EASING,
+        },
+      );
+
+      if (isMovedCard) {
+        const clearZIndex = () => {
+          element.style.zIndex = '';
+        };
+        animation.onfinish = clearZIndex;
+        animation.oncancel = clearZIndex;
+      }
+    }
+  }, [orderSignature]);
+
+  const handleTogglePin = (programmeId: string) => {
+    const snapshot = new Map<string, DOMRect>();
+    for (const [id, element] of cardNodesRef.current.entries()) {
+      snapshot.set(id, element.getBoundingClientRect());
+    }
+
+    prevRectsRef.current = snapshot;
+    movedProgrammeIdRef.current = programmeId;
+    onToggleFavorite(programmeId);
+  };
 
   const countLabel = `${programmes.length}`;
 
@@ -113,6 +194,13 @@ export function ProgrammeGallery({
           return (
             <article
               key={programme.id}
+              ref={(node) => {
+                if (node) {
+                  cardNodesRef.current.set(programme.id, node);
+                } else {
+                  cardNodesRef.current.delete(programme.id);
+                }
+              }}
               data-programme-id={programme.id}
               data-favorite={isPinned ? 'true' : 'false'}
               className={styles.card}
@@ -160,7 +248,7 @@ export function ProgrammeGallery({
                     : `置顶 ${programme.name}`
                 }
                 title={isPinned ? '取消置顶' : '置顶节目'}
-                onClick={() => onToggleFavorite(programme.id)}
+                onClick={() => handleTogglePin(programme.id)}
               >
                 <Pin
                   size={14}
