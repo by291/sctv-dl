@@ -1,8 +1,15 @@
 import '@testing-library/jest-dom/vitest';
+import type { Programme, ProgrammeContent } from '@sctv/core';
 import { describe, expect, it } from 'vitest';
 
 import { scoreTextMatch } from '../src/features/search/pinyin-match.js';
 import { parseSearchQuery } from '../src/features/search/query-parser.js';
+import {
+  buildQuickJumpGroups,
+  type ActiveWatchContext,
+  type CachedSearchClip,
+} from '../src/features/search/quick-jump-engine.js';
+import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
 
 describe('parseSearchQuery', () => {
   const referenceDate = new Date(2026, 0, 10); // 2026-01-10
@@ -122,5 +129,225 @@ describe('scoreTextMatch', () => {
     expect(scoreTextMatch('cay', '四川超安逸')).toBeGreaterThan(0);
     expect(scoreTextMatch('四川 联播', '四川新闻联播')).toBeGreaterThan(0);
     expect(scoreTextMatch('四川 体育', '四川新闻联播')).toBe(0);
+  });
+});
+
+const ENGINE_PROGRAMMES: Programme[] = [
+  { id: '1', name: '四川新闻联播', coverUrl: 'https://kscgc.scgchc.com/p1.jpg' },
+  { id: '2', name: '早安四川', coverUrl: 'https://kscgc.scgchc.com/p2.jpg' },
+  { id: '3', name: '四川超安逸', coverUrl: 'https://kscgc.scgchc.com/p3.jpg' },
+  { id: '4', name: '今日视点', coverUrl: null },
+];
+
+const ENGINE_WATCH_CONTENTS: ProgrammeContent[] = [
+  {
+    id: 'c1',
+    title: '聚焦成都铁路枢纽扩能改造',
+    coverUrl: 'https://kscgc.scgchc.com/c1.jpg',
+    videoUrl: 'https://fscgc.scgchc.com/c1.mp4',
+    standardVideoUrl: null,
+    pubTime: '2026-12-24 19:05:00',
+    playable: true,
+  },
+  {
+    id: 'c2',
+    title: '成都地铁新线开通试运营（失效源）',
+    coverUrl: null,
+    videoUrl: null,
+    standardVideoUrl: null,
+    pubTime: '2026-12-24 19:10:00',
+    playable: false,
+  },
+];
+
+const ENGINE_HISTORY: WatchHistoryEntry[] = [
+  {
+    programmeId: '1',
+    programmeName: '四川新闻联播',
+    dateId: 'd-1',
+    date: '2026-12-24',
+    contentId: 'c1',
+    title: '聚焦成都铁路枢纽扩能改造',
+    coverUrl: 'https://kscgc.scgchc.com/c1.jpg',
+    videoUrl: 'https://fscgc.scgchc.com/c1.mp4',
+    positionSeconds: 120,
+    durationSeconds: 600,
+    completed: false,
+    watchedAt: 1_766_580_000_000,
+  },
+  {
+    programmeId: '2',
+    programmeName: '早安四川',
+    dateId: 'd-2',
+    date: '2026-12-23',
+    contentId: 'h2',
+    title: '成都冬季文旅活动全面启动',
+    coverUrl: 'https://kscgc.scgchc.com/h2.jpg',
+    videoUrl: 'https://fscgc.scgchc.com/h2.mp4',
+    positionSeconds: 600,
+    durationSeconds: 600,
+    completed: true,
+    watchedAt: 1_766_570_000_000,
+  },
+];
+
+const ENGINE_CACHED_CLIPS: CachedSearchClip[] = [
+  {
+    programmeId: '2',
+    programmeName: '早安四川',
+    dateId: 'd-2',
+    broadcastDate: '2026-12-23',
+    content: {
+      id: 'h2',
+      title: '成都冬季文旅活动全面启动',
+      coverUrl: 'https://kscgc.scgchc.com/h2.jpg',
+      videoUrl: 'https://fscgc.scgchc.com/h2.mp4',
+      standardVideoUrl: null,
+      pubTime: '2026-12-23 07:30:00',
+      playable: true,
+    },
+  },
+  {
+    programmeId: '3',
+    programmeName: '四川超安逸',
+    dateId: 'd-3',
+    broadcastDate: '2026-12-24',
+    content: {
+      id: 'k3',
+      title: '成都灯会亮点抢先看',
+      coverUrl: 'https://kscgc.scgchc.com/k3.jpg',
+      videoUrl: 'https://fscgc.scgchc.com/k3.mp4',
+      standardVideoUrl: null,
+      pubTime: '2026-12-24 18:00:00',
+      playable: true,
+    },
+  },
+];
+
+describe('buildQuickJumpGroups', () => {
+  const referenceDate = new Date(2026, 11, 25);
+
+  it('builds a zero-query default view with pinned programmes first and up to 3 recent history entries', () => {
+    const groups = buildQuickJumpGroups({
+      query: '',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: ['3'],
+      historyEntries: ENGINE_HISTORY,
+      cachedClips: ENGINE_CACHED_CLIPS,
+      watchContext: null,
+      referenceDate,
+    });
+
+    expect(groups.map((group) => group.id)).toEqual(['programmes', 'history']);
+    expect(groups[0]?.items[0]?.title).toBe('四川超安逸');
+    expect(groups[0]?.items[0]?.badge).toBe('置顶');
+    expect(groups[1]?.items).toHaveLength(2);
+  });
+
+  it('prioritizes current programme for pure date queries on WatchView', () => {
+    const watchContext: ActiveWatchContext = {
+      programmeId: '3',
+      programmeName: '四川超安逸',
+      dateId: 'd-3',
+      broadcastDate: '2026-12-24',
+      activeVideoId: 'k3',
+      contents: ENGINE_WATCH_CONTENTS,
+    };
+
+    const groups = buildQuickJumpGroups({
+      query: '2025-10-01',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: ['1'],
+      historyEntries: [],
+      cachedClips: [],
+      watchContext,
+      referenceDate,
+    });
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.id).toBe('date-jump');
+    expect(groups[0]?.items[0]).toMatchObject({
+      kind: 'date-jump',
+      title: '四川超安逸 · 2025-10-01',
+      badge: '当前节目',
+      action: {
+        type: 'open-date',
+        programmeId: '3',
+        isoDate: '2025-10-01',
+      },
+    });
+  });
+
+  it('combines pinyin programme queries with dates into direct date-jump actions', () => {
+    const groups = buildQuickJumpGroups({
+      query: 'xwlb 20251001',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: [],
+      historyEntries: [],
+      cachedClips: [],
+      watchContext: null,
+      referenceDate,
+    });
+
+    expect(groups.map((group) => group.id)).toEqual(['date-jump', 'programmes']);
+    expect(groups[0]?.items[0]).toMatchObject({
+      title: '四川新闻联播 · 2025-10-01',
+      action: {
+        type: 'open-date',
+        programmeId: '1',
+        isoDate: '2025-10-01',
+      },
+    });
+    expect(groups[1]?.items[0]?.title).toBe('四川新闻联播');
+  });
+
+  it('prioritizes current-edition clips on WatchView, marks unplayable clips disabled, and deduplicates across history and cached clips', () => {
+    const watchContext: ActiveWatchContext = {
+      programmeId: '1',
+      programmeName: '四川新闻联播',
+      dateId: 'd-1',
+      broadcastDate: '2026-12-24',
+      activeVideoId: 'c1',
+      contents: ENGINE_WATCH_CONTENTS,
+    };
+
+    const groups = buildQuickJumpGroups({
+      query: '成都',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: [],
+      historyEntries: ENGINE_HISTORY,
+      cachedClips: ENGINE_CACHED_CLIPS,
+      watchContext,
+      referenceDate,
+    });
+
+    expect(groups.map((group) => group.id)).toEqual([
+      'current-clips',
+      'history',
+      'cached-clips',
+    ]);
+
+    const currentGroup = groups[0]!;
+    expect(currentGroup.items).toHaveLength(2);
+    expect(currentGroup.items[0]).toMatchObject({
+      title: '聚焦成都铁路枢纽扩能改造',
+      badge: '播放中',
+      disabled: false,
+    });
+    expect(currentGroup.items[1]).toMatchObject({
+      title: '成都地铁新线开通试运营（失效源）',
+      badge: '暂无视频',
+      disabled: true,
+    });
+
+    // `c1` is already in current-clips so history only shows `h2`.
+    expect(groups[1]?.items.map((item) => item.title)).toEqual([
+      '成都冬季文旅活动全面启动',
+    ]);
+
+    // `h2` is already in history so cached-clips only shows `k3`.
+    expect(groups[2]?.items.map((item) => item.title)).toEqual([
+      '成都灯会亮点抢先看',
+    ]);
   });
 });
