@@ -1,0 +1,362 @@
+package com.sctv.dl.navigation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.feature.downloads.DownloadsScreen
+import com.sctv.dl.feature.history.HistoryScreen
+import com.sctv.dl.feature.home.HomeScreen
+import com.sctv.dl.feature.search.QuickJumpSearchView
+import com.sctv.dl.feature.settings.SettingsScreen
+import com.sctv.dl.feature.watch.WatchPipState
+import com.sctv.dl.feature.watch.WatchRouteArgs
+import com.sctv.dl.feature.watch.WatchScreen
+import kotlinx.serialization.json.Json
+
+private data class TopLevelDestinationMeta(
+    val key: SctvNavKey,
+    val label: String,
+    val unselectedIcon: ImageVector,
+    val selectedIcon: ImageVector,
+)
+
+private val TopLevelDestinations: List<TopLevelDestinationMeta> = listOf(
+    TopLevelDestinationMeta(
+        key = HomeKey,
+        label = "首页",
+        unselectedIcon = Icons.Outlined.Home,
+        selectedIcon = Icons.Rounded.Home,
+    ),
+    TopLevelDestinationMeta(
+        key = DownloadsKey,
+        label = "下载",
+        unselectedIcon = Icons.Outlined.Download,
+        selectedIcon = Icons.Rounded.Download,
+    ),
+    TopLevelDestinationMeta(
+        key = HistoryKey,
+        label = "历史",
+        unselectedIcon = Icons.Outlined.History,
+        selectedIcon = Icons.Rounded.History,
+    ),
+)
+
+private val BackStackJson = Json {
+    ignoreUnknownKeys = true
+}
+
+private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
+    save = { state -> BackStackJson.encodeToString(SctvBackStackState.serializer(), state) },
+    restore = { raw ->
+        runCatching {
+            BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw)
+        }.getOrDefault(SctvBackStackState())
+    },
+)
+
+/**
+ * Adaptive Navigation 3 application shell connecting all six feature modules.
+ *
+ * Uses [NavigationSuiteScaffold] to swap seamlessly between bottom bar (compact phones) and
+ * navigation rail (expanded tablets/foldables) while hiding navigation chrome on `WatchKey`,
+ * `SettingsKey`, and Picture-in-Picture mode.
+ *
+ * Each top-level tab runs its own `rememberDecoratedNavEntries` chain so ViewModels, scroll
+ * offsets, search state, and tab selections stay preserved across tab switches while popped
+ * `WatchKey` and `SettingsKey` entries are disposed promptly.
+ */
+@Composable
+fun SctvAppShell(
+    activeDownloadCount: Int,
+    activePlaybackItem: PlaybackQueueItem?,
+    openActiveWatchSignal: Int,
+    isInPipMode: Boolean,
+    onRequestFullscreen: (Boolean) -> Unit,
+    onUpdatePipState: (WatchPipState) -> Unit,
+    onEnsureNotificationPermission: () -> Unit,
+    onWatchRouteActiveChanged: (Boolean) -> Unit,
+    onExitApp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var savedState by rememberSaveable(stateSaver = BackStackStateSaver) {
+        mutableStateOf(SctvBackStackState())
+    }
+    val controller = remember { SctvBackStackController(savedState) }
+    var lastConsumedWatchSignal by rememberSaveable { mutableIntStateOf(0) }
+
+    // Keep controller synchronized if Android recreates state from Saver.
+    if (controller.state != savedState) {
+        controller.restore(savedState)
+    }
+
+    val latestActivePlaybackItem by rememberUpdatedState(activePlaybackItem)
+    val latestOnWatchRouteActiveChanged by rememberUpdatedState(onWatchRouteActiveChanged)
+
+    val updateState: (SctvBackStackState) -> Unit = { next ->
+        savedState = next
+    }
+
+    val handleBack: () -> Unit = {
+        val popped = controller.pop()
+        if (popped) {
+            updateState(controller.state)
+        } else {
+            onExitApp()
+        }
+    }
+
+    // Consume media-notification return signals (EXTRA_OPEN_ACTIVE_WATCH) once per intent.
+    LaunchedEffect(openActiveWatchSignal) {
+        if (openActiveWatchSignal > lastConsumedWatchSignal) {
+            lastConsumedWatchSignal = openActiveWatchSignal
+            updateState(controller.openActivePlayback(latestActivePlaybackItem))
+        }
+    }
+
+    val isWatchRouteActive = savedState.currentTopKey is WatchKey
+    LaunchedEffect(isWatchRouteActive) {
+        latestOnWatchRouteActiveChanged(isWatchRouteActive)
+    }
+
+    // NavDisplay handles system back only when the active stack has > 1 entry; map non-Home tab
+    // roots back to Home before letting the Activity finish.
+    BackHandler(
+        enabled = !isInPipMode &&
+            savedState.currentTab != HomeKey &&
+            savedState.currentStack.size == 1,
+    ) {
+        handleBack()
+    }
+
+    val sharedEntryProvider = remember(
+        isInPipMode,
+        onRequestFullscreen,
+        onUpdatePipState,
+        onEnsureNotificationPermission,
+        onExitApp,
+    ) {
+        entryProvider<SctvNavKey> {
+            entry<HomeKey> {
+                HomeScreen(
+                    onOpenProgramme = { programme ->
+                        updateState(controller.push(WatchKey(programmeId = programme.id)))
+                    },
+                    onPlayClip = { programmeId, dateId, videoId ->
+                        updateState(
+                            controller.push(
+                                WatchKey(
+                                    programmeId = programmeId,
+                                    dateId = dateId,
+                                    videoId = videoId,
+                                ),
+                            ),
+                        )
+                    },
+                    onResumeHistory = { entry ->
+                        updateState(
+                            controller.push(
+                                WatchKey(
+                                    programmeId = entry.programmeId,
+                                    dateId = entry.dateId,
+                                    videoId = entry.contentId,
+                                ),
+                            ),
+                        )
+                    },
+                    onOpenAllHistory = {
+                        updateState(controller.selectTab(HistoryKey))
+                    },
+                    onOpenSettings = {
+                        updateState(controller.push(SettingsKey))
+                    },
+                    searchOverlay = { expanded, onExpandedChange ->
+                        QuickJumpSearchView(
+                            expanded = expanded,
+                            onExpandedChange = onExpandedChange,
+                            onSelectAction = { action ->
+                                updateState(controller.push(action.toWatchKey()))
+                            },
+                        )
+                    },
+                )
+            }
+
+            entry<DownloadsKey> {
+                DownloadsScreen(
+                    onOpenOfflineVideo = { task ->
+                        updateState(
+                            controller.push(
+                                WatchKey(
+                                    programmeId = task.programmeId,
+                                    dateId = task.dateId,
+                                    offlineContentId = task.contentId,
+                                ),
+                            ),
+                        )
+                    },
+                    onEnsureNotificationPermission = onEnsureNotificationPermission,
+                )
+            }
+
+            entry<HistoryKey> {
+                HistoryScreen(
+                    onResumeEntry = { entry ->
+                        updateState(
+                            controller.push(
+                                WatchKey(
+                                    programmeId = entry.programmeId,
+                                    dateId = entry.dateId,
+                                    videoId = entry.contentId,
+                                ),
+                            ),
+                        )
+                    },
+                )
+            }
+
+            entry<WatchKey> { watchKey ->
+                WatchScreen(
+                    args = WatchRouteArgs(
+                        programmeId = watchKey.programmeId,
+                        dateId = watchKey.dateId,
+                        dateFallback = watchKey.dateFallback,
+                        videoId = watchKey.videoId,
+                        offlineContentId = watchKey.offlineContentId,
+                    ),
+                    isInPipMode = isInPipMode,
+                    onBack = handleBack,
+                    onSwitchToOnlineProgramme = { programmeId, dateId, videoId ->
+                        updateState(
+                            controller.replaceTop(
+                                WatchKey(
+                                    programmeId = programmeId,
+                                    dateId = dateId,
+                                    videoId = videoId,
+                                    offlineContentId = null,
+                                ),
+                            ),
+                        )
+                    },
+                    onRequestFullscreen = onRequestFullscreen,
+                    onUpdatePipState = onUpdatePipState,
+                    onEnsureNotificationPermission = onEnsureNotificationPermission,
+                )
+            }
+
+            entry<SettingsKey> {
+                SettingsScreen(onBack = handleBack)
+            }
+        }
+    }
+
+    // Isolate SaveableStateHolder + ViewModelStore decorators per top-level tab so switching
+    // tabs preserves each tab's state without cross-tab key collisions.
+    val decoratedEntriesByTab = mutableMapOf<SctvNavKey, List<NavEntry<SctvNavKey>>>()
+    SCTV_TOP_LEVEL_KEYS.forEach { tab ->
+        key(tab) {
+            val tabStack = savedState.stackFor(tab)
+            val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
+            val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<SctvNavKey>()
+            val decorators = remember(saveableDecorator, viewModelDecorator) {
+                listOf(saveableDecorator, viewModelDecorator)
+            }
+            decoratedEntriesByTab[tab] = rememberDecoratedNavEntries(
+                backStack = tabStack,
+                entryDecorators = decorators,
+                entryProvider = sharedEntryProvider,
+            )
+        }
+    }
+
+    val activeEntries = decoratedEntriesByTab.getValue(savedState.currentTab)
+    val adaptiveLayoutType = if (savedState.showTopLevelNav && !isInPipMode) {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    } else {
+        NavigationSuiteType.None
+    }
+
+    NavigationSuiteScaffold(
+        modifier = modifier,
+        layoutType = adaptiveLayoutType,
+        navigationSuiteItems = {
+            TopLevelDestinations.forEach { destination ->
+                val selected = savedState.currentTab == destination.key
+                item(
+                    selected = selected,
+                    onClick = { updateState(controller.selectTab(destination.key)) },
+                    icon = {
+                        val iconVector = if (selected) {
+                            destination.selectedIcon
+                        } else {
+                            destination.unselectedIcon
+                        }
+                        if (destination.key == DownloadsKey && activeDownloadCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge {
+                                        Text(
+                                            text = if (activeDownloadCount > 99) {
+                                                "99+"
+                                            } else {
+                                                activeDownloadCount.toString()
+                                            },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = iconVector,
+                                    contentDescription = destination.label,
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = destination.label,
+                            )
+                        }
+                    },
+                    label = { Text(text = destination.label) },
+                )
+            }
+        },
+    ) {
+        NavDisplay(
+            entries = activeEntries,
+            onBack = handleBack,
+        )
+    }
+}
