@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -165,7 +164,6 @@ class ProgrammeRepositoryTest {
         assertTrue(repository.cachedSearchClips.value.isEmpty())
 
         gate.complete(listOf(sampleContent(id = "stale", title = "过期内容")))
-        delay(20L)
         assertEquals("stale", inFlight.await().single().id)
         assertTrue(repository.cachedSearchClips.value.isEmpty())
 

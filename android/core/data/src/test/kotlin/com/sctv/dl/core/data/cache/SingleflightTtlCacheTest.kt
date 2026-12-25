@@ -4,11 +4,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -31,7 +32,18 @@ class SingleflightTtlCacheTest {
     @Test
     fun `coalesces concurrent misses for the same key into a single loader call`() = runTest {
         val now = AtomicLong(1_000L)
-        val cache = SingleflightTtlCache<String, String>(maxEntries = 10, nowMs = now::get)
+        val joinedCount = AtomicInteger(0)
+        val allJoined = CompletableDeferred<Unit>()
+        val cache = SingleflightTtlCache<String, String>(
+            maxEntries = 10,
+            nowMs = now::get,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            onJoinInFlight = {
+                if (joinedCount.incrementAndGet() == 4) {
+                    allJoined.complete(Unit)
+                }
+            },
+        )
         val calls = AtomicInteger(0)
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<String>()
@@ -54,19 +66,26 @@ class SingleflightTtlCacheTest {
             }
         }
 
-        // Give sibling coroutines a moment to register on the shared in-flight Deferred.
-        delay(50L)
+        // Wait until all 4 siblings have deterministically joined the shared in-flight Deferred.
+        allJoined.await()
         gate.complete("payload-v1")
 
         val results = listOf(first).plus(others).awaitAll()
         assertEquals(List(5) { "payload-v1" }, results)
+        assertEquals(4, joinedCount.get())
         assertEquals(1, calls.get())
     }
 
     @Test
     fun `cancelling one caller does not abort a shared in-flight load`() = runTest {
         val now = AtomicLong(1_000L)
-        val cache = SingleflightTtlCache<String, String>(maxEntries = 10, nowMs = now::get)
+        val survivingJoined = CompletableDeferred<Unit>()
+        val cache = SingleflightTtlCache<String, String>(
+            maxEntries = 10,
+            nowMs = now::get,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            onJoinInFlight = { survivingJoined.complete(Unit) },
+        )
         val calls = AtomicInteger(0)
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<String>()
@@ -87,7 +106,8 @@ class SingleflightTtlCacheTest {
             }
         }
 
-        delay(50L)
+        // Guarantee survivingCaller joined the shared Deferred before cancelling the initiator.
+        survivingJoined.await()
         cancelledCaller.cancel()
         val cancelledResult = runCatching { cancelledCaller.await() }
         assertTrue(cancelledResult.exceptionOrNull() is CancellationException)

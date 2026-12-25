@@ -24,11 +24,23 @@ import kotlinx.coroutines.async
  * the lock across `loader()` or `Deferred.await()`), allowing [clear] and [snapshotValues] to
  * remain synchronous and atomic without `runBlocking`.
  */
-class SingleflightTtlCache<K, V>(
-    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    private val nowMs: () -> Long = System::currentTimeMillis,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+class SingleflightTtlCache<K, V> internal constructor(
+    private val maxEntries: Int,
+    private val nowMs: () -> Long,
+    private val scope: CoroutineScope,
+    private val onJoinInFlight: ((K) -> Unit)?,
 ) {
+
+    constructor(
+        maxEntries: Int = DEFAULT_MAX_ENTRIES,
+        nowMs: () -> Long = System::currentTimeMillis,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this(
+        maxEntries = maxEntries,
+        nowMs = nowMs,
+        scope = scope,
+        onJoinInFlight = null,
+    )
 
     private val lock = Any()
     private val entries = LinkedHashMap<K, CacheEntry<V>>()
@@ -107,7 +119,11 @@ class SingleflightTtlCache<K, V>(
 
         return when (selected) {
             is LookupResult.Hit -> selected.value
-            is LookupResult.Joined -> selected.deferred.await()
+            is LookupResult.Joined -> {
+                // Notify outside the lock so test barriers can signal safely without deadlock risk.
+                onJoinInFlight?.invoke(key)
+                selected.deferred.await()
+            }
             is LookupResult.Started -> {
                 selected.deferred.start()
                 selected.deferred.await()
