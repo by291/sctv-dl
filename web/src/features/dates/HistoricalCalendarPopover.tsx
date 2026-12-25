@@ -2,6 +2,7 @@ import { DatePicker, parseDate } from '@ark-ui/react/date-picker';
 import type { DateValue } from '@ark-ui/react/date-picker';
 import { Popover } from '@ark-ui/react/popover';
 import { Portal } from '@ark-ui/react/portal';
+import clsx from 'clsx';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
@@ -24,8 +25,6 @@ export interface HistoricalCalendarPopoverProps {
   onSelectDate: (isoDate: string) => void;
   /** Optional text displayed on the trigger button (defaults to `activeDate` or `选择日期`). */
   triggerLabel?: string | undefined;
-  /** Disables the calendar trigger when dates are loading or empty. */
-  disabled?: boolean | undefined;
   /** Optional extra CSS class applied to the trigger button. */
   className?: string | undefined;
 }
@@ -68,7 +67,6 @@ export function HistoricalCalendarPopover({
   activeDate,
   onSelectDate,
   triggerLabel,
-  disabled = false,
   className,
 }: HistoricalCalendarPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -131,7 +129,7 @@ export function HistoricalCalendarPopover({
     setOpen(false);
   };
 
-  const triggerClasses = [styles.trigger, className].filter(Boolean).join(' ');
+  const triggerClasses = clsx(styles.trigger, className);
   const isAlreadyLatest =
     dateIndex.latestDate !== null && activeDate === dateIndex.latestDate;
 
@@ -145,7 +143,7 @@ export function HistoricalCalendarPopover({
     >
       <Popover.Trigger
         className={triggerClasses}
-        disabled={disabled || dateIndex.uniqueDates.length === 0}
+        disabled={dateIndex.uniqueDates.length === 0}
         aria-label="选择播出日期"
       >
         <CalendarDays size={15} aria-hidden="true" />

@@ -6,8 +6,8 @@
   min-width: 0;
 }
 
-/* Keep the date stepper and optional "最新" shortcut on a single fixed-height
- * row so navigating to historical dates never wraps onto a second line. */
+/* Keep the date stepper on a single fixed-height row so navigating to
+ * historical dates never wraps onto a second line. */
 .primaryRow {
   display: flex;
   align-items: center;

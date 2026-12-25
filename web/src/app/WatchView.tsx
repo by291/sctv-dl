@@ -509,7 +509,6 @@ export function WatchView({
                 <div className={styles.podListWrap}>
                   <EpisodesSection
                     contents={contents}
-                    layout="side"
                     activeContentId={activeContent?.id ?? null}
                     broadcastDate={activeDate}
                     subHeader={

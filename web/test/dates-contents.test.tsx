@@ -349,7 +349,6 @@ describe('EpisodesSection', () => {
     render(
       <EpisodesSection
         contents={SAMPLE_CONTENTS}
-        layout="side"
         broadcastDate="2026-12-24"
         historyEntries={[createHistoryEntry()]}
         onPlay={onPlay}
@@ -394,15 +393,14 @@ describe('EpisodesSection', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('supports both side and cinema layouts without nested buttons', async () => {
+  it('renders episode rows without nested buttons and triggers play and single download', async () => {
     const user = userEvent.setup();
     const onPlay = vi.fn();
     const onDownloadSingle = vi.fn();
 
-    const { container, rerender } = render(
+    const { container } = render(
       <EpisodesSection
         contents={SAMPLE_CONTENTS}
-        layout="side"
         broadcastDate="2026-12-24"
         historyEntries={[]}
         onPlay={onPlay}
@@ -410,7 +408,6 @@ describe('EpisodesSection', () => {
       />,
     );
 
-    expect(container.querySelector('[data-layout="side"]')).not.toBeNull();
     expect(container.querySelectorAll('button button')).toHaveLength(0);
 
     // Single download icon button sits as a sibling and supplies sanitized filename.
@@ -427,20 +424,6 @@ describe('EpisodesSection', () => {
     expect(
       screen.queryByRole('button', { name: `下载 ${SAMPLE_CONTENTS[2]!.title}` }),
     ).not.toBeInTheDocument();
-
-    rerender(
-      <EpisodesSection
-        contents={SAMPLE_CONTENTS}
-        layout="cinema"
-        broadcastDate="2026-12-24"
-        historyEntries={[]}
-        onPlay={onPlay}
-        onDownloadSingle={onDownloadSingle}
-      />,
-    );
-
-    expect(container.querySelector('[data-layout="cinema"]')).not.toBeNull();
-    expect(container.querySelectorAll('button button')).toHaveLength(0);
 
     await user.click(
       screen.getByRole('button', { name: `播放 ${SAMPLE_CONTENTS[1]!.title}` }),
@@ -477,7 +460,6 @@ describe('EpisodesSection', () => {
     const { container } = render(
       <EpisodesSection
         contents={tooltipContents}
-        layout="side"
         broadcastDate="2026-12-24"
         historyEntries={[]}
         onPlay={vi.fn()}
@@ -539,7 +521,6 @@ describe('EpisodesSection', () => {
     const { rerender } = render(
       <EpisodesSection
         contents={[]}
-        layout="cinema"
         loading
         historyEntries={[]}
         onPlay={vi.fn()}
@@ -551,7 +532,6 @@ describe('EpisodesSection', () => {
     rerender(
       <EpisodesSection
         contents={[]}
-        layout="side"
         error="上游接口超时"
         onRetry={onRetry}
         historyEntries={[]}
@@ -566,7 +546,6 @@ describe('EpisodesSection', () => {
     rerender(
       <EpisodesSection
         contents={[]}
-        layout="side"
         historyEntries={[]}
         onPlay={vi.fn()}
       />,

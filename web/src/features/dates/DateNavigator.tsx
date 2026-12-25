@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
 import type { BroadcastDate } from '@sctv/core';
@@ -67,7 +68,7 @@ export function DateNavigator({
   if (loading) {
     return (
       <div
-        className={[styles.root, className].filter(Boolean).join(' ')}
+        className={clsx(styles.root, className)}
         role="status"
         aria-label="正在加载播出日期"
       >
@@ -89,7 +90,7 @@ export function DateNavigator({
 
   return (
     <nav
-      className={[styles.root, className].filter(Boolean).join(' ')}
+      className={clsx(styles.root, className)}
       aria-label="播出日期导航"
     >
       <div className={styles.primaryRow}>
@@ -140,11 +141,10 @@ export function DateNavigator({
                 key={edition.id}
                 type="button"
                 aria-pressed={isSelected}
-                className={
-                  isSelected
-                    ? `${styles.editionPill} ${styles.editionPillActive}`
-                    : styles.editionPill
-                }
+                className={clsx(
+                  styles.editionPill,
+                  isSelected && styles.editionPillActive,
+                )}
                 onClick={() => onSelectDateId(edition.id)}
               >
                 {getEditionLabel(idx)}

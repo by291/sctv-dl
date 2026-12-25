@@ -5,7 +5,7 @@ import type { BroadcastDate } from '@sctv/core';
  *
  * Programmes such as `四川新闻联播` span 10+ years (3,400+ rows) and may contain
  * multiple distinct `dateId` editions on the same calendar date. Indexing once
- * keeps date-strip windowing, edition switching, and Ark UI calendar
+ * keeps day-stepping, edition switching, and Ark UI calendar
  * `isDateUnavailable` checks instantaneous.
  */
 export interface BroadcastDateIndex {
@@ -29,21 +29,7 @@ export interface BroadcastDateIndex {
   earliestDate: string | null;
 }
 
-/**
- * Display parts extracted from an ISO `YYYY-MM-DD` broadcast date without
- * invoking UTC-to-local string parsing.
- */
-export interface DatePillParts {
-  /** Four-digit year string (e.g. `'2021'`). */
-  year: string;
-  /** Compact `MM/DD` label rendered as the primary pill text (e.g. `'06/08'`). */
-  shortDate: string;
-  /** Short Chinese weekday label (e.g. `'周二'`), or empty for invalid dates. */
-  weekday: string;
-}
-
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
 /**
  * Returns `true` when `value` strictly matches `YYYY-MM-DD`.
@@ -142,33 +128,20 @@ export function buildDateIndex(
 }
 
 /**
- * Formats a `YYYY-MM-DD` date string into display-ready pill parts using local
- * calendar construction so timezone offsets never shift the displayed day.
+ * Returns the latest broadcast edition from an archive index (falling back to
+ * the first entry when upstream records omit calendar dates).
  */
-export function formatDatePillParts(isoDate: string): DatePillParts {
-  const match = ISO_DATE_PATTERN.exec(isoDate);
-
-  if (!match) {
-    return {
-      year: '',
-      shortDate: isoDate,
-      weekday: '',
-    };
+export function getLatestBroadcastDate(
+  index: BroadcastDateIndex,
+): BroadcastDate | null {
+  if (index.latestDate) {
+    const latestEdition = index.byDate.get(index.latestDate)?.[0];
+    if (latestEdition) {
+      return latestEdition;
+    }
   }
 
-  const yearNum = Number(match[1]);
-  const monthNum = Number(match[2]);
-  const dayNum = Number(match[3]);
-  const localDate = new Date(yearNum, monthNum - 1, dayNum);
-  const weekday = Number.isNaN(localDate.getDay())
-    ? ''
-    : (WEEKDAY_LABELS[localDate.getDay()] ?? '');
-
-  return {
-    year: String(yearNum),
-    shortDate: `${match[2]}/${match[3]}`,
-    weekday,
-  };
+  return index.entries[0] ?? null;
 }
 
 /**
@@ -237,35 +210,4 @@ export function findClosestBroadcastDate(
 
   const earliest = index.earliestDate;
   return earliest ? (index.byDate.get(earliest)?.[0] ?? null) : null;
-}
-
-/**
- * Returns a bounded window of `uniqueDates` centered on `activeDate` so the
- * horizontal pill strip stays responsive even for 3,400+ historical dates.
- */
-export function getVisibleDateWindow(
-  index: BroadcastDateIndex,
-  activeDate: string | null,
-  maxItems: number,
-): readonly string[] {
-  const { uniqueDates } = index;
-
-  if (maxItems <= 0 || uniqueDates.length <= maxItems) {
-    return uniqueDates;
-  }
-
-  const activePos = activeDate
-    ? (index.uniqueDatePosition.get(activeDate) ?? 0)
-    : 0;
-  const halfWindow = Math.floor(maxItems / 2);
-
-  let start = Math.max(0, activePos - halfWindow);
-  const end = Math.min(uniqueDates.length, start + maxItems);
-
-  // Pull start backward when anchored near the oldest end so the strip stays full.
-  if (end - start < maxItems) {
-    start = Math.max(0, end - maxItems);
-  }
-
-  return uniqueDates.slice(start, end);
 }

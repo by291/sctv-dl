@@ -295,13 +295,11 @@ describe('usePreferencesStore', () => {
     expect({
       theme: state.theme,
       playbackRate: state.playbackRate,
-      watchLayout: state.watchLayout,
       autoPlayNext: state.autoPlayNext,
     }).toEqual(DEFAULT_PREFERENCES);
     expect(DEFAULT_PREFERENCES).toEqual({
       theme: 'light',
       playbackRate: 1,
-      watchLayout: 'side',
       autoPlayNext: true,
     });
     expect(document.documentElement.dataset.theme).toBe('light');
@@ -311,7 +309,6 @@ describe('usePreferencesStore', () => {
     const { result } = renderHook(() => ({
       theme: usePreferencesStore((state) => state.theme),
       playbackRate: usePreferencesStore((state) => state.playbackRate),
-      watchLayout: usePreferencesStore((state) => state.watchLayout),
       autoPlayNext: usePreferencesStore((state) => state.autoPlayNext),
     }));
 
@@ -321,21 +318,18 @@ describe('usePreferencesStore', () => {
     expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
-      watchLayout: 'side',
       autoPlayNext: true,
     });
     expect(document.documentElement.dataset.theme).toBe('dark');
 
     act(() => {
       usePreferencesStore.getState().update({
-        watchLayout: 'cinema',
         autoPlayNext: false,
       });
     });
     expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
-      watchLayout: 'cinema',
       autoPlayNext: false,
     });
     expect(
@@ -343,7 +337,7 @@ describe('usePreferencesStore', () => {
     ).toEqual(result.current);
   });
 
-  it('ignores invalid persisted values and invalid runtime patches, and isolates custom-storage DOM writes', () => {
+  it('ignores invalid or legacy persisted values and invalid runtime patches, and isolates custom-storage DOM writes', () => {
     window.localStorage.setItem(PREFERENCES_STORAGE_KEY, 'not json');
     usePreferencesStore.getState().hydrate();
     expect(usePreferencesStore.getState().theme).toBe('light');
@@ -362,12 +356,10 @@ describe('usePreferencesStore', () => {
     expect({
       theme: usePreferencesStore.getState().theme,
       playbackRate: usePreferencesStore.getState().playbackRate,
-      watchLayout: usePreferencesStore.getState().watchLayout,
       autoPlayNext: usePreferencesStore.getState().autoPlayNext,
     }).toEqual({
       theme: 'light',
       playbackRate: 1,
-      watchLayout: 'cinema',
       autoPlayNext: true,
     });
 

@@ -20,16 +20,12 @@ const MAXIMUM_PLAYBACK_RATE = 4;
 /** Supported color theme modes. */
 export type UserTheme = 'light' | 'dark';
 
-/** Supported watch-view layouts. */
-export type WatchLayout = 'side' | 'cinema';
-
 /**
  * Persisted user preferences for theme and video playback ergonomics.
  */
 export interface UserPreferences {
   theme: UserTheme;
   playbackRate: number;
-  watchLayout: WatchLayout;
   autoPlayNext: boolean;
 }
 
@@ -39,7 +35,6 @@ export interface UserPreferences {
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: 'light',
   playbackRate: 1,
-  watchLayout: 'side',
   autoPlayNext: true,
 };
 
@@ -56,10 +51,6 @@ export interface PreferencesState extends UserPreferences {
 
 function isValidTheme(value: unknown): value is UserTheme {
   return value === 'light' || value === 'dark';
-}
-
-function isValidWatchLayout(value: unknown): value is WatchLayout {
-  return value === 'side' || value === 'cinema';
 }
 
 function isValidPlaybackRate(value: unknown): value is number {
@@ -88,9 +79,6 @@ function mergeValidPreferences(
     playbackRate: isValidPlaybackRate(candidate.playbackRate)
       ? candidate.playbackRate
       : base.playbackRate,
-    watchLayout: isValidWatchLayout(candidate.watchLayout)
-      ? candidate.watchLayout
-      : base.watchLayout,
     autoPlayNext:
       typeof candidate.autoPlayNext === 'boolean'
         ? candidate.autoPlayNext
@@ -135,7 +123,6 @@ export function createPreferencesStore(
         {
           theme: current.theme,
           playbackRate: current.playbackRate,
-          watchLayout: current.watchLayout,
           autoPlayNext: current.autoPlayNext,
         },
         patch,
