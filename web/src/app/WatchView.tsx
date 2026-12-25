@@ -5,12 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import { EpisodesSection } from '../features/contents/EpisodesSection.js';
-import { buildDateIndex } from '../features/dates/date-index.js';
+import {
+  buildDateIndex,
+  findClosestBroadcastDate,
+} from '../features/dates/date-index.js';
 import { DateNavigator } from '../features/dates/DateNavigator.js';
 import { BatchActionPill } from '../features/downloads/BatchActionPill.js';
 import { triggerBrowserDownload } from '../features/downloads/download-utils.js';
 import { CinemaPlayer } from '../features/player/CinemaPlayer.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
+import type { ActiveWatchContext } from '../features/search/quick-jump-engine.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import { useFavoritesStore } from '../services/storage/favorites-store.js';
 import { StateView } from '../ui/StateView.js';
@@ -50,6 +54,8 @@ export interface WatchViewProps {
   /** Controlled selected episode IDs cleared cleanly on date switches. */
   selectedIds: Set<string>;
   onSelectedIdsChange: (next: Set<string>) => void;
+  /** Optional listener reporting the active watch context to the global Quick Jump palette. */
+  onActiveWatchContextChange?: ((context: ActiveWatchContext | null) => void) | undefined;
 }
 
 function toExportItem(
@@ -100,6 +106,7 @@ export function WatchView({
   onBatchModeChange,
   selectedIds,
   onSelectedIdsChange,
+  onActiveWatchContextChange,
 }: WatchViewProps) {
   // Select primitive/stable store slices under React 19 + Zustand v5.
   const favoriteIds = useFavoritesStore((state) => state.ids);
@@ -111,6 +118,7 @@ export function WatchView({
   const datesBypassRef = useRef<boolean>(initialRefresh);
   const contentsBypassRef = useRef<boolean>(initialRefresh);
   const lastProgrammeIdRef = useRef<string>(programmeId);
+  const notifiedFallbackKeyRef = useRef<string | null>(null);
 
   if (lastProgrammeIdRef.current !== programmeId) {
     lastProgrammeIdRef.current = programmeId;
@@ -138,7 +146,7 @@ export function WatchView({
 
   // Resolve the active broadcast `dateId`:
   // 1. Exact `?dateId=` match in `dateIndex.byId`
-  // 2. Legacy `?date=YYYY-MM-DD` fallback -> first edition for that calendar day
+  // 2. `?date=YYYY-MM-DD` query -> exact day or closest earlier broadcast edition
   // 3. Latest available broadcast edition for the programme
   const resolvedDateId = useMemo<string | null>(() => {
     if (dates.length === 0) {
@@ -150,9 +158,9 @@ export function WatchView({
     }
 
     if (dateFallback) {
-      const fallbackEdition = dateIndex.byDate.get(dateFallback)?.[0];
-      if (fallbackEdition) {
-        return fallbackEdition.id;
+      const closestEdition = findClosestBroadcastDate(dateIndex, dateFallback);
+      if (closestEdition) {
+        return closestEdition.id;
       }
     }
 
@@ -171,6 +179,17 @@ export function WatchView({
       return;
     }
 
+    if (dateFallback && activeDate && activeDate !== dateFallback) {
+      const noticeKey = `${programmeId}:${dateFallback}:${activeDate}`;
+      if (notifiedFallbackKeyRef.current !== noticeKey) {
+        notifiedFallbackKeyRef.current = noticeKey;
+        appToaster.create({
+          type: 'info',
+          title: `${dateFallback} 无播出，已定位至 ${activeDate}`,
+        });
+      }
+    }
+
     if (dateId !== resolvedDateId || dateFallback !== null) {
       onUpdateWatch(
         {
@@ -180,7 +199,7 @@ export function WatchView({
         { replace: true },
       );
     }
-  }, [resolvedDateId, dateId, dateFallback, onUpdateWatch]);
+  }, [resolvedDateId, dateId, dateFallback, activeDate, programmeId, onUpdateWatch]);
 
   // Clear batch selection whenever the broadcast edition changes.
   useEffect(() => {
@@ -269,6 +288,37 @@ export function WatchView({
   const isFavorite = favoriteIds.includes(programmeId);
   const programmeName = programme?.name ?? `节目 #${programmeId}`;
   const isRefreshing = datesQuery.isFetching || contentsQuery.isFetching;
+
+  // Publish live watch context upward so Quick Jump can prioritize current clips
+  // and date jumps without guessing internal query keys or refresh nonces.
+  useEffect(() => {
+    if (!onActiveWatchContextChange) {
+      return;
+    }
+
+    onActiveWatchContextChange({
+      programmeId,
+      programmeName,
+      dateId: resolvedDateId,
+      broadcastDate: activeDate,
+      activeVideoId: activeContent?.id ?? null,
+      contents,
+    });
+  }, [
+    onActiveWatchContextChange,
+    programmeId,
+    programmeName,
+    resolvedDateId,
+    activeDate,
+    activeContent?.id,
+    contents,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onActiveWatchContextChange?.(null);
+    };
+  }, [onActiveWatchContextChange]);
 
   const handleSelectDateId = useCallback(
     (nextDateId: string) => {

@@ -5,7 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { BroadcastDate, ProgrammeContent } from '@sctv/core';
 
 import { EpisodesSection } from '../src/features/contents/EpisodesSection.js';
-import { buildDateIndex } from '../src/features/dates/date-index.js';
+import {
+  buildDateIndex,
+  findClosestBroadcastDate,
+} from '../src/features/dates/date-index.js';
 import { DateNavigator } from '../src/features/dates/DateNavigator.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
@@ -101,6 +104,39 @@ describe('buildDateIndex', () => {
     expect(index.earliestDate).toBe('2017-07-01');
     expect(index.years[0]).toBeGreaterThanOrEqual(2026);
     expect(index.years[index.years.length - 1]).toBe(2017);
+  });
+
+  it('resolves exact or closest earlier broadcast date via findClosestBroadcastDate', () => {
+    const index = buildDateIndex([
+      { id: 'd3', date: '2026-12-24' },
+      { id: 'd2', date: '2026-12-20' },
+      { id: 'd1', date: '2026-12-10' },
+    ]);
+
+    expect(findClosestBroadcastDate(index, '2026-12-20')).toEqual({
+      id: 'd2',
+      date: '2026-12-20',
+    });
+
+    // Gap date snaps to the nearest earlier broadcast (`2026-12-20`).
+    expect(findClosestBroadcastDate(index, '2026-12-22')).toEqual({
+      id: 'd2',
+      date: '2026-12-20',
+    });
+
+    // Future date snaps to the latest broadcast (`2026-12-24`).
+    expect(findClosestBroadcastDate(index, '2026-12-30')).toEqual({
+      id: 'd3',
+      date: '2026-12-24',
+    });
+
+    // Date older than the archive snaps to the earliest broadcast (`2026-12-10`).
+    expect(findClosestBroadcastDate(index, '2020-01-01')).toEqual({
+      id: 'd1',
+      date: '2026-12-10',
+    });
+
+    expect(findClosestBroadcastDate(buildDateIndex([]), '2026-12-20')).toBeNull();
   });
 });
 

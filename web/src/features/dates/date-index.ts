@@ -209,6 +209,37 @@ export function findAdjacentBroadcastDate(
 }
 
 /**
+ * Resolves the exact broadcast edition for `targetIsoDate`, or snaps to the
+ * nearest earlier broadcast date when that calendar day had no broadcast.
+ * Falls back to the earliest archived edition if `targetIsoDate` precedes the
+ * entire archive, or returns `null` for an empty index.
+ */
+export function findClosestBroadcastDate(
+  index: BroadcastDateIndex,
+  targetIsoDate: string,
+): BroadcastDate | null {
+  if (index.uniqueDates.length === 0) {
+    return null;
+  }
+
+  const exact = index.byDate.get(targetIsoDate)?.[0];
+  if (exact) {
+    return exact;
+  }
+
+  // `uniqueDates` is sorted descending (newest first), so the first date
+  // strictly less than `targetIsoDate` is the closest earlier broadcast day.
+  for (const isoDate of index.uniqueDates) {
+    if (isoDate < targetIsoDate) {
+      return index.byDate.get(isoDate)?.[0] ?? null;
+    }
+  }
+
+  const earliest = index.earliestDate;
+  return earliest ? (index.byDate.get(earliest)?.[0] ?? null) : null;
+}
+
+/**
  * Returns a bounded window of `uniqueDates` centered on `activeDate` so the
  * horizontal pill strip stays responsive even for 3,400+ historical dates.
  */
