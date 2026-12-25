@@ -1,13 +1,26 @@
 package com.sctv.dl.core.download
 
-import java.io.File
+import java.io.IOException
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -202,6 +215,35 @@ class ResumableHttpDownloaderTest {
     }
 
     @Test
+    fun `200 OK on ranged request reports startOffset 0 in onHeaders`() = runTest {
+        val stagingFile = tempDir.resolve("offset-reset.part").toFile()
+        stagingFile.writeBytes("OLD_PARTIAL".toByteArray())
+        val freshPayload = "NEW_FULL_BODY".toByteArray()
+        val capturedHeaders = mutableListOf<ResumeHeaders>()
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", "\"etag-new\"")
+                .setBody(Buffer().write(freshPayload)),
+        )
+
+        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        downloader.download(
+            request = DownloadRequest(
+                url = TRUSTED_URL,
+                stagingFile = stagingFile,
+                eTag = "\"etag-old\"",
+            ),
+            onHeaders = { capturedHeaders.add(it) },
+        )
+
+        assertEquals(1, capturedHeaders.size)
+        assertEquals(0L, capturedHeaders.single().startOffset)
+        assertEquals(freshPayload.size.toLong(), capturedHeaders.single().totalBytes)
+    }
+
+    @Test
     fun `416 Range Not Satisfiable resets part file and retries exactly once from byte 0`() = runTest {
         val fullPayload = "RECOVERED_AFTER_416_PAYLOAD".toByteArray()
         val stagingFile = tempDir.resolve("stale-416.part").toFile()
@@ -350,6 +392,79 @@ class ResumableHttpDownloaderTest {
         }
 
         assertArrayEquals(existingBytes, stagingFile.readBytes())
+    }
+
+    @Test
+    fun `mid-stream cancellation converts OkHttp IOException to CancellationException`() = kotlinx.coroutines.runBlocking {
+        val stagingFile = tempDir.resolve("cancel-mid-stream.part").toFile()
+        val readEntered = CompletableDeferred<Unit>()
+        val callCanceled = AtomicBoolean(false)
+
+        val blockingClient = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(
+                Interceptor { chain ->
+                    val call = chain.call()
+                    val blockingStream = object : java.io.InputStream() {
+                        override fun read(): Int {
+                            val single = ByteArray(1)
+                            return if (read(single, 0, 1) == -1) -1 else single[0].toInt() and 0xFF
+                        }
+
+                        override fun read(b: ByteArray, off: Int, len: Int): Int {
+                            readEntered.complete(Unit)
+                            val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                            while (!call.isCanceled() && System.nanoTime() < deadlineNanos) {
+                                Thread.sleep(5)
+                            }
+                            callCanceled.set(call.isCanceled())
+                            throw IOException("Canceled")
+                        }
+                    }
+
+                    val body = object : okhttp3.ResponseBody() {
+                        override fun contentType() = "video/mp4".toMediaType()
+                        override fun contentLength() = 1024L
+                        override fun source(): BufferedSource = blockingStream.source().buffer()
+                    }
+
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body)
+                        .build()
+                },
+            )
+            .build()
+
+        val downloader = ResumableHttpDownloader(okHttpClient = blockingClient)
+        var capturedFailure: Throwable? = null
+        val job = async(Dispatchers.Default) {
+            try {
+                downloader.download(
+                    request = DownloadRequest(
+                        url = TRUSTED_URL,
+                        stagingFile = stagingFile,
+                    ),
+                )
+            } catch (throwable: Throwable) {
+                capturedFailure = throwable
+                throw throwable
+            }
+        }
+
+        readEntered.await()
+        job.cancel()
+        job.join()
+
+        assertTrue(callCanceled.get(), "Expected OkHttp call.cancel() to be invoked")
+        assertTrue(
+            capturedFailure is CancellationException,
+            "Expected CancellationException on mid-stream cancel, got $capturedFailure",
+        )
     }
 
     private fun buildRoutedClient(): OkHttpClient = OkHttpClient.Builder()

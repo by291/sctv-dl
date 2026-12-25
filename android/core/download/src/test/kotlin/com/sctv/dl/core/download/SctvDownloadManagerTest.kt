@@ -263,6 +263,75 @@ class SctvDownloadManagerTest {
         assertEquals(2, harness.scheduler.calls.size)
     }
 
+    @Test
+    fun `re-enqueueing failed task after quality change deletes stale part file and resets resume state`() = runTest {
+        val harness = createHarness(
+            initialPrefs = UserPreferences(defaultDownloadQuality = DownloadQuality.STANDARD),
+        )
+        val stalePart = harness.stagingDirectory.stagingFileFor("c-switch")
+        stalePart.parentFile?.mkdirs()
+        stalePart.writeBytes("STALE_ORIGINAL_BYTES".toByteArray())
+
+        harness.dao.upsert(
+            sampleEntity(
+                contentId = "c-switch",
+                status = DownloadStatus.FAILED,
+                stagingPath = stalePart.absolutePath,
+                downloadedBytes = 20L,
+                eTag = "\"etag-orig\"",
+                errorMessage = "network reset",
+            ).copy(
+                quality = DownloadQuality.ORIGINAL.name,
+                sourceUrl = "https://fscgc.scgchc.com/c-switch-orig.mp4",
+                lastModified = "Wed, 25 Dec 2026 10:00:00 GMT",
+                totalBytes = 1_000L,
+            ),
+        )
+
+        val enqueued = harness.manager.enqueueSingle(
+            programmeId = "p1",
+            programmeName = "四川新闻联播",
+            dateId = "d1",
+            broadcastDate = "2026-12-25",
+            content = sampleContent(
+                id = "c-switch",
+                title = "切换清晰度",
+                originalUrl = "https://fscgc.scgchc.com/c-switch-orig.mp4",
+                standardUrl = "https://fscgc.scgchc.com/c-switch-sd.mp4",
+            ),
+        )
+
+        assertTrue(enqueued)
+        assertFalse(stalePart.exists(), "Stale .part file must be deleted when quality/URL changes")
+        val updated = harness.dao.getByContentId("c-switch")!!
+        assertEquals(DownloadStatus.QUEUED.name, updated.status)
+        assertEquals(DownloadQuality.STANDARD.name, updated.quality)
+        assertEquals("https://fscgc.scgchc.com/c-switch-sd.mp4", updated.sourceUrl)
+        assertEquals(0L, updated.downloadedBytes)
+        assertEquals(-1L, updated.totalBytes)
+        assertNull(updated.eTag)
+        assertNull(updated.lastModified)
+    }
+
+    @Test
+    fun `enqueueSingle deletes orphaned part file when no database row exists`() = runTest {
+        val harness = createHarness()
+        val orphanPart = harness.stagingDirectory.stagingFileFor("c-orphan")
+        orphanPart.parentFile?.mkdirs()
+        orphanPart.writeBytes("ORPHAN_BYTES".toByteArray())
+
+        val enqueued = harness.manager.enqueueSingle(
+            programmeId = "p1",
+            programmeName = "四川新闻联播",
+            dateId = "d1",
+            broadcastDate = "2026-12-25",
+            content = sampleContent(id = "c-orphan", title = "孤立缓存"),
+        )
+
+        assertTrue(enqueued)
+        assertFalse(orphanPart.exists(), "Orphaned .part file must be deleted on fresh enqueue")
+    }
+
     private fun createHarness(
         initialPrefs: UserPreferences = UserPreferences(),
     ): TestHarness {
@@ -513,6 +582,29 @@ class SctvDownloadManagerTest {
                     )
                     )
             }
+        }
+
+        override suspend fun claimQueuedTask(
+            contentId: String,
+            updatedAtEpochMs: Long,
+        ): Int {
+            var claimed = 0
+            rows.update { current ->
+                val existing = current[contentId] ?: return@update current
+                if (existing.status != DownloadStatus.QUEUED.name) {
+                    return@update current
+                }
+                claimed = 1
+                current + (
+                    contentId to existing.copy(
+                        status = DownloadStatus.DOWNLOADING.name,
+                        errorMessage = null,
+                        speedBytesPerSec = 0L,
+                        updatedAtEpochMs = updatedAtEpochMs,
+                    )
+                    )
+            }
+            return claimed
         }
 
         override suspend fun markCompleted(

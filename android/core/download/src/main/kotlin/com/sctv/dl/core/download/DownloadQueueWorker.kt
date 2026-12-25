@@ -103,12 +103,11 @@ class DownloadQueueWorker @AssistedInject constructor(
 
                         queuedTasks.forEach { task ->
                             val startTime = System.currentTimeMillis()
-                            downloadTaskDao.updateStatus(
-                                contentId = task.contentId,
-                                status = DownloadStatus.DOWNLOADING.name,
-                                errorMessage = null,
-                                updatedAtEpochMs = startTime,
-                            )
+                            // Atomically claim QUEUED -> DOWNLOADING so a concurrent pause/cancel
+                            // between getQueuedTasks() and launch is never overwritten.
+                            if (downloadTaskDao.claimQueuedTask(task.contentId, startTime) != 1) {
+                                return@forEach
+                            }
 
                             activeSnapshots[task.contentId] = ActiveDownloadSnapshot(
                                 contentId = task.contentId,
@@ -207,15 +206,20 @@ class DownloadQueueWorker @AssistedInject constructor(
                         stagingPath = stagingFile.absolutePath,
                         updatedAtEpochMs = now,
                     )
-                    if (headers.totalBytes >= 0L) {
-                        val existingBytes = activeSnapshots[contentId]?.downloadedBytes
-                            ?: currentTask.downloadedBytes
+                    if (headers.totalBytes >= 0L || headers.startOffset == 0L) {
                         downloadTaskDao.updateProgress(
                             contentId = contentId,
-                            downloadedBytes = existingBytes,
+                            downloadedBytes = headers.startOffset,
                             totalBytes = headers.totalBytes,
                             speedBytesPerSec = 0L,
                             updatedAtEpochMs = now,
+                        )
+                        activeSnapshots[contentId] = ActiveDownloadSnapshot(
+                            contentId = contentId,
+                            title = currentTask.title,
+                            downloadedBytes = headers.startOffset,
+                            totalBytes = headers.totalBytes,
+                            speedBytesPerSec = 0L,
                         )
                     }
                 },
@@ -321,6 +325,8 @@ class DownloadQueueWorker @AssistedInject constructor(
         const val MAX_CONCURRENT_DOWNLOADS = 2
         const val UNIQUE_WORK_NAME = "sctv_download_queue"
         const val WORK_TAG = "sctv_downloads"
+        const val TAG_WIFI_ONLY = "sctv_downloads_wifi_only"
+        const val TAG_ANY_NETWORK = "sctv_downloads_any_network"
 
         private const val NOTIFICATION_UPDATE_INTERVAL_MS = 500L
         private const val MAX_ERROR_MESSAGE_LENGTH = 200

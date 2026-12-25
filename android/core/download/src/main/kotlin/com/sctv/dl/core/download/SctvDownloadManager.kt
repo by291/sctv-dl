@@ -5,6 +5,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.database.dao.DownloadTaskDao
@@ -115,8 +116,9 @@ interface DownloadStagingDirectory {
 }
 
 /**
- * WorkManager-backed [DownloadWorkScheduler] using `APPEND_OR_REPLACE` so enqueuing during worker
- * shutdown cannot lose a wakeup signal.
+ * WorkManager-backed [DownloadWorkScheduler] that replaces stalled `ENQUEUED`/`BLOCKED` work when
+ * the Wi-Fi-only constraint changes and caps follow-up chaining behind a running worker to a single
+ * request (preventing both unbounded chains and shutdown lost-wakeup races).
  */
 @Singleton
 class WorkManagerDownloadWorkScheduler @Inject constructor(
@@ -124,6 +126,36 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
 ) : DownloadWorkScheduler {
 
     override suspend fun ensureQueueScheduled(wifiOnly: Boolean) {
+        val workManager = WorkManager.getInstance(context)
+        val desiredConstraintTag = if (wifiOnly) {
+            DownloadQueueWorker.TAG_WIFI_ONLY
+        } else {
+            DownloadQueueWorker.TAG_ANY_NETWORK
+        }
+
+        val existingInfos = workManager
+            .getWorkInfosForUniqueWorkFlow(DownloadQueueWorker.UNIQUE_WORK_NAME)
+            .first()
+
+        val isRunning = existingInfos.any { it.state == WorkInfo.State.RUNNING }
+        val waitingWork = existingInfos.firstOrNull {
+            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+        }
+
+        val policy = when {
+            isRunning -> {
+                // Keep the active transfer alive and cap follow-up chaining at depth 1.
+                if (waitingWork != null) {
+                    return
+                }
+                ExistingWorkPolicy.APPEND_OR_REPLACE
+            }
+
+            waitingWork != null && desiredConstraintTag in waitingWork.tags -> return
+
+            else -> ExistingWorkPolicy.REPLACE
+        }
+
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(
                 if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
@@ -133,11 +165,12 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
         val request = OneTimeWorkRequestBuilder<DownloadQueueWorker>()
             .setConstraints(constraints)
             .addTag(DownloadQueueWorker.WORK_TAG)
+            .addTag(desiredConstraintTag)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        workManager.enqueueUniqueWork(
             DownloadQueueWorker.UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            policy,
             request,
         )
     }
@@ -472,8 +505,8 @@ class DefaultSctvDownloadManager internal constructor(
             existing.quality == target.quality.name &&
             withContext(ioDispatcher) { stagingFile.exists() && stagingFile.length() > 0L }
 
-        if (!preserveResumeState && existing?.status == DownloadStatus.CANCELED.name) {
-            existing.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
+        if (!preserveResumeState) {
+            existing?.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
                 deleteStagingFile(File(path))
             }
             deleteStagingFile(stagingFile)

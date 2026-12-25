@@ -151,6 +151,27 @@ interface DownloadTaskDao {
     )
 
     /**
+     * Atomically transitions [contentId] from `QUEUED` to `DOWNLOADING` and clears stale error
+     * state, returning the number of rows updated (`1` when claimed, `0` when paused, canceled,
+     * deleted, or already claimed).
+     */
+    @Query(
+        """
+        UPDATE download_tasks
+        SET status = 'DOWNLOADING',
+            error_message = NULL,
+            speed_bytes_per_sec = 0,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE content_id = :contentId
+          AND status = 'QUEUED'
+        """,
+    )
+    suspend fun claimQueuedTask(
+        contentId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    /**
      * Finalizes a task as `COMPLETED` with its published MediaStore URI and clears transient fields.
      *
      * When [totalBytes] is positive, `downloaded_bytes` is snapped to match so throttled progress

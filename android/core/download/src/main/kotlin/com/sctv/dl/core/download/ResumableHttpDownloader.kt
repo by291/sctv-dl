@@ -6,14 +6,18 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -40,6 +44,7 @@ data class ResumeHeaders(
     val eTag: String?,
     val lastModified: String?,
     val totalBytes: Long,
+    val startOffset: Long = 0L,
 )
 
 /**
@@ -162,7 +167,13 @@ class ResumableHttpDownloader internal constructor(
             )
 
             val call = strictClient.newCall(httpRequest)
-            val response = executeCancellable(call)
+            val response = try {
+                executeCancellable(call)
+            } catch (error: IOException) {
+                // Convert OkHttp cancellation failures into coroutine cancellation.
+                currentCoroutineContext().ensureActive()
+                throw error
+            }
 
             val outcome = response.use { activeResponse ->
                 handleResponse(
@@ -188,7 +199,14 @@ class ResumableHttpDownloader internal constructor(
                         request.stagingFile.delete()
                     }
                     // Clear persisted validators immediately so a failed retry restarts cleanly.
-                    onHeaders(ResumeHeaders(eTag = null, lastModified = null, totalBytes = -1L))
+                    onHeaders(
+                        ResumeHeaders(
+                            eTag = null,
+                            lastModified = null,
+                            totalBytes = -1L,
+                            startOffset = 0L,
+                        ),
+                    )
                     onProgress(DownloadProgress(downloadedBytes = 0L, totalBytes = -1L, speedBytesPerSec = 0L))
                 }
             }
@@ -294,6 +312,7 @@ class ResumableHttpDownloader internal constructor(
                 eTag = resolvedETag,
                 lastModified = resolvedLastModified,
                 totalBytes = knownTotalBytes,
+                startOffset = startOffset,
             ),
         )
 
@@ -365,89 +384,105 @@ class ResumableHttpDownloader internal constructor(
         startOffset: Long,
         knownTotalBytes: Long,
         onProgress: suspend (DownloadProgress) -> Unit,
-    ): Long = withContext(ioDispatcher) {
-        // Cancel the underlying socket immediately if the coroutine is cancelled mid-read.
-        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
-            if (cause != null) {
-                call.cancel()
+    ): Long = coroutineScope {
+        // Cancel the underlying socket as soon as coroutine cancellation is requested so blocking
+        // reads unblock immediately rather than waiting for invokeOnCompletion after body exit.
+        val streamCompleted = AtomicBoolean(false)
+        val cancelWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!streamCompleted.get()) {
+                    call.cancel()
+                }
             }
         }
 
         try {
-            val buffer = ByteArray(BUFFER_SIZE_BYTES)
-            var downloadedBytes = startOffset
-            var lastEmitMs = nowMs()
-            var lastSampleMs = lastEmitMs
-            var lastSampleBytes = startOffset
-            var lastEmitBytes = startOffset
-            var smoothedSpeed = 0L
-            var emittedAny = false
+            withContext(ioDispatcher) {
+                try {
+                    val buffer = ByteArray(BUFFER_SIZE_BYTES)
+                    var downloadedBytes = startOffset
+                    var lastEmitMs = nowMs()
+                    var lastSampleMs = lastEmitMs
+                    var lastSampleBytes = startOffset
+                    var lastEmitBytes = startOffset
+                    var smoothedSpeed = 0L
+                    var emittedAny = false
 
-            response.body.byteStream().use { input ->
-                FileOutputStream(stagingFile, append).use { output ->
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
+                    response.body.byteStream().use { input ->
+                        FileOutputStream(stagingFile, append).use { output ->
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
 
-                        val bytesRead = input.read(buffer)
-                        if (bytesRead == -1) {
-                            break
-                        }
+                                val bytesRead = input.read(buffer)
+                                if (bytesRead == -1) {
+                                    break
+                                }
 
-                        if (bytesRead == 0) {
-                            continue
-                        }
+                                if (bytesRead == 0) {
+                                    continue
+                                }
 
-                        output.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
+                                output.write(buffer, 0, bytesRead)
+                                downloadedBytes += bytesRead
 
-                        val currentMs = nowMs()
-                        val elapsedSinceEmitMs = currentMs - lastEmitMs
-                        if (elapsedSinceEmitMs >= PROGRESS_INTERVAL_MS) {
-                            smoothedSpeed = computeSmoothedSpeed(
-                                previousSpeed = smoothedSpeed,
-                                deltaBytes = downloadedBytes - lastSampleBytes,
-                                elapsedMs = currentMs - lastSampleMs,
-                            )
-                            lastEmitMs = currentMs
-                            lastSampleMs = currentMs
-                            lastSampleBytes = downloadedBytes
-                            lastEmitBytes = downloadedBytes
-                            emittedAny = true
+                                val currentMs = nowMs()
+                                val elapsedSinceEmitMs = currentMs - lastEmitMs
+                                if (elapsedSinceEmitMs >= PROGRESS_INTERVAL_MS) {
+                                    smoothedSpeed = computeSmoothedSpeed(
+                                        previousSpeed = smoothedSpeed,
+                                        deltaBytes = downloadedBytes - lastSampleBytes,
+                                        elapsedMs = currentMs - lastSampleMs,
+                                    )
+                                    lastEmitMs = currentMs
+                                    lastSampleMs = currentMs
+                                    lastSampleBytes = downloadedBytes
+                                    lastEmitBytes = downloadedBytes
+                                    emittedAny = true
 
-                            onProgress(
-                                DownloadProgress(
-                                    downloadedBytes = downloadedBytes,
-                                    totalBytes = knownTotalBytes,
-                                    speedBytesPerSec = smoothedSpeed,
-                                ),
-                            )
+                                    onProgress(
+                                        DownloadProgress(
+                                            downloadedBytes = downloadedBytes,
+                                            totalBytes = knownTotalBytes,
+                                            speedBytesPerSec = smoothedSpeed,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            output.flush()
                         }
                     }
 
-                    output.flush()
+                    if (!emittedAny || downloadedBytes != lastEmitBytes) {
+                        val endMs = nowMs()
+                        smoothedSpeed = computeSmoothedSpeed(
+                            previousSpeed = smoothedSpeed,
+                            deltaBytes = downloadedBytes - lastSampleBytes,
+                            elapsedMs = endMs - lastSampleMs,
+                        )
+                        val finalTotal = if (knownTotalBytes >= 0L) knownTotalBytes else downloadedBytes
+                        onProgress(
+                            DownloadProgress(
+                                downloadedBytes = downloadedBytes,
+                                totalBytes = finalTotal,
+                                speedBytesPerSec = smoothedSpeed,
+                            ),
+                        )
+                    }
+
+                    downloadedBytes
+                } catch (error: IOException) {
+                    // OkHttp's call.cancel() unblocks socket reads by throwing IOException; rethrow as
+                    // CancellationException when the coroutine itself was cancelled.
+                    currentCoroutineContext().ensureActive()
+                    throw error
                 }
             }
-
-            if (!emittedAny || downloadedBytes != lastEmitBytes) {
-                val endMs = nowMs()
-                smoothedSpeed = computeSmoothedSpeed(
-                    previousSpeed = smoothedSpeed,
-                    deltaBytes = downloadedBytes - lastSampleBytes,
-                    elapsedMs = endMs - lastSampleMs,
-                )
-                val finalTotal = if (knownTotalBytes >= 0L) knownTotalBytes else downloadedBytes
-                onProgress(
-                    DownloadProgress(
-                        downloadedBytes = downloadedBytes,
-                        totalBytes = finalTotal,
-                        speedBytesPerSec = smoothedSpeed,
-                    ),
-                )
-            }
-
-            downloadedBytes
         } finally {
-            cancelHandle.dispose()
+            streamCompleted.set(true)
+            cancelWatcher.cancel()
         }
     }
 
