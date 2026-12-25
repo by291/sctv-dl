@@ -1,0 +1,513 @@
+import { Dialog } from '@ark-ui/react/dialog';
+import { Portal } from '@ark-ui/react/portal';
+import { useQueryClient } from '@tanstack/react-query';
+import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+import { Calendar, CornerDownLeft, Search, X } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { KeyboardEvent } from 'react';
+
+import { useFavoritesStore } from '../../services/storage/favorites-store.js';
+import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
+import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
+import { CoverImage } from '../../ui/CoverImage.js';
+import {
+  buildQuickJumpGroups,
+  type ActiveWatchContext,
+  type CachedSearchClip,
+  type QuickJumpAction,
+  type QuickJumpItem,
+} from './quick-jump-engine.js';
+import styles from './QuickJumpDialog.module.css';
+
+/**
+ * Props accepted by {@link QuickJumpDialog}.
+ */
+export interface QuickJumpDialogProps {
+  /** Controls modal visibility. */
+  open: boolean;
+  /** Fired when Ark UI or user actions open/close the palette. */
+  onOpenChange: (open: boolean) => void;
+  /** Full programme catalogue loaded at app level. */
+  programmes: readonly Programme[];
+  /** Active WatchView context when currently viewing a programme, or `null` on Home. */
+  watchContext: ActiveWatchContext | null;
+  /** Invoked when the user activates a selectable Quick Jump result. */
+  onSelectAction: (action: QuickJumpAction) => void;
+  /** Optional pinned IDs override for isolated tests (defaults to `useFavoritesStore`). */
+  pinnedIds?: readonly string[] | undefined;
+  /** Optional watch history override for isolated tests (defaults to `useWatchHistoryStore`). */
+  historyEntries?: readonly WatchHistoryEntry[] | undefined;
+}
+
+/**
+ * Collects already-cached broadcast clips from TanStack Query without firing
+ * any network requests, pairing each edition with its cached broadcast date.
+ */
+function readCachedClipsFromQueryClient(
+  queryClient: ReturnType<typeof useQueryClient>,
+  programmes: readonly Programme[],
+): CachedSearchClip[] {
+  const programmeNameById = new Map<string, string>();
+  for (const programme of programmes) {
+    programmeNameById.set(programme.id, programme.name);
+  }
+
+  // Build `(programmeId:dateId) -> isoDate` map from cached `['dates', ...]` queries.
+  const dateLabelMap = new Map<string, string>();
+  const cachedDateQueries = queryClient.getQueriesData<BroadcastDate[]>({
+    queryKey: ['dates'],
+  });
+
+  for (const [queryKey, data] of cachedDateQueries) {
+    if (!Array.isArray(data) || typeof queryKey[1] !== 'string') {
+      continue;
+    }
+
+    const programmeId = queryKey[1];
+    for (const entry of data) {
+      if (entry?.id && entry.date) {
+        dateLabelMap.set(`${programmeId}:${entry.id}`, entry.date);
+      }
+    }
+  }
+
+  const cachedContentQueries = queryClient.getQueriesData<ProgrammeContent[]>({
+    queryKey: ['contents'],
+  });
+
+  const clips: CachedSearchClip[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const [queryKey, data] of cachedContentQueries) {
+    if (
+      !Array.isArray(data) ||
+      typeof queryKey[1] !== 'string' ||
+      typeof queryKey[2] !== 'string'
+    ) {
+      continue;
+    }
+
+    const programmeId = queryKey[1];
+    const dateId = queryKey[2];
+    const programmeName =
+      programmeNameById.get(programmeId) ?? `节目 #${programmeId}`;
+    const broadcastDate = dateLabelMap.get(`${programmeId}:${dateId}`) ?? null;
+
+    for (const content of data) {
+      const dedupeKey = `${programmeId}:${dateId}:${content.id}`;
+      if (seenKeys.has(dedupeKey)) {
+        continue;
+      }
+
+      seenKeys.add(dedupeKey);
+      clips.push({
+        programmeId,
+        programmeName,
+        dateId,
+        broadcastDate,
+        content,
+      });
+    }
+  }
+
+  return clips;
+}
+
+/**
+ * Finds the next enabled item index wrapping around the flattened list,
+ * returning `-1` when no selectable items exist.
+ */
+function findNextEnabledIndex(
+  items: readonly QuickJumpItem[],
+  startIndex: number,
+  step: 1 | -1,
+): number {
+  const count = items.length;
+  if (count === 0) {
+    return -1;
+  }
+
+  for (let offset = 1; offset <= count; offset += 1) {
+    const candidate = (startIndex + step * offset + count) % count;
+    if (!items[candidate]?.disabled) {
+      return candidate;
+    }
+  }
+
+  return -1;
+}
+
+/**
+ * Centered desktop-grade Command Palette (`⌘K` / `/`) built on Ark UI `Dialog`
+ * for instant date jumping, pinyin programme switching, current-edition clip
+ * filtering, and watch-history resumption without interrupting active playback.
+ */
+export function QuickJumpDialog({
+  open,
+  onOpenChange,
+  programmes,
+  watchContext,
+  onSelectAction,
+  pinnedIds: pinnedIdsProp,
+  historyEntries: historyEntriesProp,
+}: QuickJumpDialogProps) {
+  const queryClient = useQueryClient();
+  const listboxId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Select stable store references under React 19 + Zustand v5.
+  const storePinnedIds = useFavoritesStore((state) => state.ids);
+  const storeHistoryEntries = useWatchHistoryStore((state) => state.entries);
+
+  const pinnedIds = pinnedIdsProp ?? storePinnedIds;
+  const historyEntries = historyEntriesProp ?? storeHistoryEntries;
+
+  const [query, setQuery] = useState<string>('');
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+
+  // Reset transient search query whenever the dialog opens fresh.
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIndex(0);
+    }
+  }, [open]);
+
+  // Snapshot TanStack Query's already-cached clips only while the dialog is open.
+  const cachedClips = useMemo(
+    () => (open ? readCachedClipsFromQueryClient(queryClient, programmes) : []),
+    [open, queryClient, programmes],
+  );
+
+  const groups = useMemo(
+    () =>
+      open
+        ? buildQuickJumpGroups({
+            query,
+            programmes,
+            pinnedIds,
+            historyEntries,
+            cachedClips,
+            watchContext,
+          })
+        : [],
+    [open, query, programmes, pinnedIds, historyEntries, cachedClips, watchContext],
+  );
+
+  const flatItems = useMemo(
+    () => groups.flatMap((group) => group.items),
+    [groups],
+  );
+
+  // Resolve a valid enabled active index whenever results change.
+  const resolvedActiveIndex = useMemo(() => {
+    if (flatItems.length === 0) {
+      return -1;
+    }
+
+    const current = flatItems[activeIndex];
+    if (current && !current.disabled) {
+      return activeIndex;
+    }
+
+    return flatItems.findIndex((item) => !item.disabled);
+  }, [flatItems, activeIndex]);
+
+  const activeItem =
+    resolvedActiveIndex >= 0 ? (flatItems[resolvedActiveIndex] ?? null) : null;
+
+  // Keep the highlighted option scrolled into view during keyboard navigation.
+  useEffect(() => {
+    if (!open || !activeItem) {
+      return;
+    }
+
+    const node = optionRefs.current.get(activeItem.id);
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, activeItem]);
+
+  const activateItem = useCallback(
+    (item: QuickJumpItem) => {
+      if (item.disabled) {
+        return;
+      }
+
+      onSelectAction(item.action);
+      onOpenChange(false);
+    },
+    [onSelectAction, onOpenChange],
+  );
+
+  const handleQueryChange = (nextValue: string) => {
+    setQuery(nextValue);
+    setActiveIndex(0);
+  };
+
+  const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const baseIndex = resolvedActiveIndex >= 0 ? resolvedActiveIndex : -1;
+      const nextIndex = findNextEnabledIndex(flatItems, baseIndex, 1);
+      if (nextIndex !== -1) {
+        setActiveIndex(nextIndex);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const baseIndex = resolvedActiveIndex >= 0 ? resolvedActiveIndex : 0;
+      const prevIndex = findNextEnabledIndex(flatItems, baseIndex, -1);
+      if (prevIndex !== -1) {
+        setActiveIndex(prevIndex);
+      }
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      if (activeItem && !activeItem.disabled) {
+        event.preventDefault();
+        activateItem(activeItem);
+      }
+      return;
+    }
+
+    if (event.key === 'Escape' && query.length > 0) {
+      // First Escape clears a non-empty query; second Escape closes via Ark UI.
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery('');
+      setActiveIndex(0);
+    }
+  };
+
+  const hasQuery = query.trim().length > 0;
+  let runningFlatIndex = 0;
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(details) => onOpenChange(details.open)}
+      closeOnEscape={query.length === 0}
+      initialFocusEl={() => inputRef.current}
+      lazyMount
+      unmountOnExit
+    >
+      <Portal>
+        <Dialog.Backdrop className={styles.backdrop} />
+        <Dialog.Positioner className={styles.positioner}>
+          <Dialog.Content className={styles.panel}>
+            <Dialog.Title className={styles.srOnly}>快速跳转搜索</Dialog.Title>
+
+            <div className={styles.inputRow}>
+              <Search
+                size={18}
+                className={styles.searchIcon}
+                aria-hidden="true"
+              />
+
+              <input
+                ref={inputRef}
+                type="text"
+                role="combobox"
+                aria-expanded={open}
+                aria-controls={listboxId}
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  activeItem ? `${listboxId}-${activeItem.id}` : undefined
+                }
+                aria-label="快速跳转搜索"
+                value={query}
+                onChange={(event) => handleQueryChange(event.target.value)}
+                onKeyDown={handleInputKeyDown}
+                placeholder="搜索节目、本期视频，或输入日期（如 xwlb 2025-10-01）…"
+                autoComplete="off"
+                spellCheck={false}
+                className={styles.input}
+              />
+
+              {query.length > 0 ? (
+                <button
+                  type="button"
+                  className={styles.clearButton}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setQuery('');
+                    setActiveIndex(0);
+                    inputRef.current?.focus();
+                  }}
+                  aria-label="清空搜索"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <kbd className={styles.escBadge} aria-hidden="true">
+                  ESC
+                </kbd>
+              )}
+            </div>
+
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label="搜索结果"
+              className={styles.body}
+            >
+              {groups.length === 0 ? (
+                <div className={styles.emptyState}>
+                  <p className={styles.emptyTitle}>未找到匹配结果</p>
+                  <p className={styles.emptyHint}>
+                    试试输入节目拼音首字母（如 xwlb）或日期（如 2025-10-01、昨天）
+                  </p>
+                </div>
+              ) : (
+                groups.map((group) => (
+                  <div
+                    key={group.id}
+                    role="group"
+                    aria-label={group.label}
+                    className={styles.group}
+                  >
+                    <div className={styles.groupHeader} aria-hidden="true">
+                      {group.label}
+                    </div>
+
+                    {group.items.map((item) => {
+                      const itemIndex = runningFlatIndex;
+                      runningFlatIndex += 1;
+                      const isActive = itemIndex === resolvedActiveIndex;
+                      const optionDomId = `${listboxId}-${item.id}`;
+
+                      const rowClasses = [
+                        styles.option,
+                        isActive ? styles.optionActive : '',
+                        item.disabled ? styles.optionDisabled : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+
+                      const badgeClasses = [
+                        styles.badge,
+                        item.badgeTone === 'accent'
+                          ? styles.badgeAccent
+                          : item.badgeTone === 'muted'
+                            ? styles.badgeMuted
+                            : styles.badgeNeutral,
+                      ].join(' ');
+
+                      return (
+                        <div
+                          key={item.id}
+                          id={optionDomId}
+                          ref={(node) => {
+                            if (node) {
+                              optionRefs.current.set(item.id, node);
+                            } else {
+                              optionRefs.current.delete(item.id);
+                            }
+                          }}
+                          role="option"
+                          aria-selected={isActive}
+                          aria-disabled={item.disabled || undefined}
+                          className={rowClasses}
+                          onPointerMove={() => {
+                            if (!item.disabled && activeIndex !== itemIndex) {
+                              setActiveIndex(itemIndex);
+                            }
+                          }}
+                          onMouseDown={(event) => {
+                            // Keep focus inside the combobox input while clicking an option.
+                            event.preventDefault();
+                          }}
+                          onClick={() => activateItem(item)}
+                        >
+                          {item.kind === 'date-jump' ? (
+                            <span
+                              className={styles.dateIconTile}
+                              aria-hidden="true"
+                            >
+                              <Calendar size={17} />
+                            </span>
+                          ) : (
+                            <span
+                              className={
+                                item.kind === 'programme'
+                                  ? styles.programmeThumb
+                                  : styles.clipThumb
+                              }
+                            >
+                              <CoverImage
+                                src={item.coverUrl}
+                                title={item.title}
+                                radius="none"
+                              />
+                            </span>
+                          )}
+
+                          <div className={styles.optionMeta}>
+                            <span className={styles.optionTitle}>
+                              {item.title}
+                            </span>
+                            {item.subtitle && (
+                              <span className={styles.optionSubtitle}>
+                                {item.subtitle}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className={styles.optionTrailing}>
+                            {item.badge && (
+                              <span className={badgeClasses}>{item.badge}</span>
+                            )}
+                            {isActive && !item.disabled && (
+                              <CornerDownLeft
+                                size={14}
+                                className={styles.returnHint}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className={styles.footer} aria-hidden="true">
+              <span className={styles.footerTip}>
+                {hasQuery
+                  ? `共 ${flatItems.length} 条结果`
+                  : '试试：xwlb · 2025-10-01 · 昨天'}
+              </span>
+
+              <div className={styles.footerShortcuts}>
+                <span>
+                  <kbd className={styles.footerKey}>↑</kbd>
+                  <kbd className={styles.footerKey}>↓</kbd> 选择
+                </span>
+                <span>
+                  <kbd className={styles.footerKey}>↵</kbd> 跳转
+                </span>
+                <span>
+                  <kbd className={styles.footerKey}>Esc</kbd> 关闭
+                </span>
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+}

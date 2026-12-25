@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import type { Programme, ProgrammeContent } from '@sctv/core';
-import { describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { scoreTextMatch } from '../src/features/search/pinyin-match.js';
 import { parseSearchQuery } from '../src/features/search/query-parser.js';
@@ -9,6 +12,7 @@ import {
   type ActiveWatchContext,
   type CachedSearchClip,
 } from '../src/features/search/quick-jump-engine.js';
+import { QuickJumpDialog } from '../src/features/search/QuickJumpDialog.js';
 import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
 
 describe('parseSearchQuery', () => {
@@ -349,5 +353,155 @@ describe('buildQuickJumpGroups', () => {
     expect(groups[2]?.items.map((item) => item.title)).toEqual([
       '成都灯会亮点抢先看',
     ]);
+  });
+});
+
+describe('QuickJumpDialog', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  function renderPalette(
+    overrides: Partial<React.ComponentProps<typeof QuickJumpDialog>> = {},
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  ) {
+    const onOpenChange = overrides.onOpenChange ?? vi.fn();
+    const onSelectAction = overrides.onSelectAction ?? vi.fn();
+
+    const utils = render(
+      <QueryClientProvider client={queryClient}>
+        <QuickJumpDialog
+          open={overrides.open ?? true}
+          onOpenChange={onOpenChange}
+          programmes={overrides.programmes ?? ENGINE_PROGRAMMES}
+          pinnedIds={overrides.pinnedIds ?? ['3']}
+          historyEntries={overrides.historyEntries ?? ENGINE_HISTORY}
+          watchContext={overrides.watchContext ?? null}
+          onSelectAction={onSelectAction}
+        />
+      </QueryClientProvider>,
+    );
+
+    return { ...utils, onOpenChange, onSelectAction, queryClient };
+  }
+
+  it('shows default groups when empty, navigates pinyin+date results with Enter, and closes', async () => {
+    const user = userEvent.setup();
+    const { onOpenChange, onSelectAction } = renderPalette();
+
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByRole('combobox');
+
+    expect(within(dialog).getByText('四川超安逸')).toBeInTheDocument();
+    expect(within(dialog).getByText('最近观看')).toBeInTheDocument();
+
+    await user.type(input, 'xwlb 20251001');
+    expect(
+      within(dialog).getByText('四川新闻联播 · 2025-10-01'),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(onSelectAction).toHaveBeenCalledWith({
+      type: 'open-date',
+      programmeId: '1',
+      isoDate: '2025-10-01',
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('uses two-stage Escape (clear query first, then close when empty)', async () => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderPalette();
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, '超安逸');
+    expect(input).toHaveValue('超安逸');
+
+    // First Escape clears the query without closing the dialog.
+    await user.keyboard('{Escape}');
+    expect(input).toHaveValue('');
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    // Second Escape on an empty query closes the dialog.
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('skips disabled unplayable clips during keyboard navigation and ignores clicks on them', async () => {
+    const user = userEvent.setup();
+    const watchContext: ActiveWatchContext = {
+      programmeId: '1',
+      programmeName: '四川新闻联播',
+      dateId: 'd-1',
+      broadcastDate: '2026-12-24',
+      activeVideoId: 'c1',
+      contents: ENGINE_WATCH_CONTENTS,
+    };
+
+    const { onSelectAction } = renderPalette({
+      watchContext,
+      historyEntries: [],
+    });
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, '成都');
+
+    const unavailableOption = screen.getByRole('option', {
+      name: /成都地铁新线开通试运营（失效源）/,
+    });
+    expect(unavailableOption).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(unavailableOption);
+    expect(onSelectAction).not.toHaveBeenCalled();
+
+    // ArrowDown wraps back to the only enabled option (`c1`), skipping `c2`.
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onSelectAction).toHaveBeenCalledWith({
+      type: 'play-clip',
+      programmeId: '1',
+      dateId: 'd-1',
+      videoId: 'c1',
+    });
+  });
+
+  it('surfaces cached clips from TanStack Query without triggering network requests', async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    queryClient.setQueryData<BroadcastDate[]>(['dates', '3', 0], [
+      { id: 'd-3', date: '2026-12-24' },
+    ]);
+    queryClient.setQueryData<ProgrammeContent[]>(['contents', '3', 'd-3', 0], [
+      {
+        id: 'cached-1',
+        title: '天府冰雪嘉年华开幕',
+        coverUrl: 'https://kscgc.scgchc.com/ice.jpg',
+        videoUrl: 'https://fscgc.scgchc.com/ice.mp4',
+        standardVideoUrl: null,
+        pubTime: '2026-12-24 18:10:00',
+        playable: true,
+      },
+    ]);
+
+    const { onSelectAction } = renderPalette(
+      { historyEntries: [] },
+      queryClient,
+    );
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, '冰雪');
+
+    expect(screen.getByText('最新播出')).toBeInTheDocument();
+    expect(screen.getByText('天府冰雪嘉年华开幕')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(onSelectAction).toHaveBeenCalledWith({
+      type: 'play-clip',
+      programmeId: '3',
+      dateId: 'd-3',
+      videoId: 'cached-1',
+    });
   });
 });
