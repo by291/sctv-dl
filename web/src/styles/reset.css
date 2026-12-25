@@ -104,6 +104,13 @@ a {
   border: 0;
 }
 
+/* Smooth short cross-fade when toggling light/dark theme via View Transitions */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

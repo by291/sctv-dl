@@ -361,6 +361,7 @@
 .playingTag {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 18px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
@@ -368,6 +369,44 @@
   font-weight: var(--weight-semibold);
   color: var(--accent);
   background-color: var(--accent-soft);
+}
+
+.playingBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 9px;
+}
+
+.playingBar {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background-color: currentColor;
+  transform-origin: bottom center;
+  animation: playing-eq 920ms ease-in-out infinite;
+}
+
+.playingBar:nth-child(1) {
+  animation-delay: 0ms;
+}
+
+.playingBar:nth-child(2) {
+  animation-delay: 220ms;
+}
+
+.playingBar:nth-child(3) {
+  animation-delay: 420ms;
+}
+
+@keyframes playing-eq {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
 .progressText {

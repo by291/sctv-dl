@@ -471,7 +471,14 @@ export function EpisodesSection({
                       <span className={styles.pubTime}>{formattedPubTime}</span>
                     )}
                     {isActive ? (
-                      <span className={styles.playingTag}>播放中</span>
+                      <span className={styles.playingTag}>
+                        <span className={styles.playingBars} aria-hidden="true">
+                          <span className={styles.playingBar} />
+                          <span className={styles.playingBar} />
+                          <span className={styles.playingBar} />
+                        </span>
+                        <span>播放中</span>
+                      </span>
                     ) : (
                       progress?.statusLabel && (
                         <span

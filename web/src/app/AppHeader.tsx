@@ -1,4 +1,5 @@
 import { History, Moon, Play, Search, Sun } from 'lucide-react';
+import { flushSync } from 'react-dom';
 
 import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import type { UserTheme } from '../services/storage/preferences-store.js';
@@ -71,7 +72,31 @@ export function AppHeader({
       return;
     }
 
-    updatePreferences({ theme: theme === 'dark' ? 'light' : 'dark' });
+    const nextTheme: UserTheme = theme === 'dark' ? 'light' : 'dark';
+    const applyTheme = () => {
+      flushSync(() => {
+        updatePreferences({ theme: nextTheme });
+      });
+      document.documentElement.dataset.theme = nextTheme;
+    };
+
+    const docWithTransition = document as Document & {
+      startViewTransition?: (callback: () => void) => unknown;
+    };
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (
+      !prefersReducedMotion &&
+      typeof docWithTransition.startViewTransition === 'function'
+    ) {
+      docWithTransition.startViewTransition(applyTheme);
+      return;
+    }
+
+    updatePreferences({ theme: nextTheme });
   };
 
   return (
