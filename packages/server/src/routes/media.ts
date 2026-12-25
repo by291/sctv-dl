@@ -10,6 +10,8 @@ import {
   toAsciiFallbackFilename,
 } from '@sctv/core';
 
+import { cancelBodySafely, isTimeoutError } from '../upstream/stream-utils.js';
+
 const FORWARDED_REQUEST_HEADERS = ['range', 'if-range'] as const;
 
 // Explicit response header allowlist prevents upstream cookies, redirect targets,
@@ -33,21 +35,6 @@ const LEADING_ASCII_DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})_(.*)\.mp4$/s;
 export interface MediaRoutesDependencies {
   /** Custom `fetch` implementation used for upstream media requests (primarily for tests). */
   fetchImpl?: typeof fetch;
-}
-
-/**
- * Cancels an upstream response body without letting teardown errors mask the response.
- */
-async function cancelBodySafely(body: ReadableStream<Uint8Array> | null): Promise<void> {
-  if (body === null) {
-    return;
-  }
-
-  try {
-    await body.cancel();
-  } catch {
-    // Ignore secondary stream cancellation failures.
-  }
 }
 
 /**
@@ -319,13 +306,7 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
     } catch (error) {
       cleanupAbortListener();
 
-      const isTimeout =
-        (typeof DOMException !== 'undefined' &&
-          error instanceof DOMException &&
-          error.name === 'TimeoutError') ||
-        (error instanceof Error && error.name === 'TimeoutError');
-
-      if (isTimeout) {
+      if (isTimeoutError(error)) {
         return c.json(
           toApiErrorPayload(
             new ProgrammeFailure('timeout', '上游媒体请求超时', { cause: error }),

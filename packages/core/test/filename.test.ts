@@ -2,14 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAXIMUM_FILENAME_UTF8_BYTES,
-  MEDIA_REFERER,
-  exportAria2Input,
-  exportCurlScript,
-  exportRawUrls,
   sanitizeVideoFilename,
   toAsciiFallbackFilename,
 } from '../src/index.js';
-import type { DownloadExportItem } from '../src/index.js';
 
 const encoder = new TextEncoder();
 
@@ -74,7 +69,6 @@ describe('sanitizeVideoFilename', () => {
     expect(filename.endsWith('.mp4')).toBe(true);
     expect(encoder.encode(filename).length).toBeLessThanOrEqual(180);
     expect(filename).not.toContain('\uFFFD');
-    // Every remaining emoji must be a complete surrogate pair (length % 2 === 0 on the emoji body).
     const body = filename.slice('2026-12-24_'.length, -'.mp4'.length);
     expect([...body].every((char) => char === '🎬')).toBe(true);
   });
@@ -86,7 +80,6 @@ describe('sanitizeVideoFilename', () => {
     expect(filename).not.toContain('\uFFFD');
     expect(/[\uD800-\uDFFF]/.test(filename)).toBe(false);
 
-    // Unpaired surrogates adjacent to edge dots must be removed before dot trimming.
     expect(sanitizeVideoFilename('\uD800.abc')).toBe('abc.mp4');
     expect(sanitizeVideoFilename('abc.\uDC00')).toBe('abc.mp4');
   });
@@ -103,92 +96,5 @@ describe('toAsciiFallbackFilename', () => {
     expect(toAsciiFallbackFilename('2026-12-24')).toBe('2026-12-24_video.mp4');
     expect(toAsciiFallbackFilename()).toBe('video.mp4');
     expect(toAsciiFallbackFilename('2026/12/24', '../id?1')).toBe('20261224_id1.mp4');
-  });
-});
-
-describe('download exporters', () => {
-  const sampleItems: readonly DownloadExportItem[] = [
-    {
-      id: '2136054622989758465',
-      title: '四川新闻联播\n第二行',
-      date: '2026-12-24',
-      videoUrl: 'https://fscgc.scgchc.com/NewsMedia/a.mp4\r\n  dir=/evil',
-    },
-    {
-      id: '2136054622989758466',
-      title: "'; $(rm -rf /) `whoami`",
-      date: null,
-      videoUrl: 'https://fscgc.sctv-tf.com/NewsMedia/b.mp4',
-    },
-  ];
-
-  describe('exportAria2Input', () => {
-    it('outputs URL followed by Referer header and sanitized out filename, stripping newlines', () => {
-      const output = exportAria2Input(sampleItems);
-
-      expect(output).toBe(
-        [
-          'https://fscgc.scgchc.com/NewsMedia/a.mp4  dir=/evil',
-          `  header=Referer: ${MEDIA_REFERER}`,
-          '  out=2026-12-24_四川新闻联播第二行.mp4',
-          'https://fscgc.sctv-tf.com/NewsMedia/b.mp4',
-          `  header=Referer: ${MEDIA_REFERER}`,
-          "  out='; $(rm -rf ) `whoami`.mp4",
-        ].join('\n'),
-      );
-      expect(output).not.toContain('\n  dir=/evil');
-    });
-
-    it('returns an empty string when given no items', () => {
-      expect(exportAria2Input([])).toBe('');
-    });
-  });
-
-  describe('exportCurlScript', () => {
-    it('starts with bash strict header, uses curl resume flags, Referer header, and POSIX single-quote escaping', () => {
-      const script = exportCurlScript(sampleItems);
-
-      expect(script.startsWith('#!/usr/bin/env bash\nset -euo pipefail')).toBe(true);
-      expect(script).toContain('curl -L --fail --continue-at -');
-      expect(script).toContain(`-H 'Referer: ${MEDIA_REFERER}'`);
-
-      // Single-quote in title `'; $(rm -rf /) `whoami`` must be escaped as `'\''`,
-      // keeping `$(...)` and backticks inside single-quoted string segments.
-      expect(script).toContain("-o ''\\''; $(rm -rf ) `whoami`.mp4'");
-      // Option terminator `--` must appear before the single-quoted target URL.
-      expect(script).toContain("-- 'https://fscgc.sctv-tf.com/NewsMedia/b.mp4'");
-
-      const curlLines = script
-        .split('\n')
-        .filter((line) => line.startsWith('curl '));
-      expect(curlLines).toHaveLength(2);
-
-      // Verify `--` precedes the final quoted URL and no unescaped $(, backticks,
-      // or semicolons appear outside single-quoted arguments.
-      // Strip POSIX escaped single-quote sequences (`'\''`) before removing `'...'` spans.
-      for (const line of curlLines) {
-        expect(line).toMatch(/ -- '.*'$/);
-        const outsideSingleQuotes = line.replaceAll("'\\''", '').replace(/'[^']*'/g, '');
-        expect(outsideSingleQuotes).not.toContain('$(');
-        expect(outsideSingleQuotes).not.toContain('`');
-        expect(outsideSingleQuotes).not.toContain(';');
-      }
-    });
-
-    it('emits a valid header-only bash script when given no items', () => {
-      expect(exportCurlScript([])).toBe('#!/usr/bin/env bash\nset -euo pipefail\n');
-    });
-  });
-
-  describe('exportRawUrls', () => {
-    it('joins sanitized single-line URLs with newlines', () => {
-      expect(exportRawUrls(sampleItems)).toBe(
-        [
-          'https://fscgc.scgchc.com/NewsMedia/a.mp4  dir=/evil',
-          'https://fscgc.sctv-tf.com/NewsMedia/b.mp4',
-        ].join('\n'),
-      );
-      expect(exportRawUrls([])).toBe('');
-    });
   });
 });

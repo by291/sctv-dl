@@ -11,6 +11,8 @@ import {
   validateEntityId,
 } from '@sctv/core';
 
+import { cancelBodySafely, isTimeoutError } from './stream-utils.js';
+
 const CONTENT_LENGTH_PATTERN = /^\d+$/;
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -26,30 +28,6 @@ export interface ProgrammeClientOptions {
   timeoutMs?: number;
   /** Maximum buffered response size in bytes; defaults to {@link MAXIMUM_METADATA_BODY_BYTES}. */
   maxBodyBytes?: number;
-}
-
-function isTimeoutError(error: unknown): boolean {
-  return (
-    (typeof DOMException !== 'undefined' &&
-      error instanceof DOMException &&
-      error.name === 'TimeoutError') ||
-    (error instanceof Error && error.name === 'TimeoutError')
-  );
-}
-
-/**
- * Cancels a response body without letting teardown errors mask the primary failure.
- */
-async function cancelBodySafely(body: ReadableStream<Uint8Array> | null): Promise<void> {
-  if (body === null) {
-    return;
-  }
-
-  try {
-    await body.cancel();
-  } catch {
-    // Ignore secondary stream cancellation failures.
-  }
 }
 
 /**

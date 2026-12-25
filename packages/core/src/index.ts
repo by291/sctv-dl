@@ -41,10 +41,3 @@ export {
   sanitizeVideoFilename,
   toAsciiFallbackFilename,
 } from './filename.js';
-
-export {
-  exportAria2Input,
-  exportCurlScript,
-  exportRawUrls,
-} from './exporters.js';
-export type { DownloadExportItem } from './exporters.js';
