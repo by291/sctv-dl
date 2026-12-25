@@ -48,9 +48,9 @@ import {
   useWatchHistoryStore,
 } from '../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../services/storage/watch-history-store.js';
-import { Skeleton } from '../ui/Skeleton.js';
 import { AppToaster } from '../ui/Toaster.js';
 import { AppHeader } from './AppHeader.js';
+import { WatchRouteSkeleton } from './WatchRouteSkeleton.js';
 import {
   HOME_PATH,
   WATCH_ROUTE_PATTERN,
@@ -78,26 +78,6 @@ function getErrorMessage(error: unknown, fallback: string): string {
   }
 
   return fallback;
-}
-
-function WatchRouteSkeleton() {
-  return (
-    <main
-      style={{
-        maxWidth: 'var(--container-max)',
-        margin: '0 auto',
-        padding: 'var(--space-6)',
-        display: 'grid',
-        gap: 'var(--space-4)',
-      }}
-      aria-label="正在加载观看页"
-      role="status"
-    >
-      <Skeleton width="280px" height="32px" radius="pill" />
-      <Skeleton width="100%" height="44px" radius="pill" />
-      <Skeleton width="100%" height="440px" radius="lg" />
-    </main>
-  );
 }
 
 interface WatchRouteViewProps {
