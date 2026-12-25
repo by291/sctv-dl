@@ -5,4 +5,5 @@ plugins {
 
 dependencies {
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.pinyin4j)
 }
