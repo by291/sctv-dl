@@ -16,10 +16,7 @@ import { sanitizeVideoFilename } from '@sctv/core';
 import type { ProgrammeContent } from '@sctv/core';
 
 import { WatchView } from '../src/app/WatchView.js';
-import {
-  dispatchPacedDownloads,
-  triggerTextFileDownload,
-} from '../src/features/downloads/download-utils.js';
+import { dispatchPacedDownloads } from '../src/features/downloads/download-utils.js';
 import { CinemaPlayer } from '../src/features/player/CinemaPlayer.js';
 import type {
   CinemaPlayerFactory,
@@ -281,41 +278,6 @@ describe('download utilities', () => {
     });
     expect(clickedDownloads).toHaveLength(1);
     cancel();
-  });
-
-  it('defers URL.revokeObjectURL by 1000ms after triggering a Blob download', () => {
-    vi.useFakeTimers();
-
-    const originalCreateObjectURL = URL.createObjectURL;
-    const originalRevokeObjectURL = URL.revokeObjectURL;
-    URL.createObjectURL = vi.fn(() => 'blob:sctv-deferred-test');
-    const revokeSpy = vi.fn();
-    URL.revokeObjectURL = revokeSpy;
-    const clickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {});
-
-    try {
-      triggerTextFileDownload('echo test', 'sctv.sh', 'text/x-shellscript');
-
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(revokeSpy).not.toHaveBeenCalled();
-
-      act(() => {
-        vi.advanceTimersByTime(999);
-      });
-      expect(revokeSpy).not.toHaveBeenCalled();
-
-      act(() => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(revokeSpy).toHaveBeenCalledTimes(1);
-      expect(revokeSpy).toHaveBeenCalledWith('blob:sctv-deferred-test');
-    } finally {
-      URL.createObjectURL = originalCreateObjectURL;
-      URL.revokeObjectURL = originalRevokeObjectURL;
-      vi.useRealTimers();
-    }
   });
 });
 

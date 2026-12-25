@@ -75,27 +75,3 @@ export function dispatchPacedDownloads(
     }
   };
 }
-
-const OBJECT_URL_REVOKE_DELAY_MS = 1_000;
-
-/**
- * Downloads generated plain-text content (`.txt` / `.sh`) using a temporary
- * Blob URL and defers revocation so Safari/WebKit and Firefox finish reading
- * the download stream before the URL is invalidated.
- */
-export function triggerTextFileDownload(
-  content: string,
-  filename: string,
-  mimeType = 'text/plain;charset=utf-8',
-): void {
-  const blob = new Blob([content], { type: mimeType });
-  const objectUrl = URL.createObjectURL(blob);
-
-  try {
-    triggerBrowserDownload(objectUrl, filename);
-  } finally {
-    window.setTimeout(() => {
-      URL.revokeObjectURL(objectUrl);
-    }, OBJECT_URL_REVOKE_DELAY_MS);
-  }
-}
