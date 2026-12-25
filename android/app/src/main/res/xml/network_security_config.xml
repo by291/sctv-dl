@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Enforce HTTPS globally while permitting cleartext HTTP strictly for sctv-tf.com
+    (and subdomains such as h264.sctv-tf.com) to support legacy 2017 programme archives.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">sctv-tf.com</domain>
+    </domain-config>
+</network-security-config>

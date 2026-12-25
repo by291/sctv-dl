@@ -1,0 +1,25 @@
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+build/
+build-logic/.gradle/
+build-logic/build/
+build-logic/convention/build/
+
+# Local machine SDK configuration (must never be committed)
+local.properties
+
+# Android Studio / IntelliJ artifacts
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing & crash dumps
+*.jks
+*.keystore
+*.hprof
+
+# OS metadata
+.DS_Store
