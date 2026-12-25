@@ -1,8 +1,12 @@
+import type { Programme } from '@sctv/core';
+import clsx from 'clsx';
 import { Pin, Play, Tv } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import type { Programme } from '@sctv/core';
 
+import { prefersReducedMotion } from '../../shared/motion.js';
+import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
 import { CoverImage } from '../../ui/CoverImage.js';
+import { SectionHeader } from '../../ui/SectionHeader.js';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { StateView } from '../../ui/StateView.js';
 import styles from './ProgrammeGallery.module.css';
@@ -18,9 +22,9 @@ export interface ProgrammeGalleryProps {
   /** Full catalogue list returned by `/api/v1/programmes`. */
   programmes: Programme[];
   /** Pinned programme IDs floated cleanly to the front of the gallery. */
-  favoriteIds: string[];
+  pinnedIds: string[];
   /** Callback fired when clicking a card's top-right pin toggle. */
-  onToggleFavorite: (programmeId: string) => void;
+  onTogglePin: (programmeId: string) => void;
   /** Callback fired when selecting a programme card to browse/watch. */
   onSelectProgramme: (programme: Programme) => void;
   /** Shows shimmering poster skeletons while fetching metadata. */
@@ -32,39 +36,27 @@ export interface ProgrammeGalleryProps {
 }
 
 /**
- * Frameless 5-column 16:9 poster gallery (`全部节目`) with pure pin-to-top
- * ordering (no separate favorites tab), hover play overlays, skeletons, and
- * recovery states.
+ * Frameless 5-column 16:9 poster gallery (`节目广场`) with pin-to-top
+ * ordering, smooth WAAPI FLIP reordering, hover play overlays, and recovery states.
  */
 export function ProgrammeGallery({
   programmes,
-  favoriteIds,
-  onToggleFavorite,
+  pinnedIds,
+  onTogglePin,
   onSelectProgramme,
   loading = false,
   error = null,
   onRetry,
 }: ProgrammeGalleryProps) {
-  const pinnedSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const cardNodesRef = useRef<Map<string, HTMLElement>>(new Map());
   const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const movedProgrammeIdRef = useRef<string | null>(null);
 
-  const displayedProgrammes = useMemo(() => {
-    const pinnedMatches: Programme[] = [];
-    const regularMatches: Programme[] = [];
-
-    for (const programme of programmes) {
-      if (pinnedSet.has(programme.id)) {
-        pinnedMatches.push(programme);
-      } else {
-        regularMatches.push(programme);
-      }
-    }
-
-    // Stable partition ensures pinned programmes lead while preserving catalogue order.
-    return [...pinnedMatches, ...regularMatches];
-  }, [programmes, pinnedSet]);
+  const displayedProgrammes = useMemo(
+    () => orderProgrammesWithPins(programmes, pinnedSet),
+    [programmes, pinnedSet],
+  );
 
   const orderSignature = useMemo(
     () => displayedProgrammes.map((programme) => programme.id).join(','),
@@ -83,11 +75,7 @@ export function ProgrammeGallery({
     prevRectsRef.current = new Map();
     movedProgrammeIdRef.current = null;
 
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (prefersReducedMotion()) {
       return;
     }
 
@@ -139,10 +127,8 @@ export function ProgrammeGallery({
 
     prevRectsRef.current = snapshot;
     movedProgrammeIdRef.current = programmeId;
-    onToggleFavorite(programmeId);
+    onTogglePin(programmeId);
   };
-
-  const countLabel = `${programmes.length}`;
 
   const renderContent = () => {
     if (loading) {
@@ -202,7 +188,7 @@ export function ProgrammeGallery({
                 }
               }}
               data-programme-id={programme.id}
-              data-favorite={isPinned ? 'true' : 'false'}
+              data-pinned={isPinned ? 'true' : 'false'}
               className={styles.card}
             >
               <button
@@ -236,11 +222,10 @@ export function ProgrammeGallery({
 
               <button
                 type="button"
-                className={
-                  isPinned
-                    ? `${styles.pinButton} ${styles.pinButtonActive}`
-                    : styles.pinButton
-                }
+                className={clsx(
+                  styles.pinButton,
+                  isPinned && styles.pinButtonActive,
+                )}
                 aria-pressed={isPinned}
                 aria-label={
                   isPinned
@@ -266,17 +251,11 @@ export function ProgrammeGallery({
 
   return (
     <section className={styles.section} aria-labelledby="programme-gallery-title">
-      <div className={styles.header}>
-        <div className={styles.titleRow}>
-          <span className={styles.accentBar} aria-hidden="true" />
-          <h2 id="programme-gallery-title" className={styles.heading}>
-            节目广场
-          </h2>
-          {!loading && !error && (
-            <span className={styles.countPill}>{countLabel}</span>
-          )}
-        </div>
-      </div>
+      <SectionHeader
+        title="节目广场"
+        titleId="programme-gallery-title"
+        count={!loading && !error ? programmes.length : undefined}
+      />
 
       {renderContent()}
     </section>

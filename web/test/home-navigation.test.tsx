@@ -237,7 +237,7 @@ describe('HomeView', () => {
       <HomeView
         programmes={SAMPLE_PROGRAMMES}
         historyEntries={[entry]}
-        favoriteIds={[]}
+        pinnedIds={[]}
         onSelectProgramme={vi.fn()}
         onResumeHistory={onResumeHistory}
       />,
@@ -256,14 +256,14 @@ describe('HomeView', () => {
   it('pins starred programmes first without a separate favorites tab and handles pin toggle and card click', async () => {
     const user = userEvent.setup();
     const onSelectProgramme = vi.fn();
-    const onToggleFavorite = vi.fn();
+    const onTogglePin = vi.fn();
 
     render(
       <HomeView
         programmes={SAMPLE_PROGRAMMES}
         historyEntries={[]}
-        favoriteIds={['4', '2']}
-        onToggleFavorite={onToggleFavorite}
+        pinnedIds={['4', '2']}
+        onTogglePin={onTogglePin}
         onSelectProgramme={onSelectProgramme}
         onResumeHistory={vi.fn()}
       />,
@@ -277,7 +277,7 @@ describe('HomeView', () => {
     expect(screen.queryByRole('button', { name: /我的收藏/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '置顶 四川新闻联播' }));
-    expect(onToggleFavorite).toHaveBeenCalledWith('1');
+    expect(onTogglePin).toHaveBeenCalledWith('1');
 
     await user.click(screen.getByRole('button', { name: '观看 今日视点' }));
     expect(onSelectProgramme).toHaveBeenCalledWith(SAMPLE_PROGRAMMES[1]);
@@ -322,7 +322,7 @@ describe('HomeView', () => {
         <HomeView
           programmes={SAMPLE_PROGRAMMES.slice(0, 2)}
           historyEntries={[]}
-          favoriteIds={['2']}
+          pinnedIds={['2']}
           onSelectProgramme={vi.fn()}
           onPlayContent={onPlayContent}
           onResumeHistory={vi.fn()}
@@ -373,7 +373,7 @@ describe('HomeView', () => {
         programmes={[]}
         loading
         historyEntries={[]}
-        favoriteIds={[]}
+        pinnedIds={[]}
         onSelectProgramme={vi.fn()}
         onResumeHistory={vi.fn()}
       />,
@@ -387,7 +387,7 @@ describe('HomeView', () => {
         error="网络超时"
         onRetry={onRetry}
         historyEntries={[]}
-        favoriteIds={[]}
+        pinnedIds={[]}
         onSelectProgramme={vi.fn()}
         onResumeHistory={vi.fn()}
       />,

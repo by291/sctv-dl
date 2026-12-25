@@ -1,18 +1,24 @@
 import { QueryClientContext, useQueries } from '@tanstack/react-query';
-import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+import type { Programme, ProgrammeContent } from '@sctv/core';
+import clsx from 'clsx';
+import Autoplay from 'embla-carousel-autoplay';
+import useEmblaCarousel from 'embla-carousel-react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { programmeApi } from '../../services/api/programme-api.js';
+import { programmeKeys } from '../../services/api/programme-queries.js';
+import { formatPublishTime } from '../../shared/format-time.js';
+import { prefersReducedMotion } from '../../shared/motion.js';
+import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
 import { CoverImage } from '../../ui/CoverImage.js';
 import { Skeleton } from '../../ui/Skeleton.js';
-import { buildDateIndex } from '../dates/date-index.js';
+import { buildDateIndex, getLatestBroadcastDate } from '../dates/date-index.js';
 import styles from './LatestSpotlightCarousel.module.css';
 
 const MAX_FEATURED_PROGRAMMES = 4;
 const MAX_SIDE_CLIPS = 3;
 const AUTOPLAY_INTERVAL_MS = 6_500;
-const SLIDE_TRANSITION_MS = 520;
 
 /** Target payload emitted when jumping directly into a carousel video. */
 export interface CarouselPlayTarget {
@@ -47,20 +53,6 @@ interface ResolvedSlide {
   loading: boolean;
 }
 
-function formatShortTime(pubTime: string | null): string | null {
-  if (!pubTime) {
-    return null;
-  }
-
-  const trimmed = pubTime.trim();
-  const match = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/.exec(trimmed);
-  if (match) {
-    return `${match[2]}-${match[3]} ${match[4]}`;
-  }
-
-  return trimmed || null;
-}
-
 function pickLeadAndSideClips(contents: readonly ProgrammeContent[]): {
   lead: ProgrammeContent | null;
   sideClips: ProgrammeContent[];
@@ -79,29 +71,9 @@ function pickLeadAndSideClips(contents: readonly ProgrammeContent[]): {
   return { lead, sideClips };
 }
 
-function resolveLatestEdition(
-  dates: readonly BroadcastDate[],
-): BroadcastDate | null {
-  if (dates.length === 0) {
-    return null;
-  }
-
-  const index = buildDateIndex(dates);
-  const latestDate = index.latestDate;
-  return (
-    (latestDate ? index.byDate.get(latestDate)?.[0] : null) ??
-    dates[0] ??
-    null
-  );
-}
-
 /**
- * Inner query-powered horizontal infinite carousel mounted only when a
+ * Embla-powered infinite horizontal spotlight carousel mounted only when a
  * TanStack `QueryClient` is present in context.
- *
- * Uses leading & trailing clones (`[clone(N-1), 0, ..., N-1, clone(0)]`) so
- * both forward and backward wrapping glide smoothly in the intended horizontal
- * direction instead of rewinding across all slides.
  */
 function LatestSpotlightCarouselInner({
   programmes,
@@ -110,32 +82,20 @@ function LatestSpotlightCarouselInner({
   onSelectProgramme,
   onPlayContent,
 }: LatestSpotlightCarouselProps) {
-  // Index 1 corresponds to real slide 0 when clones are active (`slideCount > 1`).
-  const [trackIndex, setTrackIndex] = useState(1);
-  const [animate, setAnimate] = useState(true);
-  const [isPaused, setIsPaused] = useState(false);
-  const resetTimerRef = useRef<number | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
-  // Feature pinned programmes first, filling up to 4 slides from catalogue order.
-  const featuredProgrammes = useMemo(() => {
-    const pinnedSet = new Set(pinnedIds);
-    const pinned: Programme[] = [];
-    const defaults: Programme[] = [];
-
-    for (const programme of programmes) {
-      if (pinnedSet.has(programme.id)) {
-        pinned.push(programme);
-      } else {
-        defaults.push(programme);
-      }
-    }
-
-    return [...pinned, ...defaults].slice(0, MAX_FEATURED_PROGRAMMES);
-  }, [programmes, pinnedIds]);
+  const featuredProgrammes = useMemo(
+    () =>
+      orderProgrammesWithPins(programmes, pinnedIds).slice(
+        0,
+        MAX_FEATURED_PROGRAMMES,
+      ),
+    [programmes, pinnedIds],
+  );
 
   const dateQueries = useQueries({
     queries: featuredProgrammes.map((programme) => ({
-      queryKey: ['dates', programme.id, 0] as const,
+      queryKey: programmeKeys.dates(programme.id, 0),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         programmeApi.getDates(programme.id, { signal }),
       staleTime: 60_000,
@@ -145,7 +105,7 @@ function LatestSpotlightCarouselInner({
   const latestEditions = useMemo(
     () =>
       dateQueries.map((query) =>
-        query.data ? resolveLatestEdition(query.data) : null,
+        query.data ? getLatestBroadcastDate(buildDateIndex(query.data)) : null,
       ),
     [dateQueries],
   );
@@ -155,7 +115,7 @@ function LatestSpotlightCarouselInner({
       const latest = latestEditions[index] ?? null;
 
       return {
-        queryKey: ['contents', programme.id, latest?.id ?? null, 0] as const,
+        queryKey: programmeKeys.contents(programme.id, latest?.id ?? null, 0),
         enabled: Boolean(latest?.id),
         queryFn: ({ signal }: { signal: AbortSignal }) =>
           programmeApi.getContents(programme.id, latest!.id, { signal }),
@@ -218,358 +178,316 @@ function LatestSpotlightCarouselInner({
 
   const slideCount = slides.length;
   const canNavigate = slideCount > 1;
-  const maxTrackIndex = canNavigate ? slideCount + 1 : 0;
-  const clampedTrackIndex = canNavigate
-    ? Math.max(0, Math.min(trackIndex, maxTrackIndex))
-    : 0;
-  const activeDotIndex = !canNavigate
-    ? 0
-    : (((clampedTrackIndex - 1) % slideCount) + slideCount) % slideCount;
+  const activeIndex =
+    slideCount > 0 ? Math.min(selectedIndex, slideCount - 1) : 0;
 
-  // Bookend the track with clones of the last and first slides for seamless
-  // bidirectional infinite horizontal sliding.
-  const renderedSlides = useMemo(() => {
-    if (!canNavigate) {
-      return slides;
+  const autoplayPlugin = useMemo(
+    () =>
+      Autoplay({
+        delay: AUTOPLAY_INTERVAL_MS,
+        playOnInit: !prefersReducedMotion(),
+        stopOnInteraction: false,
+        stopOnMouseEnter: true,
+        stopOnFocusIn: true,
+      }),
+    [],
+  );
+
+  const [emblaRef, emblaApi] = useEmblaCarousel(
+    {
+      loop: canNavigate,
+      align: 'start',
+      duration: 24,
+    },
+    canNavigate ? [autoplayPlugin] : [],
+  );
+
+  useEffect(() => {
+    if (!emblaApi) {
+      return;
     }
 
-    return [slides[slideCount - 1]!, ...slides, slides[0]!];
-  }, [slides, canNavigate, slideCount]);
+    const syncSelected = () => {
+      setSelectedIndex(emblaApi.selectedScrollSnap());
+    };
 
-  const snapIfOnClone = useCallback(
+    syncSelected();
+    emblaApi.on('select', syncSelected);
+    emblaApi.on('reInit', syncSelected);
+
+    return () => {
+      emblaApi.off('select', syncSelected);
+      emblaApi.off('reInit', syncSelected);
+    };
+  }, [emblaApi]);
+
+  // Re-initialize Embla cleanly when the slide set grows or reorders.
+  const slideSignature = slides.map((slide) => slide.programme.id).join(',');
+  useEffect(() => {
+    emblaApi?.reInit();
+  }, [emblaApi, slideSignature]);
+
+  const handleStep = useCallback(
+    (delta: -1 | 1) => {
+      if (!canNavigate) {
+        return;
+      }
+
+      if (emblaApi) {
+        if (delta < 0) {
+          emblaApi.scrollPrev();
+        } else {
+          emblaApi.scrollNext();
+        }
+      } else {
+        setSelectedIndex((prev) => (prev + delta + slideCount) % slideCount);
+      }
+    },
+    [canNavigate, emblaApi, slideCount],
+  );
+
+  const handleJumpTo = useCallback(
     (index: number) => {
       if (!canNavigate) {
         return;
       }
 
-      if (resetTimerRef.current !== null) {
-        window.clearTimeout(resetTimerRef.current);
-        resetTimerRef.current = null;
+      if (emblaApi) {
+        emblaApi.scrollTo(index);
       }
-
-      if (index === slideCount + 1) {
-        setAnimate(false);
-        setTrackIndex(1);
-      } else if (index === 0) {
-        setAnimate(false);
-        setTrackIndex(slideCount);
-      }
+      setSelectedIndex(index);
     },
-    [canNavigate, slideCount],
+    [canNavigate, emblaApi],
   );
 
-  // Re-enable smooth slide animation on the frame after an invisible clone snap.
-  useEffect(() => {
-    if (animate) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      setAnimate(true);
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, [animate]);
-
-  // Fallback snap timer if transitionend is suppressed (e.g. reduced motion / background tab).
-  useEffect(() => {
-    if (
-      !canNavigate ||
-      (clampedTrackIndex !== 0 && clampedTrackIndex !== slideCount + 1)
-    ) {
-      return;
-    }
-
-    resetTimerRef.current = window.setTimeout(() => {
-      snapIfOnClone(clampedTrackIndex);
-    }, SLIDE_TRANSITION_MS + 60);
-
-    return () => {
-      if (resetTimerRef.current !== null) {
-        window.clearTimeout(resetTimerRef.current);
-        resetTimerRef.current = null;
-      }
-    };
-  }, [canNavigate, clampedTrackIndex, slideCount, snapIfOnClone]);
-
-  const stepSlide = useCallback(
-    (delta: 1 | -1) => {
-      if (!canNavigate) {
-        return;
-      }
-
-      setAnimate(true);
-      setTrackIndex((prev) => {
-        // Recover immediately if the user clicks rapidly while already on a clone.
-        if (prev >= slideCount + 1) {
-          return delta > 0 ? 2 : slideCount;
-        }
-        if (prev <= 0) {
-          return delta > 0 ? 1 : slideCount - 1;
-        }
-
-        return prev + delta;
-      });
-    },
-    [canNavigate, slideCount],
-  );
-
-  // Forward-only horizontal autoplay.
-  useEffect(() => {
-    if (!canNavigate || isPaused) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      stepSlide(1);
-    }, AUTOPLAY_INTERVAL_MS);
-
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [canNavigate, isPaused, stepSlide]);
-
-  if (loading) {
+  if (loading && programmes.length === 0) {
     return (
-      <section className={styles.section} aria-label="最新播出加载中">
-        <Skeleton width="100%" height={304} radius="lg" />
+      <section className={styles.section} aria-label="最新播出">
+        <div className={styles.stageWrap} aria-hidden="true">
+          <div className={styles.slideGrid}>
+            <Skeleton aspectRatio="16 / 9" radius="md" />
+            <div className={styles.leadInfo}>
+              <Skeleton width={120} height={22} radius="pill" />
+              <Skeleton width="90%" height={28} radius="sm" />
+              <Skeleton width="62%" height={22} radius="sm" />
+              <Skeleton width={140} height={38} radius="pill" />
+            </div>
+            <div className={styles.sideQueue}>
+              {Array.from({ length: MAX_SIDE_CLIPS }, (_, idx) => (
+                <div key={idx} className={styles.sideRowSkeleton}>
+                  <Skeleton width={92} aspectRatio="16 / 9" radius="sm" />
+                  <div className={styles.sideRowSkeletonText}>
+                    <Skeleton width="92%" height={13} radius="sm" />
+                    <Skeleton width="55%" height={11} radius="sm" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </section>
     );
   }
 
-  if (slideCount === 0) {
+  if (slides.length === 0) {
     return null;
   }
-
-  const handleSelectDot = (index: number) => {
-    setAnimate(true);
-    setTrackIndex(canNavigate ? index + 1 : 0);
-  };
 
   return (
     <section
       className={styles.section}
       aria-label="最新播出"
       aria-roledescription="carousel"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onFocusCapture={() => setIsPaused(true)}
-      onBlurCapture={() => setIsPaused(false)}
     >
       <div className={styles.stageWrap}>
-        <div
-          className={
-            animate
-              ? `${styles.track} ${styles.trackAnimated}`
-              : styles.track
-          }
-          style={{
-            transform: `translate3d(-${clampedTrackIndex * 100}%, 0, 0)`,
-          }}
-          onTransitionEnd={(event) => {
-            if (event.target === event.currentTarget) {
-              snapIfOnClone(clampedTrackIndex);
-            }
-          }}
-        >
-          {renderedSlides.map((slide, index) => {
-            const isClone =
-              canNavigate && (index === 0 || index === slideCount + 1);
-            const logicalIndex = canNavigate ? index - 1 : index;
-            const isActive = !isClone && logicalIndex === activeDotIndex;
-            const backdropSrc = slide.lead.coverUrl ?? slide.programme.coverUrl;
+        <div ref={emblaRef} className={styles.viewport}>
+          <div className={styles.track}>
+            {slides.map((slide, index) => {
+              const isActive = index === activeIndex;
+              const backdropUrl = slide.lead.coverUrl ?? slide.programme.coverUrl;
 
-            return (
-              <div
-                key={
-                  isClone
-                    ? `${slide.programme.id}-clone-${index}`
-                    : slide.programme.id
-                }
-                role="group"
-                aria-roledescription="slide"
-                aria-label={
-                  isClone
-                    ? undefined
-                    : `${logicalIndex + 1} / ${slideCount}`
-                }
-                aria-hidden={!isActive}
-                className={styles.slide}
-              >
-                {/* Rich luminous dark backdrop letting the cover's real hues glow through */}
-                {backdropSrc && (
-                  <img
-                    src={backdropSrc}
-                    alt=""
-                    aria-hidden="true"
-                    className={styles.backdropImage}
-                  />
-                )}
-                <div className={styles.backdropScrim} aria-hidden="true" />
-
-                <div className={styles.slideGrid}>
-                  {/* Sharp, 100% uncropped 16:9 lead thumbnail */}
-                  <button
-                    type="button"
-                    tabIndex={isActive ? 0 : -1}
-                    className={styles.leadMediaButton}
-                    disabled={slide.loading}
-                    onClick={() =>
-                      slide.loading
-                        ? undefined
-                        : onPlayContent({
-                            programmeId: slide.programme.id,
-                            dateId: slide.dateId,
-                            videoId: slide.lead.id,
-                          })
-                    }
-                    aria-label={`立即观看 ${slide.lead.title}`}
-                  >
-                    <CoverImage
-                      src={slide.lead.coverUrl ?? slide.programme.coverUrl}
-                      title={slide.lead.title}
-                      radius="none"
-                      priority={index === 0}
-                      className={styles.leadCover}
-                      overlay={
-                        !slide.loading ? (
-                          <span
-                            className={styles.leadPlayOverlay}
-                            aria-hidden="true"
-                          >
-                            <span className={styles.leadPlayCircle}>
-                              <Play size={20} fill="currentColor" />
-                            </span>
-                          </span>
-                        ) : null
-                      }
+              return (
+                <div
+                  key={slide.programme.id}
+                  className={styles.slide}
+                  aria-hidden={!isActive}
+                >
+                  {backdropUrl && (
+                    <img
+                      src={backdropUrl}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className={styles.backdropImage}
                     />
-                  </button>
+                  )}
+                  <div className={styles.backdropScrim} aria-hidden="true" />
 
-                  {/* Center headline & primary action */}
-                  <div className={styles.leadInfo}>
-                    <div className={styles.eyebrow}>
-                      <span className={styles.programmePill}>
-                        {slide.programme.name}
-                      </span>
-                      {slide.broadcastDate && (
-                        <span className={styles.dateText}>
-                          {slide.broadcastDate}
-                        </span>
-                      )}
-                    </div>
-
-                    {slide.loading ? (
-                      <div className={styles.skeletonText}>
-                        <Skeleton width="88%" height={26} radius="sm" />
-                        <Skeleton width="58%" height={20} radius="sm" />
-                      </div>
-                    ) : (
-                      <h3 className={styles.leadTitle} title={slide.lead.title}>
-                        {slide.lead.title}
-                      </h3>
-                    )}
-
-                    <div className={styles.leadActions}>
-                      <button
-                        type="button"
-                        tabIndex={isActive ? 0 : -1}
-                        className={styles.primaryCta}
-                        disabled={slide.loading}
-                        onClick={() =>
-                          onPlayContent({
-                            programmeId: slide.programme.id,
-                            dateId: slide.dateId,
-                            videoId: slide.lead.id,
-                          })
-                        }
-                      >
-                        <Play size={14} fill="currentColor" aria-hidden="true" />
-                        <span>立即观看</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        tabIndex={isActive ? 0 : -1}
-                        className={styles.secondaryCta}
-                        onClick={() => onSelectProgramme(slide.programme)}
-                      >
-                        {slide.totalCount > 0
-                          ? `本期全部 (${slide.totalCount})`
-                          : '进入节目'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Right translucent glass mini-queue of additional clips */}
-                  <div className={styles.sideQueue}>
-                    {slide.loading
-                      ? Array.from({ length: MAX_SIDE_CLIPS }, (_, idx) => (
-                          <div key={idx} className={styles.sideRowSkeleton}>
-                            <Skeleton
-                              width={92}
-                              aspectRatio="16 / 9"
-                              radius="sm"
-                            />
-                            <div className={styles.sideRowSkeletonText}>
-                              <Skeleton width="90%" height={13} radius="sm" />
-                              <Skeleton width="52%" height={11} radius="sm" />
-                            </div>
-                          </div>
-                        ))
-                      : slide.sideClips.map((clip) => {
-                          const timeLabel = formatShortTime(clip.pubTime);
-
-                          return (
-                            <button
-                              key={clip.id}
-                              type="button"
-                              tabIndex={isActive ? 0 : -1}
-                              className={styles.sideRow}
-                              onClick={() =>
-                                onPlayContent({
-                                  programmeId: slide.programme.id,
-                                  dateId: slide.dateId,
-                                  videoId: clip.id,
-                                })
-                              }
+                  <div className={styles.slideGrid}>
+                    {/* Sharp, 100% uncropped 16:9 lead thumbnail */}
+                    <button
+                      type="button"
+                      tabIndex={isActive ? 0 : -1}
+                      className={styles.leadMediaButton}
+                      disabled={slide.loading}
+                      onClick={() =>
+                        slide.loading
+                          ? undefined
+                          : onPlayContent({
+                              programmeId: slide.programme.id,
+                              dateId: slide.dateId,
+                              videoId: slide.lead.id,
+                            })
+                      }
+                      aria-label={`立即观看 ${slide.lead.title}`}
+                    >
+                      <CoverImage
+                        src={slide.lead.coverUrl ?? slide.programme.coverUrl}
+                        title={slide.lead.title}
+                        radius="none"
+                        priority={index === 0}
+                        className={styles.leadCover}
+                        overlay={
+                          !slide.loading ? (
+                            <span
+                              className={styles.leadPlayOverlay}
+                              aria-hidden="true"
                             >
-                              <div className={styles.sideThumb}>
-                                <CoverImage
-                                  src={clip.coverUrl ?? slide.programme.coverUrl}
-                                  title={clip.title}
-                                  radius="none"
-                                />
-                              </div>
+                              <span className={styles.leadPlayCircle}>
+                                <Play size={20} fill="currentColor" />
+                              </span>
+                            </span>
+                          ) : null
+                        }
+                      />
+                    </button>
 
-                              <div className={styles.sideMeta}>
-                                <span className={styles.sideTitle}>
-                                  {clip.title}
-                                </span>
-                                {timeLabel && (
-                                  <span className={styles.sideTime}>
-                                    {timeLabel}
-                                  </span>
-                                )}
+                    {/* Center headline & primary action */}
+                    <div className={styles.leadInfo}>
+                      <div className={styles.eyebrow}>
+                        <span className={styles.programmePill}>
+                          {slide.programme.name}
+                        </span>
+                        {slide.broadcastDate && (
+                          <span className={styles.dateText}>
+                            {slide.broadcastDate}
+                          </span>
+                        )}
+                      </div>
+
+                      {slide.loading ? (
+                        <div className={styles.skeletonText}>
+                          <Skeleton width="88%" height={26} radius="sm" />
+                          <Skeleton width="58%" height={20} radius="sm" />
+                        </div>
+                      ) : (
+                        <h3 className={styles.leadTitle} title={slide.lead.title}>
+                          {slide.lead.title}
+                        </h3>
+                      )}
+
+                      <div className={styles.leadActions}>
+                        <button
+                          type="button"
+                          tabIndex={isActive ? 0 : -1}
+                          className={styles.primaryCta}
+                          disabled={slide.loading}
+                          onClick={() =>
+                            onPlayContent({
+                              programmeId: slide.programme.id,
+                              dateId: slide.dateId,
+                              videoId: slide.lead.id,
+                            })
+                          }
+                        >
+                          <Play size={14} fill="currentColor" aria-hidden="true" />
+                          <span>立即观看</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          tabIndex={isActive ? 0 : -1}
+                          className={styles.secondaryCta}
+                          onClick={() => onSelectProgramme(slide.programme)}
+                        >
+                          {slide.totalCount > 0
+                            ? `本期全部 (${slide.totalCount})`
+                            : '进入节目'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Right translucent glass mini-queue of additional clips */}
+                    <div className={styles.sideQueue}>
+                      {slide.loading
+                        ? Array.from({ length: MAX_SIDE_CLIPS }, (_, idx) => (
+                            <div key={idx} className={styles.sideRowSkeleton}>
+                              <Skeleton
+                                width={92}
+                                aspectRatio="16 / 9"
+                                radius="sm"
+                              />
+                              <div className={styles.sideRowSkeletonText}>
+                                <Skeleton width="90%" height={13} radius="sm" />
+                                <Skeleton width="52%" height={11} radius="sm" />
                               </div>
-                            </button>
-                          );
-                        })}
+                            </div>
+                          ))
+                        : slide.sideClips.map((clip) => {
+                            const timeLabel = formatPublishTime(
+                              clip.pubTime,
+                              'short',
+                            );
+
+                            return (
+                              <button
+                                key={clip.id}
+                                type="button"
+                                tabIndex={isActive ? 0 : -1}
+                                className={styles.sideRow}
+                                onClick={() =>
+                                  onPlayContent({
+                                    programmeId: slide.programme.id,
+                                    dateId: slide.dateId,
+                                    videoId: clip.id,
+                                  })
+                                }
+                              >
+                                <div className={styles.sideThumb}>
+                                  <CoverImage
+                                    src={clip.coverUrl ?? slide.programme.coverUrl}
+                                    title={clip.title}
+                                    radius="none"
+                                  />
+                                </div>
+
+                                <div className={styles.sideMeta}>
+                                  <span className={styles.sideTitle}>
+                                    {clip.title}
+                                  </span>
+                                  {timeLabel && (
+                                    <span className={styles.sideTime}>
+                                      {timeLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
 
         {canNavigate && (
           <>
             <button
               type="button"
-              className={`${styles.arrowButton} ${styles.arrowPrev}`}
-              onClick={() => stepSlide(-1)}
+              className={clsx(styles.arrowButton, styles.arrowPrev)}
+              onClick={() => handleStep(-1)}
               aria-label="上一档节目"
             >
               <ChevronLeft size={18} aria-hidden="true" />
@@ -577,8 +495,8 @@ function LatestSpotlightCarouselInner({
 
             <button
               type="button"
-              className={`${styles.arrowButton} ${styles.arrowNext}`}
-              onClick={() => stepSlide(1)}
+              className={clsx(styles.arrowButton, styles.arrowNext)}
+              onClick={() => handleStep(1)}
               aria-label="下一档节目"
             >
               <ChevronRight size={18} aria-hidden="true" />
@@ -586,7 +504,7 @@ function LatestSpotlightCarouselInner({
 
             <div className={styles.dots} role="tablist" aria-label="轮播切换">
               {slides.map((slide, index) => {
-                const isCurrent = index === activeDotIndex;
+                const isCurrent = index === activeIndex;
 
                 return (
                   <button
@@ -595,12 +513,8 @@ function LatestSpotlightCarouselInner({
                     role="tab"
                     aria-selected={isCurrent}
                     aria-label={`切换到 ${slide.programme.name}`}
-                    className={
-                      isCurrent
-                        ? `${styles.dot} ${styles.dotActive}`
-                        : styles.dot
-                    }
-                    onClick={() => handleSelectDot(index)}
+                    className={clsx(styles.dot, isCurrent && styles.dotActive)}
+                    onClick={() => handleJumpTo(index)}
                   />
                 );
               })}
@@ -613,8 +527,8 @@ function LatestSpotlightCarouselInner({
 }
 
 /**
- * Safe wrapper around {@link LatestSpotlightCarouselInner} that guards against
- * isolated unit tests rendering `HomeView` without a `QueryClientProvider`.
+ * Top Home spotlight carousel backed by real latest broadcast episodes.
+ * Gracefully skips rendering when mounted outside a `QueryClientProvider`.
  */
 export function LatestSpotlightCarousel(props: LatestSpotlightCarouselProps) {
   const queryClient = useContext(QueryClientContext);

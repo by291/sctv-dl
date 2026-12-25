@@ -32,18 +32,18 @@ export interface HomeViewProps {
   /** Opens the full Watch History drawer from "查看全部". */
   onOpenHistory?: (() => void) | undefined;
   /** Optional pinned IDs override (defaults to `useFavoritesStore`). */
-  favoriteIds?: string[] | undefined;
+  pinnedIds?: string[] | undefined;
   /** Optional pin toggle override (defaults to `useFavoritesStore.toggle`). */
-  onToggleFavorite?: ((programmeId: string) => void) | undefined;
+  onTogglePin?: ((programmeId: string) => void) | undefined;
   /** Optional watch history override (defaults to `useWatchHistoryStore`). */
   historyEntries?: WatchHistoryEntry[] | undefined;
 }
 
 /**
  * Home discovery surface combining:
- * 1. Live `最新播出` spotlight carousel for pinned/flagship programmes
+ * 1. Embla-powered `最新播出` spotlight carousel for pinned/flagship programmes
  * 2. Frameless 4-column `继续观看` shelf (when history exists)
- * 3. Frameless 5-column `节目广场` poster wall with pure pin-to-top ordering.
+ * 3. Frameless 5-column `节目广场` poster wall with pin-to-top ordering.
  */
 export function HomeView({
   programmes,
@@ -54,8 +54,8 @@ export function HomeView({
   onPlayContent,
   onResumeHistory,
   onOpenHistory,
-  favoriteIds: favoriteIdsProp,
-  onToggleFavorite: onToggleFavoriteProp,
+  pinnedIds: pinnedIdsProp,
+  onTogglePin: onTogglePinProp,
   historyEntries: historyEntriesProp,
 }: HomeViewProps) {
   // Keep selectors pointing directly at stable Zustand store references.
@@ -63,8 +63,8 @@ export function HomeView({
   const storeTogglePin = useFavoritesStore((state) => state.toggle);
   const storeHistoryEntries = useWatchHistoryStore((state) => state.entries);
 
-  const pinnedIds = favoriteIdsProp ?? storePinnedIds;
-  const togglePin = onToggleFavoriteProp ?? storeTogglePin;
+  const pinnedIds = pinnedIdsProp ?? storePinnedIds;
+  const togglePin = onTogglePinProp ?? storeTogglePin;
   const historyEntries = historyEntriesProp ?? storeHistoryEntries;
 
   const showCarousel = !error && (loading || programmes.length > 0);
@@ -105,8 +105,8 @@ export function HomeView({
 
         <ProgrammeGallery
           programmes={programmes}
-          favoriteIds={pinnedIds}
-          onToggleFavorite={togglePin}
+          pinnedIds={pinnedIds}
+          onTogglePin={togglePin}
           onSelectProgramme={onSelectProgramme}
           loading={loading}
           error={error}

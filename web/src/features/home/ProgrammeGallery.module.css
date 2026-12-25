@@ -4,48 +4,6 @@
   gap: var(--space-4);
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.titleRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.accentBar {
-  width: 4px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, var(--accent) 0%, #ff7582 100%);
-  flex-shrink: 0;
-}
-
-.heading {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-  line-height: var(--leading-tight);
-}
-
-.countPill {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  background-color: var(--bg-surface-subtle);
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

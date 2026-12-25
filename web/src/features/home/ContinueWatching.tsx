@@ -1,12 +1,14 @@
+import clsx from 'clsx';
 import { ChevronRight, Play, RotateCcw } from 'lucide-react';
 import { useMemo } from 'react';
 
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { CoverImage } from '../../ui/CoverImage.js';
+import { SectionHeader } from '../../ui/SectionHeader.js';
 import { getWatchProgressSummary } from '../history/watch-progress.js';
 import styles from './ContinueWatching.module.css';
 
-const DEFAULT_MAX_CARDS = 4;
+const MAX_FEATURED_CARDS = 4;
 
 /**
  * Props accepted by {@link ContinueWatching}.
@@ -16,26 +18,22 @@ export interface ContinueWatchingProps {
   entries: WatchHistoryEntry[];
   /** Invoked when the user clicks a card to resume playback. */
   onResume: (entry: WatchHistoryEntry) => void;
-  /** Optional callback for the "查看全部" action when history exceeds `maxItems`. */
+  /** Optional callback for the "查看全部" action when history exceeds 4 items. */
   onOpenHistory?: (() => void) | undefined;
-  /** Maximum number of horizontal cards displayed. Defaults to `3`. */
-  maxItems?: number | undefined;
 }
 
 /**
- * Compact 3-column "继续观看" strip showing the most recently watched episodes
- * with 16:9 thumbnails, hairline progress bars, remaining/completed labels, and
- * one-click resume. Renders nothing when `entries` is empty.
+ * Frameless 4-column "继续观看" shelf displaying the most recently watched
+ * episodes with 16:9 thumbnails, hairline progress bars, and one-click resume.
  */
 export function ContinueWatching({
   entries,
   onResume,
   onOpenHistory,
-  maxItems = DEFAULT_MAX_CARDS,
 }: ContinueWatchingProps) {
   const featured = useMemo(
-    () => entries.slice(0, Math.max(0, maxItems)),
-    [entries, maxItems],
+    () => entries.slice(0, MAX_FEATURED_CARDS),
+    [entries],
   );
 
   if (featured.length === 0) {
@@ -46,26 +44,23 @@ export function ContinueWatching({
 
   return (
     <section className={styles.section} aria-labelledby="continue-watching-title">
-      <div className={styles.header}>
-        <div className={styles.titleRow}>
-          <span className={styles.accentBar} aria-hidden="true" />
-          <h2 id="continue-watching-title" className={styles.heading}>
-            继续观看
-          </h2>
-          <span className={styles.count}>{entries.length}</span>
-        </div>
-
-        {onOpenHistory && hasMore && (
-          <button
-            type="button"
-            className={styles.viewAll}
-            onClick={onOpenHistory}
-          >
-            查看全部
-            <ChevronRight size={15} aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      <SectionHeader
+        title="继续观看"
+        titleId="continue-watching-title"
+        count={entries.length}
+        action={
+          onOpenHistory && hasMore ? (
+            <button
+              type="button"
+              className={styles.viewAll}
+              onClick={onOpenHistory}
+            >
+              查看全部
+              <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className={styles.grid}>
         {featured.map((entry) => {
@@ -88,11 +83,10 @@ export function ContinueWatching({
                   badge={
                     progress.badgeLabel ? (
                       <span
-                        className={
-                          entry.completed
-                            ? `${styles.statusBadge} ${styles.statusBadgeDone}`
-                            : styles.statusBadge
-                        }
+                        className={clsx(
+                          styles.statusBadge,
+                          entry.completed && styles.statusBadgeDone,
+                        )}
                       >
                         {progress.badgeLabel}
                       </span>
@@ -111,11 +105,10 @@ export function ContinueWatching({
                       </span>
                       <span className={styles.progressTrack} aria-hidden="true">
                         <span
-                          className={
-                            entry.completed
-                              ? `${styles.progressFill} ${styles.progressFillDone}`
-                              : styles.progressFill
-                          }
+                          className={clsx(
+                            styles.progressFill,
+                            entry.completed && styles.progressFillDone,
+                          )}
                           style={{ width: `${progress.percent}%` }}
                         />
                       </span>
