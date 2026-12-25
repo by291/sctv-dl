@@ -6,10 +6,9 @@ import type { ProgrammeContent } from '@sctv/core';
 import {
   AlertCircle,
   Check,
-  CheckSquare,
   Download,
+  Minus,
   Play,
-  Square,
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -190,6 +189,7 @@ export function EpisodesSection({
   const selectedCount = selectedPlayableItems.length;
   const allPlayableSelected =
     playableItems.length > 0 && selectedCount === playableItems.length;
+  const partiallySelected = selectedCount > 0 && !allPlayableSelected;
 
   const enterBatchMode = () => {
     setBatchMode(true);
@@ -246,22 +246,28 @@ export function EpisodesSection({
     >
       <div className={styles.header}>
         {batchMode && !loading && !error && contents.length > 0 ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            pill
+          <button
+            type="button"
+            className={styles.selectAllButton}
             disabled={playableItems.length === 0}
-            leftIcon={
-              allPlayableSelected ? (
-                <CheckSquare size={14} aria-hidden="true" />
-              ) : (
-                <Square size={14} aria-hidden="true" />
-              )
-            }
             onClick={handleToggleSelectAll}
           >
-            {allPlayableSelected ? '取消全选' : '全选'}
-          </Button>
+            <span
+              className={
+                allPlayableSelected || partiallySelected
+                  ? `${styles.selectAllBox} ${styles.selectAllBoxActive}`
+                  : styles.selectAllBox
+              }
+              aria-hidden="true"
+            >
+              {allPlayableSelected ? (
+                <Check size={11} strokeWidth={3} />
+              ) : partiallySelected ? (
+                <Minus size={11} strokeWidth={3} />
+              ) : null}
+            </span>
+            <span>{allPlayableSelected ? '取消全选' : '全选'}</span>
+          </button>
         ) : (
           <div className={styles.titleRow}>
             <span className={styles.accentBar} aria-hidden="true" />
@@ -287,15 +293,14 @@ export function EpisodesSection({
                   {selectedCount > 0 ? `下载已选 (${selectedCount})` : '下载已选'}
                 </Button>
 
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  pill
-                  leftIcon={<X size={14} aria-hidden="true" />}
+                <button
+                  type="button"
+                  className={styles.cancelBatchButton}
                   onClick={exitBatchMode}
                 >
-                  取消
-                </Button>
+                  <X size={14} aria-hidden="true" />
+                  <span>取消</span>
+                </button>
               </>
             ) : (
               <Button
