@@ -324,10 +324,9 @@ export function buildQuickJumpGroups(
             id: `date-jump:${programme.id}:${isoDate}`,
             kind: 'date-jump',
             title: `${programme.name} · ${isoDate}`,
-            subtitle:
-              label !== isoDate ? `${label}（${isoDate}）` : '跳转至该日播出',
-            badge: isCurrent ? '当前节目' : '直达该日',
-            badgeTone: isCurrent ? 'accent' : 'neutral',
+            subtitle: label !== isoDate ? label : undefined,
+            badge: isCurrent ? '当前节目' : undefined,
+            badgeTone: isCurrent ? 'accent' : undefined,
             disabled: false,
             action: {
               type: 'open-date',

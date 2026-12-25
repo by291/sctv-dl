@@ -11,6 +11,8 @@ import styles from './AppHeader.module.css';
 export interface AppHeaderProps {
   /** Opens the centered Quick Jump command palette (`⌘K` / `/`). */
   onOpenSearch: () => void;
+  /** Optional prefetch callback fired on pointer hover or keyboard focus of the trigger. */
+  onPrefetchSearch?: (() => void) | undefined;
   /** Callback fired when clicking the brand logo to return to the home gallery. */
   onGoHome: () => void;
   /** Callback fired when clicking the Watch History trigger. */
@@ -44,6 +46,7 @@ function getSearchShortcutLabel(): string {
  */
 export function AppHeader({
   onOpenSearch,
+  onPrefetchSearch,
   onGoHome,
   onOpenHistory,
   historyCount: historyCountProp,
@@ -93,6 +96,8 @@ export function AppHeader({
             type="button"
             className={styles.searchTrigger}
             onClick={onOpenSearch}
+            onMouseEnter={onPrefetchSearch}
+            onFocus={onPrefetchSearch}
             aria-label={`快速搜索（节目、视频或日期，快捷键 ${shortcutLabel}）`}
             aria-haspopup="dialog"
           >

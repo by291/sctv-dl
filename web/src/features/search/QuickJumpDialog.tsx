@@ -291,7 +291,6 @@ export function QuickJumpDialog({
     }
   };
 
-  const hasQuery = query.trim().length > 0;
   let runningFlatIndex = 0;
 
   return (
@@ -330,13 +329,13 @@ export function QuickJumpDialog({
                 value={query}
                 onChange={(event) => handleQueryChange(event.target.value)}
                 onKeyDown={handleInputKeyDown}
-                placeholder="搜索节目、本期视频，或输入日期（如 xwlb 2025-10-01）…"
+                placeholder="搜索节目、视频或日期…"
                 autoComplete="off"
                 spellCheck={false}
                 className={styles.input}
               />
 
-              {query.length > 0 ? (
+              {query.length > 0 && (
                 <button
                   type="button"
                   className={styles.clearButton}
@@ -350,10 +349,6 @@ export function QuickJumpDialog({
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
-              ) : (
-                <kbd className={styles.escBadge} aria-hidden="true">
-                  ESC
-                </kbd>
               )}
             </div>
 
@@ -365,10 +360,7 @@ export function QuickJumpDialog({
             >
               {groups.length === 0 ? (
                 <div className={styles.emptyState}>
-                  <p className={styles.emptyTitle}>未找到匹配结果</p>
-                  <p className={styles.emptyHint}>
-                    试试输入节目拼音首字母（如 xwlb）或日期（如 2025-10-01、昨天）
-                  </p>
+                  <p className={styles.emptyTitle}>无匹配结果</p>
                 </div>
               ) : (
                 groups.map((group) => (
@@ -483,27 +475,6 @@ export function QuickJumpDialog({
                   </div>
                 ))
               )}
-            </div>
-
-            <div className={styles.footer} aria-hidden="true">
-              <span className={styles.footerTip}>
-                {hasQuery
-                  ? `共 ${flatItems.length} 条结果`
-                  : '试试：xwlb · 2025-10-01 · 昨天'}
-              </span>
-
-              <div className={styles.footerShortcuts}>
-                <span>
-                  <kbd className={styles.footerKey}>↑</kbd>
-                  <kbd className={styles.footerKey}>↓</kbd> 选择
-                </span>
-                <span>
-                  <kbd className={styles.footerKey}>↵</kbd> 跳转
-                </span>
-                <span>
-                  <kbd className={styles.footerKey}>Esc</kbd> 关闭
-                </span>
-              </div>
             </div>
           </Dialog.Content>
         </Dialog.Positioner>

@@ -61,13 +61,17 @@ import {
 import type { RouteTransitionOptions, WatchRoutePatch } from './routes.js';
 
 // Split WatchView (which pulls in `artplayer`) and QuickJumpDialog (which pulls
-// in `pinyin-pro` dictionaries) out of the initial home bundle.
+// in `pinyin-pro` dictionaries) out of the initial home bundle, with idle/hover
+// prefetching so `⌘K` opens instantaneously without first-press lag.
 const LazyWatchView = lazy(() =>
   import('./WatchView.js').then((module) => ({ default: module.WatchView })),
 );
 
+const loadQuickJumpDialog = () =>
+  import('../features/search/QuickJumpDialog.js');
+
 const LazyQuickJumpDialog = lazy(() =>
-  import('../features/search/QuickJumpDialog.js').then((module) => ({
+  loadQuickJumpDialog().then((module) => ({
     default: module.QuickJumpDialog,
   })),
 );
@@ -241,6 +245,7 @@ export function AppShell() {
   );
 
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
+  const [quickJumpMounted, setQuickJumpMounted] = useState<boolean>(false);
   const [activeWatchContext, setActiveWatchContext] =
     useState<ActiveWatchContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
@@ -297,6 +302,32 @@ export function AppShell() {
         : null,
     [location.pathname, location.search],
   );
+
+  // Warm up the lazy QuickJumpDialog + `pinyin-pro` chunk once idle so the
+  // very first `⌘K` keypress opens immediately without waiting on chunk load.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadQuickJumpDialog();
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const openQuickJump = useCallback(() => {
+    setQuickJumpMounted(true);
+    setQuickJumpOpen(true);
+  }, []);
+
+  const toggleQuickJump = useCallback(() => {
+    setQuickJumpMounted(true);
+    setQuickJumpOpen((prev) => !prev);
+  }, []);
+
+  const prefetchQuickJump = useCallback(() => {
+    void loadQuickJumpDialog();
+  }, []);
 
   const handleGoHome = useCallback(() => {
     void navigate(HOME_PATH);
@@ -392,8 +423,8 @@ export function AppShell() {
       onVolumeChange: (delta) => playerRef.current?.adjustVolume(delta),
       onToggleMute: () => playerRef.current?.toggleMute(),
       onToggleFullscreen: () => playerRef.current?.toggleFullscreen(),
-      onFocusSearch: () => setQuickJumpOpen(true),
-      onToggleSearch: () => setQuickJumpOpen((prev) => !prev),
+      onFocusSearch: openQuickJump,
+      onToggleSearch: toggleQuickJump,
       onEscape: handleEscape,
     },
     {
@@ -406,7 +437,8 @@ export function AppShell() {
   return (
     <>
       <AppHeader
-        onOpenSearch={() => setQuickJumpOpen(true)}
+        onOpenSearch={openQuickJump}
+        onPrefetchSearch={prefetchQuickJump}
         onGoHome={handleGoHome}
         onOpenHistory={() => setHistoryOpen(true)}
       />
@@ -461,7 +493,7 @@ export function AppShell() {
         <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
       </Routes>
 
-      {quickJumpOpen && (
+      {quickJumpMounted && (
         <Suspense fallback={null}>
           <LazyQuickJumpDialog
             open={quickJumpOpen}
