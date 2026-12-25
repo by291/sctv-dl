@@ -22,6 +22,7 @@ import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.model.search.CachedSearchClip
 import com.sctv.dl.core.player.ActivePlaybackState
 import com.sctv.dl.core.player.PlaybackQueueItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -391,6 +392,273 @@ class WatchViewModelTest {
             assertTrue(downloadManager.singleCalls.isEmpty())
         }
 
+    @Test
+    fun `currentDownloadTask returns null when active episode 2 is not downloaded even if episode 1 is`() =
+        runTest(testDispatcher) {
+            val ep1Download = completedTask(
+                contentId = "ep1",
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-25",
+                title = "第一条",
+                uri = "content://media/external/video/media/1",
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(
+                        clip("ep1", "第一条", playable = true),
+                        clip("ep2", "第二条", playable = true),
+                    ),
+                ),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(ep1Download),
+                readableUris = setOf(ep1Download.mediaStoreUri!!),
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "ep2"))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals("ep2", state.scopedCurrentItem?.content?.id)
+            assertNull(state.currentDownloadTask)
+        }
+
+    @Test
+    fun `stale currentItem from another programme is ignored for title download status and downloadCurrent`() =
+        runTest(testDispatcher) {
+            val otherTask = completedTask(
+                contentId = "other-ep",
+                programmeId = "p-other",
+                programmeName = "其他节目",
+                dateId = "d-other",
+                broadcastDate = "2026-12-20",
+                title = "旧节目标题",
+                uri = "content://media/external/video/media/2",
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p-new", "新节目", null)),
+                datesByProgramme = mapOf("p-new" to listOf(BroadcastDate("d-new", "2026-12-25"))),
+                contentsByKey = mapOf(
+                    ("p-new" to "d-new") to listOf(clip("new-ep", "新节目片段", playable = true)),
+                ),
+                contentsError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "列表加载失败"),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(otherTask),
+                readableUris = setOf(otherTask.mediaStoreUri!!),
+            )
+            val downloadManager = FakeSctvDownloadManager()
+            val playback = FakeWatchPlaybackController()
+            playback.seedCurrentItem(
+                PlaybackQueueItem(
+                    programmeId = "p-other",
+                    programmeName = "其他节目",
+                    dateId = "d-other",
+                    broadcastDate = "2026-12-20",
+                    content = clip("other-ep", "旧节目标题", playable = true),
+                ),
+            )
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                downloadManager = downloadManager,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p-new", dateId = "d-new"))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.scopedCurrentItem)
+            assertEquals("新节目", state.activeTitle)
+            assertNull(state.currentDownloadTask)
+
+            viewModel.downloadCurrent()
+            advanceUntilIdle()
+            assertTrue(downloadManager.singleCalls.isEmpty())
+        }
+
+    @Test
+    fun `selectDate cancels in-flight initial loadContents and discards stale response`() =
+        runTest(testDispatcher) {
+            val d1Gate = CompletableDeferred<List<ProgrammeContent>>()
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf(
+                    "p1" to listOf(
+                        BroadcastDate("d1", "2026-12-25"),
+                        BroadcastDate("d2", "2026-12-24"),
+                    ),
+                ),
+                contentsByKey = mapOf(
+                    ("p1" to "d2") to listOf(clip("c2", "24日内容", playable = true)),
+                ),
+                contentsInterceptor = { _, dateId, _ ->
+                    if (dateId == "d1") d1Gate.await() else null
+                },
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+            runCurrent()
+
+            // Initial d1 fetch is suspended while user switches to d2.
+            viewModel.selectDate("d2")
+            advanceUntilIdle()
+
+            assertEquals("d2", viewModel.uiState.value.activeDateId)
+            assertEquals(listOf("c2"), viewModel.uiState.value.contents.map { it.id })
+            assertEquals(listOf("c2"), playback.loadQueueCalls.last().items.map { it.content.id })
+
+            // Completing the stale d1 request must not overwrite d2 contents or playback queue.
+            d1Gate.complete(listOf(clip("c1-stale", "过期25日内容", playable = true)))
+            advanceUntilIdle()
+
+            assertEquals("d2", viewModel.uiState.value.activeDateId)
+            assertEquals(listOf("c2"), viewModel.uiState.value.contents.map { it.id })
+            assertEquals(1, playback.loadQueueCalls.size)
+        }
+
+    @Test
+    fun `retryOnlineLoad preserves already-playing local clip without reloading queue`() =
+        runTest(testDispatcher) {
+            val localUri = "content://media/external/video/media/888"
+            val localTask = completedTask(
+                contentId = "vid-local",
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-25",
+                title = "本地缓存",
+                uri = localUri,
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                datesError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "无网络"),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(localTask),
+                readableUris = setOf(localUri),
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "vid-local"))
+            advanceUntilIdle()
+            assertEquals(1, playback.loadQueueCalls.size)
+
+            // Retry while offline must NOT interrupt or reload the active local clip.
+            viewModel.retryOnlineLoad()
+            advanceUntilIdle()
+
+            assertEquals(1, playback.loadQueueCalls.size)
+            assertEquals("vid-local", viewModel.uiState.value.scopedCurrentItem?.content?.id)
+            assertNotNull(viewModel.uiState.value.offlineNotice)
+        }
+
+    @Test
+    fun `playOfflineContent resolves live index by contentId and reloads queue after drift`() =
+        runTest(testDispatcher) {
+            val first = completedTask(
+                contentId = "off-a",
+                programmeId = "p1",
+                programmeName = "节目一",
+                dateId = "d1",
+                broadcastDate = "2026-12-24",
+                title = "离线A",
+                uri = "content://media/external/video/media/11",
+            )
+            val second = completedTask(
+                contentId = "off-b",
+                programmeId = "p2",
+                programmeName = "节目二",
+                dateId = "d2",
+                broadcastDate = "2026-12-25",
+                title = "离线B",
+                uri = "content://media/external/video/media/12",
+            )
+            val addedLater = completedTask(
+                contentId = "off-c",
+                programmeId = "p3",
+                programmeName = "节目三",
+                dateId = "d3",
+                broadcastDate = "2026-12-26",
+                title = "新完成离线C",
+                uri = "content://media/external/video/media/13",
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(first, second),
+                readableUris = setOf(first.mediaStoreUri!!, second.mediaStoreUri!!, addedLater.mediaStoreUri!!),
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", offlineContentId = "off-a"))
+            advanceUntilIdle()
+
+            // Reorder completed list so UI order diverges from active player queue order.
+            downloadRepo.setCompletedOrder(listOf(second, first))
+            advanceUntilIdle()
+
+            viewModel.playOfflineContent("off-b")
+            advanceUntilIdle()
+            assertEquals(listOf(1), playback.playIndexCalls)
+            assertEquals("off-b", viewModel.uiState.value.scopedCurrentItem?.content?.id)
+
+            // Add a newly completed clip absent from the active queue; playback reloads at off-c.
+            downloadRepo.setCompletedOrder(listOf(addedLater, second, first))
+            advanceUntilIdle()
+
+            viewModel.playOfflineContent("off-c")
+            advanceUntilIdle()
+            assertEquals(2, playback.loadQueueCalls.size)
+            assertEquals(0, playback.loadQueueCalls.last().startIndex)
+            assertEquals("off-c", viewModel.uiState.value.scopedCurrentItem?.content?.id)
+        }
+
+    @Test
+    fun `dateFallback snackbar is buffered even when emitted before collector attaches`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf(
+                    "p1" to listOf(BroadcastDate(id = "d-20", date = "2026-12-20")),
+                ),
+                contentsByKey = mapOf(
+                    ("p1" to "d-20") to listOf(clip("c-20", "12月20日节目", playable = true)),
+                ),
+            )
+            val viewModel = createViewModel(programmeRepository = programmeRepo)
+
+            // Bind before any subscriber attaches to snackbarMessages.
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateFallback = "2026-12-22"))
+            advanceUntilIdle()
+
+            viewModel.snackbarMessages.test {
+                assertEquals("2026-12-22 无播出，已定位至 2026-12-20", awaitItem())
+            }
+        }
+
     private fun createViewModel(
         programmeRepository: ProgrammeRepository = FakeProgrammeRepository(),
         watchHistoryRepository: WatchHistoryRepository = FakeWatchHistoryRepository(),
@@ -464,6 +732,7 @@ class WatchViewModelTest {
         private val contentsByKey: Map<Pair<String, String>, List<ProgrammeContent>> = emptyMap(),
         var datesError: Throwable? = null,
         var contentsError: Throwable? = null,
+        var contentsInterceptor: (suspend (String, String, Boolean) -> List<ProgrammeContent>?)? = null,
     ) : ProgrammeRepository {
 
         var getProgrammesCalls = 0
@@ -491,6 +760,7 @@ class WatchViewModelTest {
             forceRefresh: Boolean,
         ): List<ProgrammeContent> {
             getContentsCalls += 1
+            contentsInterceptor?.invoke(programmeId, dateId, forceRefresh)?.let { return it }
             contentsError?.let { throw it }
             return contentsByKey[programmeId to dateId].orEmpty()
         }
@@ -555,10 +825,15 @@ class WatchViewModelTest {
         private val readableUris: Set<String> = emptySet(),
     ) : DownloadRepository {
         private val state = MutableStateFlow(tasks)
+        private val completedState = MutableStateFlow(tasks.filter { it.status == DownloadStatus.COMPLETED })
+
+        fun setCompletedOrder(tasks: List<DownloadTask>) {
+            state.value = tasks
+            completedState.value = tasks.filter { it.status == DownloadStatus.COMPLETED }
+        }
 
         override fun observeAllTasks(): Flow<List<DownloadTask>> = state
-        override fun observeCompletedTasks(): Flow<List<DownloadTask>> =
-            state.map { list -> list.filter { it.status == DownloadStatus.COMPLETED } }
+        override fun observeCompletedTasks(): Flow<List<DownloadTask>> = completedState
 
         override fun observeActiveCount(): Flow<Int> =
             state.map { list ->
@@ -636,10 +911,20 @@ class WatchViewModelTest {
 
     private class FakeWatchPlaybackController : WatchPlaybackController {
         val loadQueueCalls = mutableListOf<LoadQueueCall>()
+        val playIndexCalls = mutableListOf<Int>()
         var pauseAndPersistCalls = 0
 
         private val _playbackState = MutableStateFlow(ActivePlaybackState())
         override val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
+
+        fun seedCurrentItem(item: PlaybackQueueItem) {
+            _playbackState.value = ActivePlaybackState(
+                currentItem = item,
+                queue = listOf(item),
+                currentIndex = 0,
+                isPlaying = true,
+            )
+        }
 
         override suspend fun loadQueue(
             items: List<PlaybackQueueItem>,
@@ -684,6 +969,7 @@ class WatchViewModelTest {
         }
 
         override suspend fun playIndex(index: Int) {
+            playIndexCalls += index
             _playbackState.update { state ->
                 val item = state.queue.getOrNull(index) ?: return@update state
                 state.copy(currentItem = item, currentIndex = index, isPlaying = true)

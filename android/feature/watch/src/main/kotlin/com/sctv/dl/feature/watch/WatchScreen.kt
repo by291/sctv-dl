@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -125,15 +124,16 @@ fun WatchScreen(
 
     val latestOnUpdatePipState by rememberUpdatedState(onUpdatePipState)
 
-    // Idempotent bind keeps playback uninterrupted across rotation and recomposition.
-    LaunchedEffect(args) {
-        viewModel.bindArgs(args)
-    }
-
+    // Subscribe before bindArgs so buffered snackbars from synchronous cache hits render immediately.
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    // Idempotent bind keeps playback uninterrupted across rotation and recomposition.
+    LaunchedEffect(args) {
+        viewModel.bindArgs(args)
     }
 
     LaunchedEffect(uiState.playbackState.resumedFromMs) {
@@ -329,12 +329,12 @@ fun WatchScreen(
             LandscapeEpisodesDrawer(
                 visible = uiState.isEpisodesDrawerOpen,
                 isOfflineMode = uiState.isOfflineMode,
-                activeContentId = uiState.playbackState.currentItem?.content?.id,
+                activeContentId = uiState.scopedCurrentItem?.content?.id,
                 contents = uiState.contents,
                 offlineTasks = uiState.offlineTasks,
                 downloadTasksByContentId = uiState.downloadTasksByContentId,
                 onSelectOnlineEpisode = viewModel::selectEpisode,
-                onSelectOfflineIndex = viewModel::playQueueIndex,
+                onSelectOfflineContent = viewModel::playOfflineContent,
                 onDismiss = viewModel::closeEpisodesDrawer,
             )
         }
@@ -373,14 +373,13 @@ fun WatchScreen(
                 )
             }
 
-            // Floating Material 3 batch-download confirmation pill anchored cleanly above nav insets.
+            // Floating Material 3 batch-download confirmation pill; bottom inset comes from Scaffold.
             AnimatedVisibility(
                 visible = uiState.isBatchMode && !uiState.isOfflineMode,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Surface(
@@ -511,11 +510,11 @@ private fun CompactWatchContent(
                     itemsIndexed(
                         items = uiState.offlineTasks,
                         key = { _, task -> task.contentId },
-                    ) { index, task ->
+                    ) { _, task ->
                         OfflineQueueRow(
                             task = task,
-                            isActive = task.contentId == uiState.playbackState.currentItem?.content?.id,
-                            onClick = { viewModel.playQueueIndex(index) },
+                            isActive = task.contentId == uiState.scopedCurrentItem?.content?.id,
+                            onClick = { viewModel.playOfflineContent(task.contentId) },
                         )
                     }
                 }
@@ -660,11 +659,11 @@ private fun ExpandedWatchContent(
                     itemsIndexed(
                         items = uiState.offlineTasks,
                         key = { _, task -> task.contentId },
-                    ) { index, task ->
+                    ) { _, task ->
                         OfflineQueueRow(
                             task = task,
-                            isActive = task.contentId == uiState.playbackState.currentItem?.content?.id,
-                            onClick = { viewModel.playQueueIndex(index) },
+                            isActive = task.contentId == uiState.scopedCurrentItem?.content?.id,
+                            onClick = { viewModel.playOfflineContent(task.contentId) },
                         )
                     }
                 }
@@ -1102,7 +1101,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
             ) { _, content ->
                 EpisodeListRow(
                     content = content,
-                    isActive = content.id == uiState.playbackState.currentItem?.content?.id,
+                    isActive = content.id == uiState.scopedCurrentItem?.content?.id,
                     isBatchMode = uiState.isBatchMode,
                     isSelected = content.id in uiState.selectedContentIds,
                     downloadTask = uiState.downloadTasksByContentId[content.id],

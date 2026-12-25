@@ -67,7 +67,7 @@ fun LandscapeEpisodesDrawer(
     offlineTasks: List<DownloadTask>,
     downloadTasksByContentId: Map<String, DownloadTask>,
     onSelectOnlineEpisode: (ProgrammeContent) -> Unit,
-    onSelectOfflineIndex: (Int) -> Unit,
+    onSelectOfflineContent: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -166,7 +166,7 @@ fun LandscapeEpisodesDrawer(
                                 isActive = isActive,
                                 enabled = true,
                                 onClick = {
-                                    onSelectOfflineIndex(index)
+                                    onSelectOfflineContent(task.contentId)
                                     onDismiss()
                                 },
                             )

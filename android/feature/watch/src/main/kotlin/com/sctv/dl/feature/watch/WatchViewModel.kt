@@ -22,14 +22,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -161,13 +161,36 @@ data class WatchUiState(
     val isEpisodesDrawerOpen: Boolean = false,
     val playbackState: ActivePlaybackState = ActivePlaybackState(),
 ) {
-    /** Download task matching the currently playing episode or offline clip. */
+    /**
+     * Active playback item scoped to this Watch route so a lingering stream from another
+     * programme in the singleton coordinator is never attributed to the current screen.
+     */
+    val scopedCurrentItem: PlaybackQueueItem?
+        get() {
+            val item = playbackState.currentItem ?: return null
+            return if (isOfflineMode) {
+                item.takeIf { current ->
+                    current.isOfflineOnly && offlineTasks.any { it.contentId == current.content.id }
+                }
+            } else {
+                item.takeIf { current ->
+                    current.programmeId == programmeId && (
+                        current.dateId == activeDateId ||
+                            contents.any { it.id == current.content.id } ||
+                            current.content.id == args?.videoId
+                        )
+                }
+            }
+        }
+
+    /** Download task matching the active episode (or first playable clip before load completes). */
     val currentDownloadTask: DownloadTask?
         get() = if (isOfflineMode) {
             activeOfflineTask
         } else {
-            playbackState.currentItem?.content?.id?.let { downloadTasksByContentId[it] }
-                ?: contents.firstOrNull { it.playable }?.let { downloadTasksByContentId[it.id] }
+            val activeContentId = scopedCurrentItem?.content?.id
+                ?: contents.firstOrNull { it.playable }?.id
+            activeContentId?.let { downloadTasksByContentId[it] }
         }
 
     /** Adjacent older broadcast date ID, or `null` when unavailable or at the archive start. */
@@ -188,7 +211,7 @@ data class WatchUiState(
 
     /** Headline title shown beneath the player. */
     val activeTitle: String
-        get() = playbackState.currentItem?.content?.title
+        get() = scopedCurrentItem?.content?.title
             ?: activeOfflineTask?.title
             ?: programmeName
 
@@ -264,13 +287,21 @@ class WatchViewModel internal constructor(
     )
 
     private val localState = MutableStateFlow(LocalWatchState())
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
 
-    /** One-shot localized notifications for date snaps, downloads, and offline notices. */
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    /** One-shot buffered notifications for date snaps, downloads, and offline notices. */
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val downloadTasksFlow: StateFlow<List<DownloadTask>> = downloadRepository
         .observeAllTasks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList(),
+        )
+
+    private val completedDownloadsFlow: StateFlow<List<DownloadTask>> = downloadRepository
+        .observeCompletedTasks()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -287,16 +318,13 @@ class WatchViewModel internal constructor(
         localState,
         playbackController.playbackState,
         downloadTasksFlow,
-    ) { local, playback, allTasks ->
+        completedDownloadsFlow,
+    ) { local, playback, allTasks, completedDownloads ->
         val tasksById = allTasks.associateBy { it.contentId }
-        val completedTasks = if (local.isOfflineMode) {
-            allTasks.filter { it.status == DownloadStatus.COMPLETED }
-        } else {
-            emptyList()
-        }
+        val completedTasks = if (local.isOfflineMode) completedDownloads else emptyList()
 
         val activeOfflineTask = if (local.isOfflineMode) {
-            val playingId = playback.currentItem?.content?.id
+            val playingId = playback.currentItem?.takeIf { it.isOfflineOnly }?.content?.id
             val targetId = local.args?.offlineContentId
             completedTasks.firstOrNull { it.contentId == playingId }
                 ?: completedTasks.firstOrNull { it.contentId == targetId }
@@ -556,10 +584,39 @@ class WatchViewModel internal constructor(
         }
     }
 
-    /** Switches playback to queue position [index] (used in offline queue and landscape drawer). */
-    fun playQueueIndex(index: Int) {
+    /**
+     * Switches offline playback to [contentId], matching the live player queue by content ID and
+     * rebuilding from the latest completed downloads if the queue drifted while Watch was open.
+     */
+    fun playOfflineContent(contentId: String) {
+        val current = uiState.value
+        if (!current.isOfflineMode) {
+            return
+        }
+
         viewModelScope.launch {
-            playbackController.playIndex(index)
+            val activeQueue = playbackController.playbackState.value.queue
+            val existingIndex = activeQueue.indexOfFirst {
+                it.isOfflineOnly && it.content.id == contentId
+            }
+            if (existingIndex >= 0) {
+                playbackController.playIndex(existingIndex)
+                return@launch
+            }
+
+            val latestCompleted = current.offlineTasks.ifEmpty {
+                downloadRepository.observeCompletedTasks().first()
+            }
+            val targetIndex = latestCompleted.indexOfFirst { it.contentId == contentId }
+            if (targetIndex < 0) {
+                _snackbarMessages.send("该离线视频不存在或已被移除")
+                return@launch
+            }
+
+            playbackController.loadQueue(
+                items = latestCompleted.map(::toOfflineQueueItem),
+                startIndex = targetIndex,
+            )
         }
     }
 
@@ -661,7 +718,7 @@ class WatchViewModel internal constructor(
             } else {
                 "所选视频已在队列或已下载"
             }
-            _snackbarMessages.emit(feedback)
+            _snackbarMessages.send(feedback)
         }
     }
 
@@ -672,10 +729,11 @@ class WatchViewModel internal constructor(
             return
         }
 
-        val activeContent = snapshot.playbackState.currentItem?.content
+        val scopedItem = snapshot.scopedCurrentItem
+        val activeContent = scopedItem?.content
             ?: snapshot.contents.firstOrNull { it.playable }
             ?: run {
-                viewModelScope.launch { _snackbarMessages.emit("当前暂无可下载的视频") }
+                viewModelScope.launch { _snackbarMessages.send("当前暂无可下载的视频") }
                 return
             }
 
@@ -688,15 +746,15 @@ class WatchViewModel internal constructor(
             else -> null
         }
         if (existingNotice != null) {
-            viewModelScope.launch { _snackbarMessages.emit(existingNotice) }
+            viewModelScope.launch { _snackbarMessages.send(existingNotice) }
             return
         }
 
-        val dateId = snapshot.playbackState.currentItem?.dateId ?: snapshot.activeDateId ?: return
-        val programmeName = snapshot.playbackState.currentItem?.programmeName
+        val dateId = scopedItem?.dateId ?: snapshot.activeDateId ?: return
+        val programmeName = scopedItem?.programmeName
             ?.takeIf { it.isNotBlank() }
             ?: snapshot.programmeName.ifBlank { snapshot.programmeId }
-        val broadcastDate = snapshot.playbackState.currentItem?.broadcastDate
+        val broadcastDate = scopedItem?.broadcastDate
             ?: snapshot.activeCalendarDate
 
         viewModelScope.launch {
@@ -707,7 +765,7 @@ class WatchViewModel internal constructor(
                 broadcastDate = broadcastDate,
                 content = activeContent,
             )
-            _snackbarMessages.emit(
+            _snackbarMessages.send(
                 if (queued) "已加入下载队列" else "当前视频暂不可下载",
             )
         }
@@ -812,24 +870,7 @@ class WatchViewModel internal constructor(
                 return@launch
             }
 
-            val queue = effectiveTasks.map { task ->
-                PlaybackQueueItem(
-                    programmeId = task.programmeId,
-                    programmeName = task.programmeName,
-                    dateId = task.dateId,
-                    broadcastDate = task.broadcastDate,
-                    content = ProgrammeContent(
-                        id = task.contentId,
-                        title = task.title,
-                        coverUrl = task.coverUrl,
-                        videoUrl = null,
-                        standardVideoUrl = null,
-                        pubTime = null,
-                        playable = true,
-                    ),
-                    isOfflineOnly = true,
-                )
-            }
+            val queue = effectiveTasks.map(::toOfflineQueueItem)
             val startIndex = queue
                 .indexOfFirst { it.content.id == offlineContentId }
                 .coerceAtLeast(0)
@@ -849,6 +890,23 @@ class WatchViewModel internal constructor(
         }
     }
 
+    private fun toOfflineQueueItem(task: DownloadTask): PlaybackQueueItem = PlaybackQueueItem(
+        programmeId = task.programmeId,
+        programmeName = task.programmeName,
+        dateId = task.dateId,
+        broadcastDate = task.broadcastDate,
+        content = ProgrammeContent(
+            id = task.contentId,
+            title = task.title,
+            coverUrl = task.coverUrl,
+            videoUrl = null,
+            standardVideoUrl = null,
+            pubTime = null,
+            playable = true,
+        ),
+        isOfflineOnly = true,
+    )
+
     private fun loadOnlineMode(
         args: WatchRouteArgs,
         forceRefresh: Boolean,
@@ -857,8 +915,12 @@ class WatchViewModel internal constructor(
             var localPlaybackStarted = false
 
             // Start verified local playback immediately when resuming a downloaded clip so offline
-            // or slow metadata calls never block viewing.
+            // or slow metadata calls never block viewing; skip reloading when retryOnlineLoad runs
+            // while that same local item is already playing.
             if (args.videoId != null) {
+                val activeItem = playbackController.playbackState.value.currentItem
+                val alreadyPlayingSameItem = activeItem?.content?.id == args.videoId &&
+                    activeItem.programmeId == args.programmeId
                 val localTask = downloadRepository.getTask(args.videoId)
                 val resolvedLocal = if (localTask != null) {
                     mediaSourceResolver.resolveOfflineOnly(args.videoId)
@@ -869,29 +931,31 @@ class WatchViewModel internal constructor(
                     localPlaybackStarted = true
                     localState.update {
                         it.copy(
-                            programmeName = localTask.programmeName,
-                            programmeCoverUrl = localTask.coverUrl,
+                            programmeName = it.programmeName.ifBlank { localTask.programmeName },
+                            programmeCoverUrl = it.programmeCoverUrl ?: localTask.coverUrl,
                             activeDateId = args.dateId ?: localTask.dateId,
                             activeCalendarDate = localTask.broadcastDate,
                         )
                     }
-                    val resumeItem = PlaybackQueueItem(
-                        programmeId = args.programmeId,
-                        programmeName = localTask.programmeName,
-                        dateId = args.dateId ?: localTask.dateId,
-                        broadcastDate = localTask.broadcastDate,
-                        content = ProgrammeContent(
-                            id = localTask.contentId,
-                            title = localTask.title,
-                            coverUrl = localTask.coverUrl,
-                            videoUrl = localTask.sourceUrl,
-                            standardVideoUrl = null,
-                            pubTime = null,
-                            playable = true,
-                        ),
-                        isOfflineOnly = false,
-                    )
-                    playbackController.loadQueue(items = listOf(resumeItem), startIndex = 0)
+                    if (!alreadyPlayingSameItem) {
+                        val resumeItem = PlaybackQueueItem(
+                            programmeId = args.programmeId,
+                            programmeName = localTask.programmeName,
+                            dateId = args.dateId ?: localTask.dateId,
+                            broadcastDate = localTask.broadcastDate,
+                            content = ProgrammeContent(
+                                id = localTask.contentId,
+                                title = localTask.title,
+                                coverUrl = localTask.coverUrl,
+                                videoUrl = localTask.sourceUrl,
+                                standardVideoUrl = null,
+                                pubTime = null,
+                                playable = true,
+                            ),
+                            isOfflineOnly = false,
+                        )
+                        playbackController.loadQueue(items = listOf(resumeItem), startIndex = 0)
+                    }
                 }
             }
 
@@ -968,13 +1032,17 @@ class WatchViewModel internal constructor(
                 )
             }
 
-            loadContents(
-                programmeId = args.programmeId,
-                dateId = targetDate.id,
-                preferredVideoId = args.videoId,
-                keepExistingPlaybackIfSameVideo = localPlaybackStarted,
-                forceRefresh = forceRefresh,
-            )
+            // Track initial contents fetch in contentsJob so edition switches cancel it cleanly.
+            contentsJob?.cancel()
+            contentsJob = viewModelScope.launch {
+                loadContents(
+                    programmeId = args.programmeId,
+                    dateId = targetDate.id,
+                    preferredVideoId = args.videoId,
+                    keepExistingPlaybackIfSameVideo = localPlaybackStarted,
+                    forceRefresh = forceRefresh,
+                )
+            }
         }
     }
 
@@ -990,7 +1058,7 @@ class WatchViewModel internal constructor(
             val resolved = index.findClosestBroadcastDate(args.dateFallback)
             if (resolved != null) {
                 if (resolved.date != args.dateFallback) {
-                    _snackbarMessages.emit("${args.dateFallback} 无播出，已定位至 ${resolved.date}")
+                    _snackbarMessages.send("${args.dateFallback} 无播出，已定位至 ${resolved.date}")
                 }
                 return resolved
             }
@@ -1023,6 +1091,10 @@ class WatchViewModel internal constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
+            // Discard stale failures if the user already switched editions or modes.
+            if (isStaleContentsRequest(programmeId, dateId)) {
+                return
+            }
             val message = error.message?.takeIf { it.isNotBlank() } ?: "本期节目加载失败，请稍后重试"
             localState.update { state ->
                 if (keepExistingPlaybackIfSameVideo) {
@@ -1038,6 +1110,11 @@ class WatchViewModel internal constructor(
                     )
                 }
             }
+            return
+        }
+
+        // Discard stale responses if the user already switched editions or modes while loading.
+        if (isStaleContentsRequest(programmeId, dateId)) {
             return
         }
 
@@ -1080,6 +1157,13 @@ class WatchViewModel internal constructor(
         }
 
         playbackController.loadQueue(items = queue, startIndex = startIndex)
+    }
+
+    private fun isStaleContentsRequest(programmeId: String, dateId: String): Boolean {
+        val current = localState.value
+        return current.isOfflineMode ||
+            current.programmeId != programmeId ||
+            current.activeDateId != dateId
     }
 
     private fun buildOnlineQueue(
