@@ -16,6 +16,8 @@ html {
   color: var(--text-primary);
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   font-variant-numeric: tabular-nums;
+  /* Keep focus scrolling and hash anchors clear of the fixed top header. */
+  scroll-padding-top: var(--header-height);
 }
 
 body {
@@ -33,6 +35,7 @@ body {
 
 #root {
   min-height: 100dvh;
+  padding-top: var(--header-height);
   display: flex;
   flex-direction: column;
 }

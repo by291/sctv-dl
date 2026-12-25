@@ -37,7 +37,7 @@ function getSearchShortcutLabel(): string {
 }
 
 /**
- * Minimal sticky translucent header: brand home link, centered Quick Jump
+ * Minimal fixed translucent header: brand home link, centered Quick Jump
  * trigger pill (`⌘K` / `/`), watch history drawer trigger, and theme toggle.
  */
 export function AppHeader({

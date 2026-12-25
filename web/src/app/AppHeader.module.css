@@ -1,7 +1,12 @@
 .header {
-  position: sticky;
+  /* Fixed to the viewport rather than sticky inside document flow so macOS
+   * rubber-band overscroll bounces only the page content underneath instead
+   * of pulling the header away from the top edge. */
+  position: fixed;
   top: 0;
+  inset-inline: 0;
   z-index: var(--z-sticky);
+  height: var(--header-height);
   /* Mirror outer horizontal gutters on HomeView/WatchView `.main` so `.inner`
    * aligns its `var(--container-max)` content rail pixel-for-pixel below. */
   padding: 0 var(--space-6);
@@ -16,7 +21,7 @@
 
 .inner {
   max-width: var(--container-max);
-  min-height: var(--header-height);
+  height: 100%;
   margin: 0 auto;
   padding: var(--space-2) 0;
   display: grid;

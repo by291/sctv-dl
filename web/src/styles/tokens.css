@@ -127,6 +127,13 @@
   --z-toast: 80;
 }
 
+@media (max-width: 720px) {
+  :root {
+    /* Accounts for the stacked 2-row header layout on narrow viewports. */
+    --header-height: 106px;
+  }
+}
+
 [data-theme='dark'] {
   color-scheme: dark;
 
