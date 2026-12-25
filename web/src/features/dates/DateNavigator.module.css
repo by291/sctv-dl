@@ -45,7 +45,7 @@
 }
 
 .stepButton:hover:not(:disabled) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 

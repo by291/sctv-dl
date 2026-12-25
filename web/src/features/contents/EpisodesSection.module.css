@@ -137,6 +137,12 @@
   border-color: var(--border-subtle);
 }
 
+.sideItem.itemActive:hover:not(.itemUnavailable),
+.sideItem.itemSelected:hover:not(.itemUnavailable) {
+  background-color: var(--accent-soft-hover);
+  border-color: var(--accent-ring);
+}
+
 .sidePlayAction {
   display: flex;
   align-items: flex-start;
