@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Programme } from '@sctv/core';
@@ -186,26 +185,23 @@ describe('AppHeader', () => {
     cleanup();
   });
 
-  it('exposes search input ref, updates search query, triggers home/history, and toggles theme', async () => {
+  it('triggers quick jump search, home navigation, watch history, and theme toggle', async () => {
     const user = userEvent.setup();
-    const searchRef = createRef<HTMLInputElement>();
     const onGoHome = vi.fn();
-    const onSearchChange = vi.fn();
+    const onOpenSearch = vi.fn();
     const onOpenHistory = vi.fn();
 
     render(
       <AppHeader
-        ref={searchRef}
-        searchQuery="新闻"
         historyCount={3}
         onGoHome={onGoHome}
-        onSearchChange={onSearchChange}
+        onOpenSearch={onOpenSearch}
         onOpenHistory={onOpenHistory}
       />,
     );
 
-    expect(searchRef.current).toBeInstanceOf(HTMLInputElement);
-    expect(searchRef.current).toHaveValue('新闻');
+    await user.click(screen.getByRole('button', { name: /快速搜索/ }));
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: '返回四川观察首页' }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
@@ -213,9 +209,6 @@ describe('AppHeader', () => {
     await user.click(screen.getByRole('button', { name: /观看历史/ }));
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
     expect(screen.getByText('3')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '清空搜索' }));
-    expect(onSearchChange).toHaveBeenCalledWith('');
 
     await user.click(screen.getByRole('button', { name: '切换深色模式' }));
     expect(usePreferencesStore.getState().theme).toBe('dark');
@@ -243,7 +236,6 @@ describe('HomeView', () => {
     render(
       <HomeView
         programmes={SAMPLE_PROGRAMMES}
-        searchQuery=""
         historyEntries={[entry]}
         favoriteIds={[]}
         onSelectProgramme={vi.fn()}
@@ -261,26 +253,6 @@ describe('HomeView', () => {
     expect(onResumeHistory).toHaveBeenCalledWith(entry);
   });
 
-  it('hides 继续观看 during search and filters programmes by query', () => {
-    const onSelectProgramme = vi.fn();
-
-    render(
-      <HomeView
-        programmes={SAMPLE_PROGRAMMES}
-        searchQuery="黄金"
-        historyEntries={[createHistoryEntry()]}
-        favoriteIds={[]}
-        onSelectProgramme={onSelectProgramme}
-        onResumeHistory={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByRole('heading', { name: '继续观看' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '黄金三十分' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '四川新闻联播' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '今日视点' })).not.toBeInTheDocument();
-  });
-
   it('pins starred programmes first without a separate favorites tab and handles pin toggle and card click', async () => {
     const user = userEvent.setup();
     const onSelectProgramme = vi.fn();
@@ -289,7 +261,6 @@ describe('HomeView', () => {
     render(
       <HomeView
         programmes={SAMPLE_PROGRAMMES}
-        searchQuery=""
         historyEntries={[]}
         favoriteIds={['4', '2']}
         onToggleFavorite={onToggleFavorite}
@@ -350,7 +321,6 @@ describe('HomeView', () => {
       <QueryClientProvider client={queryClient}>
         <HomeView
           programmes={SAMPLE_PROGRAMMES.slice(0, 2)}
-          searchQuery=""
           historyEntries={[]}
           favoriteIds={['2']}
           onSelectProgramme={vi.fn()}
@@ -402,7 +372,6 @@ describe('HomeView', () => {
       <HomeView
         programmes={[]}
         loading
-        searchQuery=""
         historyEntries={[]}
         favoriteIds={[]}
         onSelectProgramme={vi.fn()}
@@ -417,7 +386,6 @@ describe('HomeView', () => {
         programmes={[]}
         error="网络超时"
         onRetry={onRetry}
-        searchQuery=""
         historyEntries={[]}
         favoriteIds={[]}
         onSelectProgramme={vi.fn()}

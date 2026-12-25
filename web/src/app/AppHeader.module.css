@@ -74,7 +74,7 @@
   min-width: 0;
 }
 
-.searchPill {
+.searchTrigger {
   position: relative;
   display: flex;
   align-items: center;
@@ -85,13 +85,20 @@
   border-radius: var(--radius-pill);
   background-color: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
+  text-align: left;
+  cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     box-shadow var(--duration-fast) var(--ease-out);
 }
 
-.searchPill:focus-within {
+.searchTrigger:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-default);
+}
+
+.searchTrigger:focus-visible {
   background-color: var(--bg-surface-elevated);
   border-color: var(--accent-ring);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -102,34 +109,23 @@
   flex-shrink: 0;
 }
 
-.searchInput {
-  flex: 1;
+.searchPlaceholder {
+  flex: 1 1 auto;
   min-width: 0;
-  height: 100%;
-  border: 0;
-  background: transparent;
   font-size: var(--text-sm);
-  color: var(--text-primary);
-  outline: none;
-}
-
-.searchInput::placeholder {
   color: var(--text-tertiary);
-}
-
-/* Hide native WebKit search cancel button in favor of the custom clear icon. */
-.searchInput::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shortcutHint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  min-width: 24px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-default);
   background-color: var(--bg-surface);
@@ -138,32 +134,8 @@
   font-size: 0.6875rem;
   font-weight: var(--weight-medium);
   line-height: 1;
+  white-space: nowrap;
   flex-shrink: 0;
-}
-
-.searchPill:focus-within .shortcutHint {
-  opacity: 0;
-}
-
-.clearButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-pill);
-  color: var(--text-tertiary);
-  background-color: var(--bg-surface-hover);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
-}
-
-.clearButton:hover {
-  color: var(--text-primary);
-  background-color: var(--border-default);
 }
 
 .actions {
@@ -276,7 +248,7 @@
     grid-area: search;
   }
 
-  .searchPill {
+  .searchTrigger {
     height: 38px;
   }
 

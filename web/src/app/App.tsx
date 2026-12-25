@@ -30,6 +30,10 @@ import { WatchHistoryDrawer } from '../features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../features/home/HomeView.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
 import { usePlayerShortcuts } from '../features/player/use-player-shortcuts.js';
+import type {
+  ActiveWatchContext,
+  QuickJumpAction,
+} from '../features/search/quick-jump-engine.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import {
   FAVORITES_STORAGE_KEY,
@@ -56,10 +60,16 @@ import {
 } from './routes.js';
 import type { RouteTransitionOptions, WatchRoutePatch } from './routes.js';
 
-// Split WatchView (which pulls in `artplayer`) out of the initial home bundle
-// so the programme gallery loads fast and Vite stays well under chunk limits.
+// Split WatchView (which pulls in `artplayer`) and QuickJumpDialog (which pulls
+// in `pinyin-pro` dictionaries) out of the initial home bundle.
 const LazyWatchView = lazy(() =>
   import('./WatchView.js').then((module) => ({ default: module.WatchView })),
+);
+
+const LazyQuickJumpDialog = lazy(() =>
+  import('../features/search/QuickJumpDialog.js').then((module) => ({
+    default: module.QuickJumpDialog,
+  })),
 );
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -101,6 +111,7 @@ interface WatchRouteViewProps {
   onBatchModeChange: (next: boolean) => void;
   selectedIds: Set<string>;
   onSelectedIdsChange: (next: Set<string>) => void;
+  onActiveWatchContextChange: (context: ActiveWatchContext | null) => void;
 }
 
 /**
@@ -118,6 +129,7 @@ function WatchRouteView({
   onBatchModeChange,
   selectedIds,
   onSelectedIdsChange,
+  onActiveWatchContextChange,
 }: WatchRouteViewProps) {
   const navigate = useNavigate();
   const params = useParams<{ programmeId: string }>();
@@ -221,6 +233,7 @@ function WatchRouteView({
         onBatchModeChange={onBatchModeChange}
         selectedIds={selectedIds}
         onSelectedIdsChange={onSelectedIdsChange}
+        onActiveWatchContextChange={onActiveWatchContextChange}
       />
     </Suspense>
   );
@@ -247,14 +260,15 @@ export function AppShell() {
     () => initialRefreshRequested,
   );
 
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
+  const [activeWatchContext, setActiveWatchContext] =
+    useState<ActiveWatchContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
   const [exportItems, setExportItems] = useState<DownloadExportItem[]>([]);
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
 
   const theme = usePreferencesStore((state) => state.theme);
@@ -308,21 +322,8 @@ export function AppShell() {
     void navigate(HOME_PATH);
   }, [navigate]);
 
-  const handleSearchChange = useCallback(
-    (nextQuery: string) => {
-      setSearchQuery(nextQuery);
-
-      // Automatically surface filtered catalogue results when typing from watch view.
-      if (isWatchView && nextQuery.trim().length > 0) {
-        void navigate(HOME_PATH);
-      }
-    },
-    [isWatchView, navigate],
-  );
-
   const handleSelectProgramme = useCallback(
     (programme: Programme) => {
-      setSearchQuery('');
       void navigate(buildWatchPath({ programmeId: programme.id }));
     },
     [navigate],
@@ -330,7 +331,6 @@ export function AppShell() {
 
   const handlePlayCarouselContent = useCallback(
     (target: { programmeId: string; dateId: string; videoId: string }) => {
-      setSearchQuery('');
       void navigate(
         buildWatchPath({
           programmeId: target.programmeId,
@@ -344,7 +344,6 @@ export function AppShell() {
 
   const handleResumeHistory = useCallback(
     (entry: WatchHistoryEntry) => {
-      setSearchQuery('');
       void navigate(
         buildWatchPath({
           programmeId: entry.programmeId,
@@ -356,23 +355,54 @@ export function AppShell() {
     [navigate],
   );
 
+  const handleQuickJumpAction = useCallback(
+    (action: QuickJumpAction) => {
+      switch (action.type) {
+        case 'open-programme':
+          handleSelectProgramme(action.programme);
+          break;
+        case 'open-date':
+          void navigate(
+            buildWatchPath({
+              programmeId: action.programmeId,
+              dateFallback: action.isoDate,
+            }),
+          );
+          break;
+        case 'play-clip':
+          void navigate(
+            buildWatchPath({
+              programmeId: action.programmeId,
+              dateId: action.dateId,
+              videoId: action.videoId,
+            }),
+          );
+          break;
+        case 'resume-history':
+          handleResumeHistory(action.entry);
+          break;
+      }
+    },
+    [handleResumeHistory, handleSelectProgramme, navigate],
+  );
+
   const handleOpenExport = useCallback((items: DownloadExportItem[]) => {
     setExportItems(items);
     setExportDialogOpen(true);
   }, []);
 
   const handleEscape = useCallback(() => {
-    if (batchMode && !exportDialogOpen && !historyOpen) {
+    if (batchMode && !exportDialogOpen && !historyOpen && !quickJumpOpen) {
       setBatchMode(false);
       setSelectedIds(new Set());
     }
-  }, [batchMode, exportDialogOpen, historyOpen]);
+  }, [batchMode, exportDialogOpen, historyOpen, quickJumpOpen]);
 
   const handleConsumeInitialRefresh = useCallback(() => {
     setInitialWatchRefresh(false);
   }, []);
 
-  const isOverlayOpen = historyOpen || exportDialogOpen;
+  const isOverlayOpen = historyOpen || exportDialogOpen || quickJumpOpen;
 
   usePlayerShortcuts(
     {
@@ -382,10 +412,8 @@ export function AppShell() {
       onVolumeChange: (delta) => playerRef.current?.adjustVolume(delta),
       onToggleMute: () => playerRef.current?.toggleMute(),
       onToggleFullscreen: () => playerRef.current?.toggleFullscreen(),
-      onFocusSearch: () => {
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      },
+      onFocusSearch: () => setQuickJumpOpen(true),
+      onToggleSearch: () => setQuickJumpOpen((prev) => !prev),
       onEscape: handleEscape,
     },
     {
@@ -398,9 +426,7 @@ export function AppShell() {
   return (
     <>
       <AppHeader
-        ref={searchInputRef}
-        searchQuery={searchQuery}
-        onSearchChange={handleSearchChange}
+        onOpenSearch={() => setQuickJumpOpen(true)}
         onGoHome={handleGoHome}
         onOpenHistory={() => setHistoryOpen(true)}
       />
@@ -424,8 +450,6 @@ export function AppShell() {
                     : null
                 }
                 onRetry={() => void programmesQuery.refetch()}
-                searchQuery={searchQuery}
-                onClearSearch={() => setSearchQuery('')}
                 onSelectProgramme={handleSelectProgramme}
                 onPlayContent={handlePlayCarouselContent}
                 onResumeHistory={handleResumeHistory}
@@ -449,12 +473,25 @@ export function AppShell() {
               onBatchModeChange={setBatchMode}
               selectedIds={selectedIds}
               onSelectedIdsChange={setSelectedIds}
+              onActiveWatchContextChange={setActiveWatchContext}
             />
           }
         />
 
         <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
       </Routes>
+
+      {quickJumpOpen && (
+        <Suspense fallback={null}>
+          <LazyQuickJumpDialog
+            open={quickJumpOpen}
+            onOpenChange={setQuickJumpOpen}
+            programmes={programmes}
+            watchContext={isWatchView ? activeWatchContext : null}
+            onSelectAction={handleQuickJumpAction}
+          />
+        </Suspense>
+      )}
 
       <WatchHistoryDrawer
         open={historyOpen}

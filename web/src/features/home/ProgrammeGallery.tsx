@@ -1,4 +1,4 @@
-import { Pin, Play, SearchX, Tv } from 'lucide-react';
+import { Pin, Play, Tv } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Programme } from '@sctv/core';
 
@@ -27,10 +27,6 @@ export interface ProgrammeGalleryProps {
   error?: string | null | undefined;
   /** Retry callback invoked by the error or empty state action button. */
   onRetry?: (() => void) | undefined;
-  /** Active search query used to filter programmes by name. */
-  searchQuery?: string | undefined;
-  /** Optional callback to clear an active search query from the empty state. */
-  onClearSearch?: (() => void) | undefined;
 }
 
 /**
@@ -46,25 +42,14 @@ export function ProgrammeGallery({
   loading = false,
   error = null,
   onRetry,
-  searchQuery = '',
-  onClearSearch,
 }: ProgrammeGalleryProps) {
   const pinnedSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
-  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
-  const hasQuery = normalizedQuery.length > 0;
 
   const displayedProgrammes = useMemo(() => {
     const pinnedMatches: Programme[] = [];
     const regularMatches: Programme[] = [];
 
     for (const programme of programmes) {
-      if (
-        hasQuery &&
-        !programme.name.toLocaleLowerCase().includes(normalizedQuery)
-      ) {
-        continue;
-      }
-
       if (pinnedSet.has(programme.id)) {
         pinnedMatches.push(programme);
       } else {
@@ -74,11 +59,9 @@ export function ProgrammeGallery({
 
     // Stable partition ensures pinned programmes lead while preserving catalogue order.
     return [...pinnedMatches, ...regularMatches];
-  }, [programmes, pinnedSet, hasQuery, normalizedQuery]);
+  }, [programmes, pinnedSet]);
 
-  const countLabel = hasQuery
-    ? `找到 ${displayedProgrammes.length} 档`
-    : `${programmes.length}`;
+  const countLabel = `${programmes.length}`;
 
   const renderContent = () => {
     if (loading) {
@@ -118,18 +101,6 @@ export function ProgrammeGallery({
           title="暂无节目"
           actionLabel={onRetry ? '重新加载' : undefined}
           onAction={onRetry}
-        />
-      );
-    }
-
-    if (displayedProgrammes.length === 0) {
-      return (
-        <StateView
-          variant="empty"
-          icon={<SearchX size={24} aria-hidden="true" />}
-          title="未找到相关节目"
-          actionLabel={onClearSearch ? '清空搜索' : undefined}
-          onAction={onClearSearch}
         />
       );
     }

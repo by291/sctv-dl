@@ -19,8 +19,10 @@ export interface PlayerShortcutHandlers {
   onToggleMute?: (() => void) | undefined;
   /** Toggle fullscreen playback (`f` / `F`). */
   onToggleFullscreen?: (() => void) | undefined;
-  /** Focus the top header search input (`/`). */
+  /** Focus or open global search (`/`). */
   onFocusSearch?: (() => void) | undefined;
+  /** Toggle global Quick Jump command palette (`Cmd+K` / `Ctrl+K`). */
+  onToggleSearch?: (() => void) | undefined;
   /** Dismiss transient modes such as batch selection (`Escape`). */
   onEscape?: (() => void) | undefined;
 }
@@ -124,15 +126,37 @@ export function usePlayerShortcuts(
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      const activeHandlers = handlersRef.current;
+
+      // Support `Cmd+K` (macOS) and `Ctrl+K` (Windows/Linux) globally to toggle
+      // the Quick Jump command palette even when focus is inside a control.
+      const isCommandK =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'k';
+
+      if (isCommandK) {
+        if (activeHandlers.onToggleSearch) {
+          event.preventDefault();
+          activeHandlers.onToggleSearch();
+        } else if (searchEnabledRef.current && activeHandlers.onFocusSearch) {
+          event.preventDefault();
+          activeHandlers.onFocusSearch();
+        }
+        return;
+      }
+
+      if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
 
       if (isEditableTarget(event.target)) {
         return;
       }
-
-      const activeHandlers = handlersRef.current;
 
       if (event.key === 'Escape') {
         activeHandlers.onEscape?.();

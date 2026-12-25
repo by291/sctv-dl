@@ -1,10 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AppShell } from '../src/app/App.js';
 import { scoreTextMatch } from '../src/features/search/pinyin-match.js';
 import { parseSearchQuery } from '../src/features/search/query-parser.js';
 import {
@@ -13,6 +15,7 @@ import {
   type CachedSearchClip,
 } from '../src/features/search/quick-jump-engine.js';
 import { QuickJumpDialog } from '../src/features/search/QuickJumpDialog.js';
+import { programmeApi } from '../src/services/api/programme-api.js';
 import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
 
 describe('parseSearchQuery', () => {
@@ -502,6 +505,83 @@ describe('QuickJumpDialog', () => {
       programmeId: '3',
       dateId: 'd-3',
       videoId: 'cached-1',
+    });
+  });
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <output data-testid="quick-jump-location">
+      {`${location.pathname}${location.search}`}
+    </output>
+  );
+}
+
+describe('AppShell Quick Jump integration', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('opens Quick Jump with Cmd+K on WatchView without interrupting playback while typing, then jumps to date', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(programmeApi, 'getProgrammes').mockResolvedValue(ENGINE_PROGRAMMES);
+    vi.spyOn(programmeApi, 'getDates').mockResolvedValue([
+      { id: 'd-24', date: '2026-12-24' },
+      { id: 'd-20', date: '2026-12-20' },
+    ]);
+    vi.spyOn(programmeApi, 'getContents').mockImplementation(async (_pid, dateId) => [
+      {
+        id: `clip-${dateId}`,
+        title: `成都新闻 ${dateId}`,
+        coverUrl: null,
+        videoUrl: null,
+        standardVideoUrl: null,
+        pubTime: '2026-12-24 19:00:00',
+        playable: false,
+      },
+    ]);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/programmes/1?dateId=d-24']}>
+          <AppShell />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quick-jump-location')).toHaveTextContent(
+        '/programmes/1?dateId=d-24&video=clip-d-24',
+      );
+    });
+
+    // Open palette via Cmd+K while watching.
+    await user.keyboard('{Meta>}k{/Meta}');
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('combobox');
+
+    // Typing a date does NOT leave WatchView before confirmation.
+    await user.type(input, '2026-12-22');
+    expect(screen.getByTestId('quick-jump-location')).toHaveTextContent(
+      '/programmes/1?dateId=d-24&video=clip-d-24',
+    );
+    expect(
+      within(dialog).getByText('四川新闻联播 · 2026-12-22'),
+    ).toBeInTheDocument();
+
+    // Confirming snaps missing date `2026-12-22` to closest earlier broadcast `2026-12-20`.
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.getByTestId('quick-jump-location')).toHaveTextContent(
+        '/programmes/1?dateId=d-20&video=clip-d-20',
+      );
     });
   });
 });

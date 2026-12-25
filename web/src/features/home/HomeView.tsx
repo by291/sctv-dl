@@ -23,10 +23,6 @@ export interface HomeViewProps {
   error?: string | null | undefined;
   /** Callback fired by the retry button in error/empty states. */
   onRetry?: (() => void) | undefined;
-  /** Current search query controlled by the header search pill. */
-  searchQuery: string;
-  /** Optional callback to clear search from the empty gallery state. */
-  onClearSearch?: (() => void) | undefined;
   /** Navigates to the watch view for the selected programme. */
   onSelectProgramme: (programme: Programme) => void;
   /** Jumps directly to a specific latest episode selected from the carousel. */
@@ -54,8 +50,6 @@ export function HomeView({
   loading = false,
   error = null,
   onRetry,
-  searchQuery,
-  onClearSearch,
   onSelectProgramme,
   onPlayContent,
   onResumeHistory,
@@ -73,9 +67,8 @@ export function HomeView({
   const togglePin = onToggleFavoriteProp ?? storeTogglePin;
   const historyEntries = historyEntriesProp ?? storeHistoryEntries;
 
-  const isSearching = searchQuery.trim().length > 0;
-  const showCarousel = !isSearching && !error && (loading || programmes.length > 0);
-  const showContinueWatching = !isSearching && historyEntries.length > 0;
+  const showCarousel = !error && (loading || programmes.length > 0);
+  const showContinueWatching = historyEntries.length > 0;
 
   const handlePlayCarouselTarget = (target: CarouselPlayTarget) => {
     if (onPlayContent) {
@@ -118,8 +111,6 @@ export function HomeView({
           loading={loading}
           error={error}
           onRetry={onRetry}
-          searchQuery={searchQuery}
-          onClearSearch={onClearSearch}
         />
       </div>
     </main>
