@@ -1,11 +1,12 @@
-import { AlertCircle, Inbox, WifiOff } from 'lucide-react';
+import clsx from 'clsx';
+import { AlertCircle, Inbox } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Button } from './Button.js';
 import styles from './StateView.module.css';
 
 /** Semantic state modes supported by {@link StateView}. */
-export type StateViewVariant = 'empty' | 'error' | 'offline';
+export type StateViewVariant = 'empty' | 'error';
 
 /**
  * Props accepted by {@link StateView}.
@@ -23,34 +24,20 @@ export interface StateViewProps {
   actionLabel?: string | undefined;
   /** Callback invoked when the primary action button is clicked. */
   onAction?: (() => void) | undefined;
-  /** Optional secondary control rendered alongside the primary button. */
-  secondaryAction?: ReactNode;
   /** Uses tighter padding suited for side panels or inline sections. */
   compact?: boolean | undefined;
   /** Optional extra CSS class name. */
   className?: string | undefined;
 }
 
-function renderDefaultIcon(variant: StateViewVariant): ReactNode {
-  switch (variant) {
-    case 'error':
-      return <AlertCircle size={24} aria-hidden="true" />;
-    case 'offline':
-      return <WifiOff size={24} aria-hidden="true" />;
-    case 'empty':
-      return <Inbox size={24} aria-hidden="true" />;
-  }
-}
-
 const HALO_CLASS: Record<StateViewVariant, string | undefined> = {
   empty: styles.haloEmpty,
   error: styles.haloError,
-  offline: styles.haloOffline,
 };
 
 /**
- * Unified empty, error, and offline presentation block providing calm visual
- * hierarchy and direct recovery actions across gallery, date, and player views.
+ * Unified empty and error presentation block providing calm visual hierarchy
+ * and direct recovery actions across gallery, date, and player views.
  */
 export function StateView({
   variant = 'empty',
@@ -59,35 +46,38 @@ export function StateView({
   icon,
   actionLabel,
   onAction,
-  secondaryAction,
   compact = false,
   className,
 }: StateViewProps) {
-  const classes = [styles.container, compact && styles.compact, className]
-    .filter(Boolean)
-    .join(' ');
-  const haloClasses = [styles.iconHalo, HALO_CLASS[variant]]
-    .filter(Boolean)
-    .join(' ');
+  const defaultIcon =
+    variant === 'error' ? (
+      <AlertCircle size={24} aria-hidden="true" />
+    ) : (
+      <Inbox size={24} aria-hidden="true" />
+    );
 
   return (
     <div
-      className={classes}
+      className={clsx(styles.container, compact && styles.compact, className)}
       role={variant === 'empty' ? 'status' : 'alert'}
     >
-      <div className={haloClasses}>{icon ?? renderDefaultIcon(variant)}</div>
+      <div className={clsx(styles.iconHalo, HALO_CLASS[variant])}>
+        {icon ?? defaultIcon}
+      </div>
       <h3 className={styles.title}>{title}</h3>
       {description && <p className={styles.description}>{description}</p>}
-      {(actionLabel && onAction) || secondaryAction ? (
+      {actionLabel && onAction && (
         <div className={styles.actions}>
-          {actionLabel && onAction && (
-            <Button variant="primary" pill size={compact ? 'sm' : 'md'} onClick={onAction}>
-              {actionLabel}
-            </Button>
-          )}
-          {secondaryAction}
+          <Button
+            variant="primary"
+            pill
+            size={compact ? 'sm' : 'md'}
+            onClick={onAction}
+          >
+            {actionLabel}
+          </Button>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

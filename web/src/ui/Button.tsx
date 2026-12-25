@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { Loader2 } from 'lucide-react';
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
@@ -31,10 +32,6 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   leftIcon?: ReactNode;
   /** Optional trailing icon rendered after label text. */
   rightIcon?: ReactNode;
-}
-
-function joinClassNames(...parts: Array<string | false | undefined>): string {
-  return parts.filter(Boolean).join(' ');
 }
 
 const VARIANT_CLASS: Record<ButtonVariant, string | undefined> = {
@@ -81,7 +78,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={isDisabled}
       aria-busy={loading || undefined}
-      className={joinClassNames(
+      className={clsx(
         styles.button,
         VARIANT_CLASS[variant],
         SIZE_CLASS[size],

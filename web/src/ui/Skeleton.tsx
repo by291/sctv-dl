@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import type { CSSProperties } from 'react';
 
 import styles from './Skeleton.module.css';
@@ -17,8 +18,6 @@ export interface SkeletonProps {
   aspectRatio?: string | undefined;
   /** Corner radius preset. Defaults to `'md'`. */
   radius?: SkeletonRadius | undefined;
-  /** Optional screen-reader label when this skeleton stands alone. */
-  label?: string | undefined;
   /** Optional extra CSS class name. */
   className?: string | undefined;
 }
@@ -39,7 +38,6 @@ export function Skeleton({
   height,
   aspectRatio,
   radius = 'md',
-  label,
   className,
 }: SkeletonProps) {
   const inlineStyle: CSSProperties = {};
@@ -56,17 +54,11 @@ export function Skeleton({
     inlineStyle.aspectRatio = aspectRatio;
   }
 
-  const classes = [styles.skeleton, RADIUS_CLASS[radius], className]
-    .filter(Boolean)
-    .join(' ');
-
   return (
     <span
-      className={classes}
+      className={clsx(styles.skeleton, RADIUS_CLASS[radius], className)}
       style={inlineStyle}
-      role={label ? 'status' : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
+      aria-hidden="true"
     />
   );
 }

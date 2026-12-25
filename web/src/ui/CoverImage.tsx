@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -126,9 +127,7 @@ export function CoverImage({
   const shouldShowFallback = normalizedSrc === null || failedSrc === normalizedSrc;
   const isLoaded = normalizedSrc !== null && loadedSrc === normalizedSrc;
   const palette = pickStudioPalette(title);
-  const frameClassName = [styles.frame, RADIUS_CLASS[radius], className]
-    .filter(Boolean)
-    .join(' ');
+  const frameClassName = clsx(styles.frame, RADIUS_CLASS[radius], className);
 
   return (
     <div className={frameClassName} style={{ aspectRatio }}>

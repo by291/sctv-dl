@@ -42,11 +42,6 @@
   color: var(--status-danger);
 }
 
-.haloOffline {
-  background-color: var(--status-warning-soft);
-  color: var(--status-warning);
-}
-
 .title {
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);

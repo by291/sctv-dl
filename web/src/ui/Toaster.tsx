@@ -11,8 +11,8 @@ import type { ReactNode } from 'react';
 import styles from './Toaster.module.css';
 
 /**
- * Shared global Ark UI toast store used across playback, favorites, download,
- * and command-copy notifications.
+ * Shared global Ark UI toast store used across playback, pin, download,
+ * and quick-jump notifications.
  */
 export const appToaster = createToaster({
   placement: 'bottom-end',
