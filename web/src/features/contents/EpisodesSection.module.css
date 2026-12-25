@@ -76,18 +76,23 @@
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: var(--radius-xs);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--ease-out);
+  transition: color var(--duration-fast) var(--ease-out);
 }
 
 .selectAllButton:hover:not(:disabled) {
-  background-color: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.selectAllButton:hover:not(:disabled) .selectAllBox:not(.selectAllBoxActive) {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
 }
 
 .selectAllButton:disabled {
