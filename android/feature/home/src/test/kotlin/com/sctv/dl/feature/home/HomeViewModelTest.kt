@@ -1,0 +1,413 @@
+package com.sctv.dl.feature.home
+
+import app.cash.turbine.test
+import com.sctv.dl.core.data.repository.PreferencesRepository
+import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.WatchHistoryRepository
+import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.DownloadQuality
+import com.sctv.dl.core.model.Programme
+import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.model.ProgrammeFailure
+import com.sctv.dl.core.model.ProgrammeFailureKind
+import com.sctv.dl.core.model.ThemeMode
+import com.sctv.dl.core.model.UserPreferences
+import com.sctv.dl.core.model.WatchHistoryEntry
+import com.sctv.dl.core.model.search.CachedSearchClip
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @BeforeEach
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `orders pinned programmes before unpinned while preserving catalogue order within each group`() =
+        runTest(testDispatcher) {
+            val catalogue = listOf(
+                programme("p1", "四川新闻联播"),
+                programme("p2", "今日视线"),
+                programme("p3", "新闻现场"),
+                programme("p4", "蜀地观察"),
+                programme("p5", "川江纪事"),
+            )
+            val programmeRepo = FakeProgrammeRepository(programmes = catalogue)
+            val historyRepo = FakeWatchHistoryRepository()
+            // Intentionally specify pinned IDs out of catalogue order to verify group order stability.
+            val preferencesRepo = FakePreferencesRepository(
+                initial = UserPreferences(pinnedProgrammeIds = listOf("p4", "p2")),
+            )
+
+            val viewModel = HomeViewModel(programmeRepo, historyRepo, preferencesRepo)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isLoading)
+            assertNull(state.errorMessage)
+            assertEquals(
+                listOf("p2", "p4", "p1", "p3", "p5"),
+                state.programmes.map { it.id },
+            )
+            assertEquals(setOf("p2", "p4"), state.pinnedProgrammeIds)
+        }
+
+    @Test
+    fun `loads spotlight latest clips without blocking programme grid render`() =
+        runTest(testDispatcher) {
+            val spotlightGate = CompletableDeferred<List<BroadcastDate>>()
+            val catalogue = listOf(
+                programme("p1", "四川新闻联播"),
+                programme("p2", "今日视线"),
+                programme("p3", "新闻现场"),
+                programme("p4", "蜀地观察"),
+                programme("p5", "川江纪事"),
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = catalogue,
+                datesByProgramme = mapOf(
+                    "p1" to listOf(
+                        BroadcastDate(id = "d1-old", date = "2026-12-24"),
+                        BroadcastDate(id = "d1-new", date = "2026-12-25"),
+                    ),
+                    "p2" to listOf(BroadcastDate(id = "d2-new", date = "2026-12-25")),
+                    "p3" to listOf(BroadcastDate(id = "d3-new", date = "2026-12-25")),
+                    "p4" to listOf(BroadcastDate(id = "d4-new", date = "2026-12-25")),
+                    "p5" to listOf(BroadcastDate(id = "d5-new", date = "2026-12-25")),
+                ),
+                contentsByKey = mapOf(
+                    ("p1" to "d1-new") to listOf(
+                        clip("c1-dead", "不可播旧条", playable = false),
+                        clip("c1-live", "成渝双城记", playable = true),
+                    ),
+                    ("p2" to "d2-new") to listOf(clip("c2-live", "今日关注", playable = true)),
+                    ("p3" to "d3-new") to listOf(clip("c3-live", "现场直击", playable = true)),
+                    ("p4" to "d4-new") to listOf(clip("c4-live", "观察室", playable = true)),
+                    ("p5" to "d5-new") to listOf(clip("c5-live", "江畔纪行", playable = true)),
+                ),
+                datesInterceptor = { _, _ -> spotlightGate.await() },
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = FakePreferencesRepository(),
+            )
+
+            // Flush programme load while spotlight dates remain suspended.
+            runCurrent()
+
+            val midState = viewModel.uiState.value
+            assertFalse(midState.isLoading)
+            assertEquals(5, midState.programmes.size)
+            assertTrue(midState.isSpotlightLoading)
+            assertTrue(midState.spotlightItems.isEmpty())
+
+            // Release spotlight dates; fallback uses the first 4 catalogue programmes when unpinned.
+            spotlightGate.complete(emptyList())
+            programmeRepo.datesInterceptor = null
+            advanceUntilIdle()
+
+            val loadedState = viewModel.uiState.value
+            assertFalse(loadedState.isSpotlightLoading)
+            assertEquals(listOf("p1", "p2", "p3", "p4"), loadedState.spotlightItems.map { it.programmeId })
+            assertEquals("d1-new", loadedState.spotlightItems.first().dateId)
+            assertEquals("c1-live", loadedState.spotlightItems.first().videoId)
+            assertEquals("2026-12-25", loadedState.spotlightItems.first().broadcastDate)
+        }
+
+    @Test
+    fun `spotlight prioritizes pinned programmes and caps continue watching at 6 entries`() =
+        runTest(testDispatcher) {
+            val catalogue = listOf(
+                programme("p1", "四川新闻联播"),
+                programme("p2", "今日视线"),
+                programme("p3", "新闻现场"),
+                programme("p4", "蜀地观察"),
+                programme("p5", "川江纪事"),
+            )
+            val history = (1..8).map { index ->
+                WatchHistoryEntry(
+                    contentId = "h$index",
+                    programmeId = "p1",
+                    programmeName = "四川新闻联播",
+                    dateId = "d$index",
+                    broadcastDate = "2026-12-2$index",
+                    title = "剧集 $index",
+                    coverUrl = null,
+                    positionMs = index * 10_000L,
+                    durationMs = 100_000L,
+                    watchedAtEpochMs = 1_000L - index,
+                )
+            }
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = catalogue,
+                datesByProgramme = mapOf(
+                    "p3" to listOf(BroadcastDate(id = "d3", date = "2026-12-25")),
+                    "p5" to listOf(BroadcastDate(id = "d5", date = "2026-12-25")),
+                ),
+                contentsByKey = mapOf(
+                    ("p3" to "d3") to listOf(clip("c3", "新闻现场最新", playable = true)),
+                    ("p5" to "d5") to listOf(clip("c5", "川江纪事最新", playable = true)),
+                ),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(history),
+                preferencesRepository = FakePreferencesRepository(
+                    initial = UserPreferences(pinnedProgrammeIds = listOf("p5", "p3")),
+                ),
+            )
+
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(listOf("p3", "p5"), state.spotlightItems.map { it.programmeId })
+            assertTrue(state.spotlightItems.all { it.isPinned })
+            assertEquals(listOf("h1", "h2", "h3", "h4", "h5", "h6"), state.continueWatching.map { it.contentId })
+        }
+
+    @Test
+    fun `refresh triggers forceRefresh true for programmes and spotlight`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(programme("p1", "四川新闻联播")),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+                contentsByKey = mapOf(("p1" to "d1") to listOf(clip("c1", "最新一期", playable = true))),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = FakePreferencesRepository(),
+            )
+            advanceUntilIdle()
+
+            assertEquals(listOf(false), programmeRepo.programmeForceRefreshCalls)
+            assertEquals(listOf("p1" to false), programmeRepo.dateForceRefreshCalls)
+            assertEquals(listOf(Triple("p1", "d1", false)), programmeRepo.contentForceRefreshCalls)
+
+            viewModel.refresh()
+            advanceUntilIdle()
+
+            assertEquals(listOf(false, true), programmeRepo.programmeForceRefreshCalls)
+            assertEquals(listOf("p1" to false, "p1" to true), programmeRepo.dateForceRefreshCalls)
+            assertEquals(
+                listOf(Triple("p1", "d1", false), Triple("p1", "d1", true)),
+                programmeRepo.contentForceRefreshCalls,
+            )
+            assertFalse(viewModel.uiState.value.isRefreshing)
+        }
+
+    @Test
+    fun `togglePin persists pin state and emits Chinese snackbar feedback`() =
+        runTest(testDispatcher) {
+            val target = programme("p1", "四川新闻联播")
+            val programmeRepo = FakeProgrammeRepository(programmes = listOf(target))
+            val preferencesRepo = FakePreferencesRepository()
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = preferencesRepo,
+            )
+            advanceUntilIdle()
+
+            viewModel.snackbarMessages.test {
+                viewModel.togglePin(target)
+                assertEquals("已置顶「四川新闻联播」", awaitItem())
+                advanceUntilIdle()
+                assertEquals(setOf("p1"), viewModel.uiState.value.pinnedProgrammeIds)
+
+                viewModel.togglePin(target)
+                assertEquals("已取消置顶「四川新闻联播」", awaitItem())
+                advanceUntilIdle()
+                assertTrue(viewModel.uiState.value.pinnedProgrammeIds.isEmpty())
+            }
+        }
+
+    @Test
+    fun `surfaces error message when initial load fails and recovers on refresh`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(programme("p1", "四川新闻联播")),
+                programmeError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "网络连接失败"),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = FakePreferencesRepository(),
+            )
+            advanceUntilIdle()
+
+            val failedState = viewModel.uiState.value
+            assertFalse(failedState.isLoading)
+            assertNotNull(failedState.errorMessage)
+            assertTrue(failedState.programmes.isEmpty())
+
+            programmeRepo.programmeError = null
+            viewModel.refresh()
+            advanceUntilIdle()
+
+            val recoveredState = viewModel.uiState.value
+            assertNull(recoveredState.errorMessage)
+            assertEquals(listOf("p1"), recoveredState.programmes.map { it.id })
+        }
+
+    private fun programme(id: String, name: String) = Programme(
+        id = id,
+        name = name,
+        coverUrl = "https://img.sctv.com/$id.jpg",
+    )
+
+    private fun clip(id: String, title: String, playable: Boolean) = ProgrammeContent(
+        id = id,
+        title = title,
+        coverUrl = "https://img.sctv.com/$id.jpg",
+        videoUrl = if (playable) "https://vod.sctv.com/$id.mp4" else null,
+        standardVideoUrl = null,
+        pubTime = "2026-12-25 18:30:00",
+        playable = playable,
+    )
+
+    private class FakeProgrammeRepository(
+        private val programmes: List<Programme>,
+        private val datesByProgramme: Map<String, List<BroadcastDate>> = emptyMap(),
+        private val contentsByKey: Map<Pair<String, String>, List<ProgrammeContent>> = emptyMap(),
+        var programmeError: Throwable? = null,
+        var datesInterceptor: (suspend (String, Boolean) -> List<BroadcastDate>)? = null,
+    ) : ProgrammeRepository {
+
+        val programmeForceRefreshCalls = mutableListOf<Boolean>()
+        val dateForceRefreshCalls = mutableListOf<Pair<String, Boolean>>()
+        val contentForceRefreshCalls = mutableListOf<Triple<String, String, Boolean>>()
+
+        private val _cachedSearchClips = MutableStateFlow<List<CachedSearchClip>>(emptyList())
+        override val cachedSearchClips: StateFlow<List<CachedSearchClip>> =
+            _cachedSearchClips.asStateFlow()
+
+        override suspend fun getProgrammes(forceRefresh: Boolean): List<Programme> {
+            programmeForceRefreshCalls += forceRefresh
+            programmeError?.let { throw it }
+            return programmes
+        }
+
+        override suspend fun getDates(programmeId: String, forceRefresh: Boolean): List<BroadcastDate> {
+            dateForceRefreshCalls += programmeId to forceRefresh
+            datesInterceptor?.let { interceptor ->
+                val override = interceptor(programmeId, forceRefresh)
+                if (override.isNotEmpty()) {
+                    return override
+                }
+            }
+            return datesByProgramme[programmeId].orEmpty()
+        }
+
+        override suspend fun getContents(
+            programmeId: String,
+            dateId: String,
+            forceRefresh: Boolean,
+        ): List<ProgrammeContent> {
+            contentForceRefreshCalls += Triple(programmeId, dateId, forceRefresh)
+            return contentsByKey[programmeId to dateId].orEmpty()
+        }
+
+        override fun clearMetadataCache() {
+            _cachedSearchClips.value = emptyList()
+        }
+    }
+
+    private class FakeWatchHistoryRepository(
+        entries: List<WatchHistoryEntry> = emptyList(),
+    ) : WatchHistoryRepository {
+
+        private val flow = MutableStateFlow(entries)
+
+        override fun observeHistory(): Flow<List<WatchHistoryEntry>> = flow
+
+        override suspend fun getEntry(contentId: String): WatchHistoryEntry? =
+            flow.value.firstOrNull { it.contentId == contentId }
+
+        override suspend fun recordProgress(entry: WatchHistoryEntry) {
+            flow.update { current -> listOf(entry) + current.filterNot { it.contentId == entry.contentId } }
+        }
+
+        override suspend fun delete(contentId: String) {
+            flow.update { current -> current.filterNot { it.contentId == contentId } }
+        }
+
+        override suspend fun clearAll() {
+            flow.value = emptyList()
+        }
+    }
+
+    private class FakePreferencesRepository(
+        initial: UserPreferences = UserPreferences(),
+    ) : PreferencesRepository {
+
+        private val state = MutableStateFlow(initial)
+        override val preferences: Flow<UserPreferences> = state.asStateFlow()
+
+        override suspend fun setThemeMode(mode: ThemeMode) {
+            state.update { it.copy(themeMode = mode) }
+        }
+
+        override suspend fun setUseDynamicColor(enabled: Boolean) {
+            state.update { it.copy(useDynamicColor = enabled) }
+        }
+
+        override suspend fun togglePinnedProgramme(programmeId: String) {
+            state.update { current ->
+                val updated = if (programmeId in current.pinnedProgrammeIds) {
+                    current.pinnedProgrammeIds - programmeId
+                } else {
+                    current.pinnedProgrammeIds + programmeId
+                }
+                current.copy(pinnedProgrammeIds = updated)
+            }
+        }
+
+        override suspend fun setDefaultPlaybackSpeed(speed: Float) {
+            state.update { it.copy(defaultPlaybackSpeed = speed) }
+        }
+
+        override suspend fun setAutoPlayNext(enabled: Boolean) {
+            state.update { it.copy(autoPlayNext = enabled) }
+        }
+
+        override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) {
+            state.update { it.copy(defaultDownloadQuality = quality) }
+        }
+
+        override suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+            state.update { it.copy(wifiOnlyDownloads = enabled) }
+        }
+    }
+}
