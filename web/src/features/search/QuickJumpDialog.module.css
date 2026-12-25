@@ -1,23 +1,18 @@
-/* Avoid `backdrop-filter: blur()` on the full-screen overlay because blurring a
- * live hardware-decoded `<video>` layer drops compositor frames during open. */
 .backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background-color: rgba(15, 17, 24, 0.34);
-  will-change: opacity;
-}
-
-:global([data-theme='dark']) .backdrop {
-  background-color: rgba(4, 5, 8, 0.56);
+  background-color: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .backdrop[data-state='open'] {
-  animation: palette-fade-in 110ms var(--ease-out);
+  animation: palette-fade-in var(--duration-normal) var(--ease-out);
 }
 
 .backdrop[data-state='closed'] {
-  animation: palette-fade-out 90ms var(--ease-out);
+  animation: palette-fade-out var(--duration-fast) var(--ease-out);
 }
 
 .positioner {

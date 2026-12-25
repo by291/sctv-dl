@@ -54,12 +54,39 @@ function readCachedClipsFromQueryClient(
   queryClient: ReturnType<typeof useQueryClient>,
   programmes: readonly Programme[],
 ): CachedSearchClip[] {
+  const cachedContentQueries = queryClient.getQueriesData<ProgrammeContent[]>({
+    queryKey: ['contents'],
+  });
+
+  if (cachedContentQueries.length === 0) {
+    return [];
+  }
+
   const programmeNameById = new Map<string, string>();
   for (const programme of programmes) {
     programmeNameById.set(programme.id, programme.name);
   }
 
-  // Build `(programmeId:dateId) -> isoDate` map from cached `['dates', ...]` queries.
+  // Collect only the `(programmeId, dateId)` pairs present in cached contents so
+  // we avoid allocating a full 3,400+ entry Map per programme archive.
+  const neededDateIdsByProgramme = new Map<string, Set<string>>();
+  for (const [queryKey, data] of cachedContentQueries) {
+    if (
+      !Array.isArray(data) ||
+      typeof queryKey[1] !== 'string' ||
+      typeof queryKey[2] !== 'string'
+    ) {
+      continue;
+    }
+
+    let set = neededDateIdsByProgramme.get(queryKey[1]);
+    if (!set) {
+      set = new Set<string>();
+      neededDateIdsByProgramme.set(queryKey[1], set);
+    }
+    set.add(queryKey[2]);
+  }
+
   const dateLabelMap = new Map<string, string>();
   const cachedDateQueries = queryClient.getQueriesData<BroadcastDate[]>({
     queryKey: ['dates'],
@@ -71,16 +98,17 @@ function readCachedClipsFromQueryClient(
     }
 
     const programmeId = queryKey[1];
+    const needed = neededDateIdsByProgramme.get(programmeId);
+    if (!needed || needed.size === 0) {
+      continue;
+    }
+
     for (const entry of data) {
-      if (entry?.id && entry.date) {
+      if (entry?.id && entry.date && needed.has(entry.id)) {
         dateLabelMap.set(`${programmeId}:${entry.id}`, entry.date);
       }
     }
   }
-
-  const cachedContentQueries = queryClient.getQueriesData<ProgrammeContent[]>({
-    queryKey: ['contents'],
-  });
 
   const clips: CachedSearchClip[] = [];
   const seenKeys = new Set<string>();
@@ -172,19 +200,26 @@ export function QuickJumpDialog({
 
   const [query, setQuery] = useState<string>('');
   const [activeIndex, setActiveIndex] = useState<number>(0);
+  const keyboardNavRef = useRef<boolean>(false);
 
   // Reset transient search query whenever the dialog opens fresh.
   useEffect(() => {
     if (open) {
       setQuery('');
       setActiveIndex(0);
+      keyboardNavRef.current = false;
     }
   }, [open]);
 
-  // Snapshot TanStack Query's already-cached clips only while the dialog is open.
+  // Defer scanning TanStack Query's cached clips until the user actually enters
+  // a search query so the initial `⌘K` open frame does zero extra cache work.
+  const hasSearchText = query.trim().length > 0;
   const cachedClips = useMemo(
-    () => (open ? readCachedClipsFromQueryClient(queryClient, programmes) : []),
-    [open, queryClient, programmes],
+    () =>
+      open && hasSearchText
+        ? readCachedClipsFromQueryClient(queryClient, programmes)
+        : [],
+    [open, hasSearchText, queryClient, programmes],
   );
 
   const groups = useMemo(
@@ -224,12 +259,14 @@ export function QuickJumpDialog({
   const activeItem =
     resolvedActiveIndex >= 0 ? (flatItems[resolvedActiveIndex] ?? null) : null;
 
-  // Keep the highlighted option scrolled into view during keyboard navigation.
+  // Keep the highlighted option scrolled into view during keyboard navigation
+  // without forcing a synchronous layout reflow on the initial open frame.
   useEffect(() => {
-    if (!open || !activeItem) {
+    if (!open || !activeItem || !keyboardNavRef.current) {
       return;
     }
 
+    keyboardNavRef.current = false;
     const node = optionRefs.current.get(activeItem.id);
     if (node && typeof node.scrollIntoView === 'function') {
       node.scrollIntoView({ block: 'nearest' });
@@ -259,6 +296,7 @@ export function QuickJumpDialog({
       const baseIndex = resolvedActiveIndex >= 0 ? resolvedActiveIndex : -1;
       const nextIndex = findNextEnabledIndex(flatItems, baseIndex, 1);
       if (nextIndex !== -1) {
+        keyboardNavRef.current = true;
         setActiveIndex(nextIndex);
       }
       return;
@@ -269,6 +307,7 @@ export function QuickJumpDialog({
       const baseIndex = resolvedActiveIndex >= 0 ? resolvedActiveIndex : 0;
       const prevIndex = findNextEnabledIndex(flatItems, baseIndex, -1);
       if (prevIndex !== -1) {
+        keyboardNavRef.current = true;
         setActiveIndex(prevIndex);
       }
       return;
