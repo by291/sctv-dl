@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -55,7 +54,7 @@ class MainActivity : ComponentActivity() {
     lateinit var preferencesRepository: PreferencesRepository
 
     private var isInPipMode by mutableStateOf(false)
-    private var openActiveWatchSignal by mutableIntStateOf(0)
+    private var pendingOpenActiveWatch by mutableStateOf(false)
     private var isWatchRouteActive by mutableStateOf(false)
 
     // Downloads continue gracefully even if the user declines the notification permission prompt.
@@ -68,6 +67,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        pendingOpenActiveWatch =
+            savedInstanceState?.getBoolean(KEY_PENDING_OPEN_ACTIVE_WATCH, false) ?: false
         if (savedInstanceState == null) {
             consumeOpenActiveWatchIntent(intent)
         }
@@ -112,7 +113,8 @@ class MainActivity : ComponentActivity() {
                 SctvAppShell(
                     activeDownloadCount = activeDownloadCount,
                     activePlaybackItem = playbackState.currentItem,
-                    openActiveWatchSignal = openActiveWatchSignal,
+                    pendingOpenActiveWatch = pendingOpenActiveWatch,
+                    onOpenActiveWatchConsumed = { pendingOpenActiveWatch = false },
                     isInPipMode = isInPipMode,
                     onRequestFullscreen = ::requestFullscreen,
                     onUpdatePipState = ::updatePipParams,
@@ -122,6 +124,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PENDING_OPEN_ACTIVE_WATCH, pendingOpenActiveWatch)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -146,7 +153,7 @@ class MainActivity : ComponentActivity() {
     private fun consumeOpenActiveWatchIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_ACTIVE_WATCH, false) == true) {
             intent.removeExtra(EXTRA_OPEN_ACTIVE_WATCH)
-            openActiveWatchSignal += 1
+            pendingOpenActiveWatch = true
         }
     }
 
@@ -188,5 +195,9 @@ class MainActivity : ComponentActivity() {
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    private companion object {
+        const val KEY_PENDING_OPEN_ACTIVE_WATCH = "pending_open_active_watch"
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,7 +43,10 @@ import com.sctv.dl.feature.settings.SettingsScreen
 import com.sctv.dl.feature.watch.WatchPipState
 import com.sctv.dl.feature.watch.WatchRouteArgs
 import com.sctv.dl.feature.watch.WatchScreen
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+
+private const val PENDING_OPEN_WATCH_TIMEOUT_MS = 3_000L
 
 private data class TopLevelDestinationMeta(
     val key: SctvNavKey,
@@ -102,7 +104,8 @@ private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
 fun SctvAppShell(
     activeDownloadCount: Int,
     activePlaybackItem: PlaybackQueueItem?,
-    openActiveWatchSignal: Int,
+    pendingOpenActiveWatch: Boolean,
+    onOpenActiveWatchConsumed: () -> Unit,
     isInPipMode: Boolean,
     onRequestFullscreen: (Boolean) -> Unit,
     onUpdatePipState: (WatchPipState) -> Unit,
@@ -115,34 +118,51 @@ fun SctvAppShell(
         mutableStateOf(SctvBackStackState())
     }
     val controller = remember { SctvBackStackController(savedState) }
-    var lastConsumedWatchSignal by rememberSaveable { mutableIntStateOf(0) }
 
     // Keep controller synchronized if Android recreates state from Saver.
     if (controller.state != savedState) {
         controller.restore(savedState)
     }
 
-    val latestActivePlaybackItem by rememberUpdatedState(activePlaybackItem)
+    val latestPendingOpenActiveWatch by rememberUpdatedState(pendingOpenActiveWatch)
+    val latestOnOpenActiveWatchConsumed by rememberUpdatedState(onOpenActiveWatchConsumed)
     val latestOnWatchRouteActiveChanged by rememberUpdatedState(onWatchRouteActiveChanged)
 
     val updateState: (SctvBackStackState) -> Unit = { next ->
         savedState = next
     }
 
+    val navigateByUser: (SctvBackStackState) -> Unit = { next ->
+        // Cancel any deferred cold-launch notification intent once the user navigates explicitly.
+        if (latestPendingOpenActiveWatch) {
+            latestOnOpenActiveWatchConsumed()
+        }
+        updateState(next)
+    }
+
     val handleBack: () -> Unit = {
         val popped = controller.pop()
         if (popped) {
-            updateState(controller.state)
+            navigateByUser(controller.state)
         } else {
             onExitApp()
         }
     }
 
-    // Consume media-notification return signals (EXTRA_OPEN_ACTIVE_WATCH) once per intent.
-    LaunchedEffect(openActiveWatchSignal) {
-        if (openActiveWatchSignal > lastConsumedWatchSignal) {
-            lastConsumedWatchSignal = openActiveWatchSignal
-            updateState(controller.openActivePlayback(latestActivePlaybackItem))
+    // Consume media-notification return requests once playback state hydrates or an existing
+    // WatchKey can be reactivated; drop stale cold-launch flags after a short grace period.
+    LaunchedEffect(pendingOpenActiveWatch, activePlaybackItem) {
+        if (!pendingOpenActiveWatch) return@LaunchedEffect
+
+        val hasExistingWatchKey = SCTV_TOP_LEVEL_KEYS.any { tab ->
+            controller.state.stackFor(tab).any { it is WatchKey }
+        }
+        if (activePlaybackItem != null || hasExistingWatchKey) {
+            updateState(controller.openActivePlayback(activePlaybackItem))
+            latestOnOpenActiveWatchConsumed()
+        } else {
+            delay(PENDING_OPEN_WATCH_TIMEOUT_MS)
+            latestOnOpenActiveWatchConsumed()
         }
     }
 
@@ -172,10 +192,10 @@ fun SctvAppShell(
             entry<HomeKey> {
                 HomeScreen(
                     onOpenProgramme = { programme ->
-                        updateState(controller.push(WatchKey(programmeId = programme.id)))
+                        navigateByUser(controller.push(WatchKey(programmeId = programme.id)))
                     },
                     onPlayClip = { programmeId, dateId, videoId ->
-                        updateState(
+                        navigateByUser(
                             controller.push(
                                 WatchKey(
                                     programmeId = programmeId,
@@ -186,7 +206,7 @@ fun SctvAppShell(
                         )
                     },
                     onResumeHistory = { entry ->
-                        updateState(
+                        navigateByUser(
                             controller.push(
                                 WatchKey(
                                     programmeId = entry.programmeId,
@@ -197,17 +217,17 @@ fun SctvAppShell(
                         )
                     },
                     onOpenAllHistory = {
-                        updateState(controller.selectTab(HistoryKey))
+                        navigateByUser(controller.selectTab(HistoryKey))
                     },
                     onOpenSettings = {
-                        updateState(controller.push(SettingsKey))
+                        navigateByUser(controller.push(SettingsKey))
                     },
                     searchOverlay = { expanded, onExpandedChange ->
                         QuickJumpSearchView(
                             expanded = expanded,
                             onExpandedChange = onExpandedChange,
                             onSelectAction = { action ->
-                                updateState(controller.push(action.toWatchKey()))
+                                navigateByUser(controller.push(action.toWatchKey()))
                             },
                         )
                     },
@@ -217,7 +237,7 @@ fun SctvAppShell(
             entry<DownloadsKey> {
                 DownloadsScreen(
                     onOpenOfflineVideo = { task ->
-                        updateState(
+                        navigateByUser(
                             controller.push(
                                 WatchKey(
                                     programmeId = task.programmeId,
@@ -234,7 +254,7 @@ fun SctvAppShell(
             entry<HistoryKey> {
                 HistoryScreen(
                     onResumeEntry = { entry ->
-                        updateState(
+                        navigateByUser(
                             controller.push(
                                 WatchKey(
                                     programmeId = entry.programmeId,
@@ -259,7 +279,7 @@ fun SctvAppShell(
                     isInPipMode = isInPipMode,
                     onBack = handleBack,
                     onSwitchToOnlineProgramme = { programmeId, dateId, videoId ->
-                        updateState(
+                        navigateByUser(
                             controller.replaceTop(
                                 WatchKey(
                                     programmeId = programmeId,
@@ -316,7 +336,7 @@ fun SctvAppShell(
                 val selected = savedState.currentTab == destination.key
                 item(
                     selected = selected,
-                    onClick = { updateState(controller.selectTab(destination.key)) },
+                    onClick = { navigateByUser(controller.selectTab(destination.key)) },
                     icon = {
                         val iconVector = if (selected) {
                             destination.selectedIcon
