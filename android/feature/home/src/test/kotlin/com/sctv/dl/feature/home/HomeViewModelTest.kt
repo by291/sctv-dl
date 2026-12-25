@@ -18,9 +18,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -281,6 +284,139 @@ class HomeViewModelTest {
             assertEquals(listOf("p1"), recoveredState.programmes.map { it.id })
         }
 
+    @Test
+    fun `overlapping spotlight replacement keeps isSpotlightLoading true until latest job finishes`() =
+        runTest(testDispatcher) {
+            val firstGate = CompletableDeferred<List<BroadcastDate>>()
+            val secondGate = CompletableDeferred<List<BroadcastDate>>()
+            val catalogue = listOf(
+                programme("p1", "四川新闻联播"),
+                programme("p2", "今日视线"),
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = catalogue,
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(clip("c1", "旧版头条", playable = true)),
+                    ("p2" to "d2") to listOf(clip("c2", "新版头条", playable = true)),
+                ),
+                datesInterceptor = { programmeId, _ ->
+                    if (programmeId == "p1") firstGate.await() else secondGate.await()
+                },
+            )
+            val preferencesRepo = FakePreferencesRepository(
+                initial = UserPreferences(pinnedProgrammeIds = listOf("p1")),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = preferencesRepo,
+            )
+
+            viewModel.uiState
+                .map { it.isSpotlightLoading }
+                .distinctUntilChanged()
+                .test {
+                    // Initial default false before spotlight request begins.
+                    assertFalse(awaitItem())
+
+                    runCurrent()
+                    // Request #1 (p1) is now in flight.
+                    assertTrue(awaitItem())
+
+                    // Replace request #1 with request #2 (p2) while p1 is still suspended.
+                    preferencesRepo.togglePinnedProgramme("p1")
+                    preferencesRepo.togglePinnedProgramme("p2")
+                    runCurrent()
+
+                    // Must NOT emit a premature false when request #1 is cancelled.
+                    expectNoEvents()
+                    assertTrue(viewModel.uiState.value.isSpotlightLoading)
+
+                    // Release superseded gate; loading must remain true waiting for request #2.
+                    firstGate.complete(listOf(BroadcastDate("d1", "2026-12-24")))
+                    runCurrent()
+                    expectNoEvents()
+                    assertTrue(viewModel.uiState.value.isSpotlightLoading)
+
+                    // Complete latest request #2; only now should loading transition to false.
+                    secondGate.complete(listOf(BroadcastDate("d2", "2026-12-25")))
+                    advanceUntilIdle()
+
+                    assertFalse(awaitItem())
+                    assertEquals(listOf("p2"), viewModel.uiState.value.spotlightItems.map { it.programmeId })
+                    assertEquals("c2", viewModel.uiState.value.spotlightItems.single().videoId)
+                }
+        }
+
+    @Test
+    fun `cold start with delayed pins and pull-to-refresh each trigger one exact spotlight batch`() =
+        runTest(testDispatcher) {
+            val catalogue = listOf(
+                programme("p1", "四川新闻联播"),
+                programme("p2", "今日视线"),
+                programme("p3", "新闻现场"),
+                programme("p4", "蜀地观察"),
+                programme("p5", "川江纪事"),
+            )
+            val delayedPrefs = DelayedPreferencesRepository()
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = catalogue,
+                datesByProgramme = mapOf(
+                    "p2" to listOf(BroadcastDate("d2", "2026-12-25")),
+                    "p3" to listOf(BroadcastDate("d3", "2026-12-25")),
+                    "p4" to listOf(BroadcastDate("d4", "2026-12-25")),
+                ),
+                contentsByKey = mapOf(
+                    ("p2" to "d2") to listOf(clip("c2", "今日视线最新", playable = true)),
+                    ("p3" to "d3") to listOf(clip("c3", "新闻现场最新", playable = true)),
+                    ("p4" to "d4") to listOf(clip("c4", "蜀地观察最新", playable = true)),
+                ),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = programmeRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = delayedPrefs,
+            )
+
+            // Catalogue finishes while DataStore has not yet emitted persisted pins.
+            runCurrent()
+            assertFalse(viewModel.uiState.value.isLoading)
+            assertEquals(5, viewModel.uiState.value.programmes.size)
+            assertTrue(programmeRepo.dateForceRefreshCalls.isEmpty())
+
+            // Emit persisted pins; expect exactly one spotlight batch with forceRefresh = false.
+            delayedPrefs.emit(UserPreferences(pinnedProgrammeIds = listOf("p4", "p2")))
+            advanceUntilIdle()
+            assertEquals(
+                listOf("p2" to false, "p4" to false),
+                programmeRepo.dateForceRefreshCalls,
+            )
+
+            // Pull-to-refresh must trigger exactly one batch with forceRefresh = true.
+            viewModel.refresh()
+            advanceUntilIdle()
+            assertEquals(
+                listOf("p2" to false, "p4" to false, "p2" to true, "p4" to true),
+                programmeRepo.dateForceRefreshCalls,
+            )
+
+            // Subsequent pin toggle must not inherit forceRefresh = true from the previous refresh.
+            delayedPrefs.togglePinnedProgramme("p3")
+            advanceUntilIdle()
+            assertEquals(
+                listOf(
+                    "p2" to false,
+                    "p4" to false,
+                    "p2" to true,
+                    "p4" to true,
+                    "p2" to false,
+                    "p3" to false,
+                    "p4" to false,
+                ),
+                programmeRepo.dateForceRefreshCalls,
+            )
+        }
+
     private fun programme(id: String, name: String) = Programme(
         id = id,
         name = name,
@@ -409,5 +545,34 @@ class HomeViewModelTest {
         override suspend fun setWifiOnlyDownloads(enabled: Boolean) {
             state.update { it.copy(wifiOnlyDownloads = enabled) }
         }
+    }
+
+    private class DelayedPreferencesRepository : PreferencesRepository {
+
+        private val state = MutableSharedFlow<UserPreferences>(replay = 1)
+        private var current = UserPreferences()
+        override val preferences: Flow<UserPreferences> = state
+
+        suspend fun emit(value: UserPreferences) {
+            current = value
+            state.emit(value)
+        }
+
+        override suspend fun setThemeMode(mode: ThemeMode) {}
+        override suspend fun setUseDynamicColor(enabled: Boolean) {}
+
+        override suspend fun togglePinnedProgramme(programmeId: String) {
+            val updated = if (programmeId in current.pinnedProgrammeIds) {
+                current.pinnedProgrammeIds - programmeId
+            } else {
+                current.pinnedProgrammeIds + programmeId
+            }
+            emit(current.copy(pinnedProgrammeIds = updated))
+        }
+
+        override suspend fun setDefaultPlaybackSpeed(speed: Float) {}
+        override suspend fun setAutoPlayNext(enabled: Boolean) {}
+        override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) {}
+        override suspend fun setWifiOnlyDownloads(enabled: Boolean) {}
     }
 }

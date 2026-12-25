@@ -9,23 +9,27 @@ import com.sctv.dl.core.model.BroadcastDateIndex
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.WatchHistoryEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -59,11 +63,31 @@ data class HomeUiState(
 )
 
 /**
+ * Atomic snapshot of the loaded catalogue paired with the refresh nonce that produced it.
+ */
+private data class CatalogueSnapshot(
+    val programmes: List<Programme>,
+    val forceRefresh: Boolean,
+    val refreshNonce: Long,
+)
+
+/**
+ * Coordinated spotlight fetch command emitted strictly once per distinct catalogue/pin/refresh change.
+ */
+private data class SpotlightRequest(
+    val requestId: Long,
+    val targets: List<Programme>,
+    val pinnedIds: Set<String>,
+    val forceRefresh: Boolean,
+)
+
+/**
  * State holder for the Home discovery wall.
  *
  * Loads the programme catalogue immediately without waiting on spotlight edition lookups,
  * keeps pinned programmes sorted before unpinned programmes while preserving catalogue order
- * inside each group, and feeds recent playback history into the Continue Watching shelf.
+ * inside each group, and coordinates spotlight loading through a single reactive flow so cold
+ * start and pull-to-refresh each trigger exactly one spotlight batch with no loading flicker.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -72,7 +96,7 @@ class HomeViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
 ) : ViewModel() {
 
-    private val rawProgrammesFlow = MutableStateFlow<List<Programme>>(emptyList())
+    private val catalogueFlow = MutableStateFlow<CatalogueSnapshot?>(null)
     private val isLoadingFlow = MutableStateFlow(true)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
@@ -84,9 +108,17 @@ class HomeViewModel @Inject constructor(
     /** One-shot Chinese status messages for pin toggles and non-blocking refresh failures. */
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private val pinnedIdsFlow: StateFlow<Set<String>> = preferencesRepository.preferences
+    // Shared stream carrying only real persisted preference emissions (no synthetic emptySet()).
+    private val sharedPinnedIds: SharedFlow<Set<String>> = preferencesRepository.preferences
         .map { prefs -> prefs.pinnedProgrammeIds.toSet() }
         .distinctUntilChanged()
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            replay = 1,
+        )
+
+    private val pinnedIdsFlow: StateFlow<Set<String>> = sharedPinnedIds
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -102,13 +134,14 @@ class HomeViewModel @Inject constructor(
                 initialValue = emptyList(),
             )
 
+    private val refreshNonceCounter = AtomicLong(0L)
+    private val spotlightRequestCounter = AtomicLong(0L)
+    private var lastDispatchedRefreshNonce = -1L
     private var loadJob: Job? = null
-    private var spotlightJob: Job? = null
-    private var lastSpotlightTargetIds: List<String> = emptyList()
 
     /** Aggregated state driving loading shimmers, spotlight, history shelf, and poster grid. */
     val uiState: StateFlow<HomeUiState> = combine(
-        rawProgrammesFlow,
+        catalogueFlow.map { snapshot -> snapshot?.programmes.orEmpty() },
         pinnedIdsFlow,
         combine(
             isLoadingFlow,
@@ -163,9 +196,7 @@ class HomeViewModel @Inject constructor(
      */
     fun togglePin(programme: Programme) {
         viewModelScope.launch {
-            val wasPinned = programme.id in preferencesRepository.preferences
-                .first()
-                .pinnedProgrammeIds
+            val wasPinned = programme.id in sharedPinnedIds.first()
             preferencesRepository.togglePinnedProgramme(programme.id)
 
             val feedback = if (wasPinned) {
@@ -179,57 +210,100 @@ class HomeViewModel @Inject constructor(
 
     private fun observeSpotlightTargets() {
         viewModelScope.launch {
-            combine(rawProgrammesFlow, pinnedIdsFlow) { programmes, pinnedIds ->
-                selectSpotlightTargets(programmes, pinnedIds)
+            combine(
+                catalogueFlow.filterNotNull(),
+                sharedPinnedIds,
+            ) { snapshot, pinnedIds ->
+                Triple(
+                    selectSpotlightTargets(snapshot.programmes, pinnedIds),
+                    pinnedIds,
+                    snapshot,
+                )
             }
-                .distinctUntilChangedBy { targets -> targets.map { it.id } }
-                .collect { targets ->
-                    if (targets.isEmpty()) {
-                        lastSpotlightTargetIds = emptyList()
-                        spotlightJob?.cancel()
-                        rawSpotlightItemsFlow.value = emptyList()
-                        isSpotlightLoadingFlow.value = false
-                        return@collect
-                    }
-
-                    val targetIds = targets.map { it.id }
-                    if (targetIds != lastSpotlightTargetIds) {
-                        scheduleSpotlightLoad(targets = targets, forceRefresh = false)
-                    }
+                .distinctUntilChanged { previous, current ->
+                    val prevTargets = previous.first.map { it.id }
+                    val currTargets = current.first.map { it.id }
+                    prevTargets == currTargets &&
+                        previous.third.refreshNonce == current.third.refreshNonce
                 }
+                .map { (targets, pinnedIds, snapshot) ->
+                    // Consume forceRefresh only for the refresh nonce that requested it so later
+                    // pin toggles reuse the TTL cache instead of forcing unnecessary upstream reloads.
+                    val isNewRefresh = snapshot.refreshNonce != lastDispatchedRefreshNonce
+                    lastDispatchedRefreshNonce = snapshot.refreshNonce
+                    val effectiveForceRefresh = snapshot.forceRefresh && isNewRefresh
+
+                    SpotlightRequest(
+                        requestId = spotlightRequestCounter.incrementAndGet(),
+                        targets = targets,
+                        pinnedIds = pinnedIds,
+                        forceRefresh = effectiveForceRefresh,
+                    )
+                }
+                .collectLatest { request ->
+                    executeSpotlightRequest(request)
+                }
+        }
+    }
+
+    private suspend fun executeSpotlightRequest(request: SpotlightRequest) {
+        if (request.targets.isEmpty()) {
+            rawSpotlightItemsFlow.value = emptyList()
+            if (request.requestId == spotlightRequestCounter.get()) {
+                isSpotlightLoadingFlow.value = false
+            }
+            return
+        }
+
+        isSpotlightLoadingFlow.value = true
+
+        try {
+            val items = coroutineScope {
+                request.targets.map { programme ->
+                    async {
+                        fetchLatestSpotlightItem(
+                            programme = programme,
+                            isPinned = programme.id in request.pinnedIds,
+                            forceRefresh = request.forceRefresh,
+                        )
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            if (request.requestId == spotlightRequestCounter.get()) {
+                rawSpotlightItemsFlow.value = items
+            }
+        } finally {
+            // Only the newest dispatched request may clear loading; a superseded job exiting
+            // during cancellation must never hide the shimmer belonging to its replacement.
+            if (request.requestId == spotlightRequestCounter.get()) {
+                isSpotlightLoadingFlow.value = false
+            }
         }
     }
 
     private fun loadHome(forceRefresh: Boolean) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            val hasLoadedProgrammes = catalogueFlow.value?.programmes?.isNotEmpty() == true
             if (forceRefresh) {
                 isRefreshingFlow.value = true
-            } else if (rawProgrammesFlow.value.isEmpty()) {
+            } else if (!hasLoadedProgrammes) {
                 isLoadingFlow.value = true
             }
 
             try {
                 val programmes = programmeRepository.getProgrammes(forceRefresh = forceRefresh)
-                rawProgrammesFlow.value = programmes
+                // Publish catalogue and refresh metadata atomically so observeSpotlightTargets()
+                // triggers exactly one spotlight batch with the matching forceRefresh flag.
+                catalogueFlow.value = CatalogueSnapshot(
+                    programmes = programmes,
+                    forceRefresh = forceRefresh,
+                    refreshNonce = refreshNonceCounter.incrementAndGet(),
+                )
                 errorMessageFlow.value = null
                 isLoadingFlow.value = false
                 isRefreshingFlow.value = false
-
-                // Resolve spotlight editions asynchronously so the poster grid renders immediately.
-                val pinnedIds = preferencesRepository.preferences
-                    .first()
-                    .pinnedProgrammeIds
-                    .toSet()
-                val targets = selectSpotlightTargets(programmes, pinnedIds)
-                if (targets.isEmpty()) {
-                    lastSpotlightTargetIds = emptyList()
-                    spotlightJob?.cancel()
-                    rawSpotlightItemsFlow.value = emptyList()
-                    isSpotlightLoadingFlow.value = false
-                } else {
-                    scheduleSpotlightLoad(targets = targets, forceRefresh = forceRefresh)
-                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
@@ -238,40 +312,11 @@ class HomeViewModel @Inject constructor(
                 isRefreshingFlow.value = false
 
                 // Preserve existing cached posters when a background pull-to-refresh fails.
-                if (rawProgrammesFlow.value.isEmpty()) {
+                if (!hasLoadedProgrammes) {
                     errorMessageFlow.value = message
                 } else {
                     _snackbarMessages.emit(message)
                 }
-            }
-        }
-    }
-
-    private fun scheduleSpotlightLoad(
-        targets: List<Programme>,
-        forceRefresh: Boolean,
-    ) {
-        lastSpotlightTargetIds = targets.map { it.id }
-        spotlightJob?.cancel()
-        isSpotlightLoadingFlow.value = true
-
-        spotlightJob = viewModelScope.launch {
-            try {
-                val pinnedSnapshot = pinnedIdsFlow.value
-                val items = coroutineScope {
-                    targets.map { programme ->
-                        async {
-                            fetchLatestSpotlightItem(
-                                programme = programme,
-                                isPinned = programme.id in pinnedSnapshot,
-                                forceRefresh = forceRefresh,
-                            )
-                        }
-                    }.awaitAll().filterNotNull()
-                }
-                rawSpotlightItemsFlow.value = items
-            } finally {
-                isSpotlightLoadingFlow.value = false
             }
         }
     }
