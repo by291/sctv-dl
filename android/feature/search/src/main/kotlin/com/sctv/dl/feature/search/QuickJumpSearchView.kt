@@ -382,6 +382,7 @@ private fun QuickJumpResultRow(
                 seedKey = extractSeedKey(item),
                 cornerRadius = 8.dp,
                 aspectRatio = 16f / 9f,
+                compact = true,
                 modifier = Modifier.width(72.dp),
             )
         }

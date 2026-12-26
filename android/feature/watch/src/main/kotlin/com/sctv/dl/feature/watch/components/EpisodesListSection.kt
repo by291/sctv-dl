@@ -203,6 +203,7 @@ fun EpisodeListRow(
                     seedKey = content.id,
                     cornerRadius = 8.dp,
                     aspectRatio = 16f / 9f,
+                    compact = true,
                     modifier = Modifier.width(104.dp),
                 )
             }
@@ -327,6 +328,7 @@ fun OfflineQueueRow(
                 seedKey = task.contentId,
                 cornerRadius = 8.dp,
                 aspectRatio = 16f / 9f,
+                compact = true,
                 modifier = Modifier.width(104.dp),
             )
 

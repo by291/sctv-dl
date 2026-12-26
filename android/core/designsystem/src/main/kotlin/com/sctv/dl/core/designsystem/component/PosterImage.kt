@@ -3,16 +3,17 @@ package com.sctv.dl.core.designsystem.component
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,17 +33,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.sctv.dl.core.designsystem.theme.studioPosterPalette
 
 /**
- * Resilient media cover frame powered by Coil 3 [SubcomposeAsyncImage].
+ * Resilient media cover frame powered by Coil 3 [AsyncImage].
  *
- * Displays a smooth shimmer placeholder while loading and degrades to a
- * deterministic studio-gradient poster card (showing monogram + title) when
- * [url] is blank or fails to load (for example, upstream HTTP 404).
+ * Uses [AsyncImage] with sibling overlays instead of `SubcomposeAsyncImage` and an explicit
+ * [compact] flag instead of `BoxWithConstraints` so scrolling grids and lists incur zero
+ * `SubcomposeLayout` passes per poster tile.
+ *
+ * Displays a smooth shimmer placeholder while loading and degrades to a deterministic
+ * studio-gradient poster card (showing monogram + title, or centered monogram when [compact] is
+ * `true`) when [url] is blank or fails to load (for example, upstream HTTP 404).
  */
 @Composable
 fun PosterImage(
@@ -52,6 +58,7 @@ fun PosterImage(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     aspectRatio: Float? = 16f / 9f,
+    compact: Boolean = false,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val frameModifier = modifier
@@ -66,6 +73,7 @@ fun PosterImage(
             PosterFallback(
                 title = title,
                 seedKey = seedKey,
+                compact = compact,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -76,26 +84,35 @@ fun PosterImage(
                     .crossfade(true)
                     .build()
             }
+            var loadState by remember(normalizedUrl) {
+                mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+            }
 
-            SubcomposeAsyncImage(
+            // Render shimmer behind AsyncImage while loading so Coil's crossfade blends cleanly
+            // and the infinite shimmer animation stops as soon as the bitmap succeeds or errors.
+            if (loadState is AsyncImagePainter.State.Empty || loadState is AsyncImagePainter.State.Loading) {
+                ShimmerBox(
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 0.dp,
+                )
+            }
+
+            AsyncImage(
                 model = imageRequest,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
+                onState = { state -> loadState = state },
                 modifier = Modifier.fillMaxSize(),
-                loading = {
-                    ShimmerBox(
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = 0.dp,
-                    )
-                },
-                error = {
-                    PosterFallback(
-                        title = title,
-                        seedKey = seedKey,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                },
             )
+
+            if (loadState is AsyncImagePainter.State.Error) {
+                PosterFallback(
+                    title = title,
+                    seedKey = seedKey,
+                    compact = compact,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -104,12 +121,13 @@ fun PosterImage(
 private fun PosterFallback(
     title: String,
     seedKey: String,
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val palette = remember(seedKey) { studioPosterPalette(seedKey) }
     val monogram = remember(title) { extractTitleMonogram(title) }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .background(
                 brush = Brush.linearGradient(
@@ -124,8 +142,6 @@ private fun PosterFallback(
                 role = Role.Image
             },
     ) {
-        val isCompactTile = maxWidth < 120.dp || maxHeight < 76.dp
-
         // Ambient radial glow and subtle geometric broadcast ring echoing @sctv/web.
         Canvas(modifier = Modifier.fillMaxSize()) {
             val glowRadius = size.maxDimension * 0.56f
@@ -157,27 +173,21 @@ private fun PosterFallback(
             )
         }
 
-        if (isCompactTile) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(maxHeight * 0.56f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = monogram,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontWeight = FontWeight.Bold,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.35f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 8f,
-                        ),
+        if (compact) {
+            Text(
+                text = monogram,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontWeight = FontWeight.Bold,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 8f,
                     ),
-                    maxLines = 1,
-                )
-            }
+                ),
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.Center),
+            )
         } else {
             Text(
                 text = "SCTV",

@@ -290,6 +290,7 @@ private fun HistoryEntryCard(
                     seedKey = entry.programmeId,
                     cornerRadius = 10.dp,
                     aspectRatio = 16f / 9f,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 

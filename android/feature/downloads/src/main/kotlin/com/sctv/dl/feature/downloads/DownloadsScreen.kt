@@ -313,7 +313,7 @@ private fun ActiveDownloadsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "active_controls") {
+        item(key = "active_controls", contentType = "section_header") {
             SectionHeader(
                 title = "下载队列",
                 count = tasks.size,
@@ -337,6 +337,7 @@ private fun ActiveDownloadsTab(
         items(
             items = tasks,
             key = { task -> task.contentId },
+            contentType = { "active_download_card" },
         ) { task ->
             ActiveDownloadCard(
                 task = task,
@@ -395,6 +396,7 @@ private fun ActiveDownloadCard(
                     seedKey = task.programmeId,
                     cornerRadius = 10.dp,
                     aspectRatio = 16f / 9f,
+                    compact = true,
                     modifier = Modifier.width(104.dp),
                 )
 
@@ -578,7 +580,7 @@ private fun CompletedDownloadsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "completed_header") {
+        item(key = "completed_header", contentType = "section_header") {
             SectionHeader(
                 title = "离线视频",
                 count = items.size,
@@ -595,6 +597,7 @@ private fun CompletedDownloadsTab(
         items(
             items = items,
             key = { item -> item.task.contentId },
+            contentType = { "completed_download_card" },
         ) { item ->
             CompletedDownloadCard(
                 item = item,
@@ -655,6 +658,7 @@ private fun CompletedDownloadCard(
                     seedKey = task.programmeId,
                     cornerRadius = 10.dp,
                     aspectRatio = 16f / 9f,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Box(

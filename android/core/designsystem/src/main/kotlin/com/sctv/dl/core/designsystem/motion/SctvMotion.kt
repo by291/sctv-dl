@@ -1,16 +1,22 @@
 package com.sctv.dl.core.designsystem.motion
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Shared Android 14–16 / Material 3 `MotionScheme.standard()` motion tokens and lightweight
@@ -57,21 +63,127 @@ object SctvMotion {
 /**
  * Applies a subtle, zero-bounce micro-compression while the target [interactionSource] is pressed.
  *
- * Uses [graphicsLayer] exclusively in the draw phase so pressing cards triggers zero relayout.
+ * Implemented as a [ModifierNodeElement] + [LayoutModifierNode] using `placeWithLayer` instead of
+ * deprecated `Modifier.composed`, avoiding extra per-item composition allocations in scrolling
+ * grids while updating scale strictly on the graphics layer with zero recomposition or relayout.
  */
 fun Modifier.pressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.985f,
-): Modifier = composed {
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f),
-        label = "sctv_press_scale",
+): Modifier = this then PressScaleElement(
+    interactionSource = interactionSource,
+    pressedScale = pressedScale,
+)
+
+private data class PressScaleElement(
+    val interactionSource: InteractionSource,
+    val pressedScale: Float,
+) : ModifierNodeElement<PressScaleNode>() {
+
+    override fun create(): PressScaleNode = PressScaleNode(
+        interactionSource = interactionSource,
+        pressedScale = pressedScale,
     )
 
-    graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+    override fun update(node: PressScaleNode) {
+        node.updateParams(
+            interactionSource = interactionSource,
+            pressedScale = pressedScale,
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressScale"
+        properties["interactionSource"] = interactionSource
+        properties["pressedScale"] = pressedScale
+    }
+}
+
+private class PressScaleNode(
+    private var interactionSource: InteractionSource,
+    private var pressedScale: Float,
+) : Modifier.Node(), LayoutModifierNode {
+
+    private val scaleAnimatable = Animatable(1f)
+    private var collectJob: Job? = null
+    private var animateJob: Job? = null
+    private var isCurrentlyPressed = false
+
+    override fun onAttach() {
+        startCollectingInteractions()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        animateJob?.cancel()
+        animateJob = null
+        isCurrentlyPressed = false
+    }
+
+    fun updateParams(
+        interactionSource: InteractionSource,
+        pressedScale: Float,
+    ) {
+        val sourceChanged = this.interactionSource !== interactionSource
+        val scaleChanged = this.pressedScale != pressedScale
+        this.interactionSource = interactionSource
+        this.pressedScale = pressedScale
+
+        if (!isAttached) {
+            return
+        }
+
+        if (sourceChanged) {
+            isCurrentlyPressed = false
+            startCollectingInteractions()
+            animateScale(target = 1f)
+        } else if (scaleChanged && isCurrentlyPressed) {
+            animateScale(target = pressedScale)
+        }
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val currentScale = scaleAnimatable.value
+                scaleX = currentScale
+                scaleY = currentScale
+            }
+        }
+    }
+
+    private fun startCollectingInteractions() {
+        collectJob?.cancel()
+        val source = interactionSource
+        collectJob = coroutineScope.launch {
+            val activePresses = mutableListOf<PressInteraction.Press>()
+            source.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> activePresses.add(interaction)
+                    is PressInteraction.Release -> activePresses.remove(interaction.press)
+                    is PressInteraction.Cancel -> activePresses.remove(interaction.press)
+                }
+                val nowPressed = activePresses.isNotEmpty()
+                if (nowPressed != isCurrentlyPressed) {
+                    isCurrentlyPressed = nowPressed
+                    animateScale(target = if (nowPressed) pressedScale else 1f)
+                }
+            }
+        }
+    }
+
+    private fun animateScale(target: Float) {
+        animateJob?.cancel()
+        animateJob = coroutineScope.launch {
+            scaleAnimatable.animateTo(
+                targetValue = target,
+                animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f),
+            )
+        }
     }
 }
