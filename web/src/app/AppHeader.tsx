@@ -1,8 +1,10 @@
-import { History, Moon, Play, Search, Sun } from 'lucide-react';
+import clsx from 'clsx';
+import { Bookmark, History, Moon, Play, Search, Sun } from 'lucide-react';
 import { flushSync } from 'react-dom';
 
 import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import type { UserTheme } from '../services/storage/preferences-store.js';
+import { useSavedVideosStore } from '../services/storage/saved-videos-store.js';
 import { useWatchHistoryStore } from '../services/storage/watch-history-store.js';
 import { prefersReducedMotion } from '../shared/motion.js';
 import styles from './AppHeader.module.css';
@@ -17,8 +19,12 @@ export interface AppHeaderProps {
   onPrefetchSearch?: (() => void) | undefined;
   /** Callback fired when clicking the brand logo to return to the home gallery. */
   onGoHome: () => void;
-  /** Callback fired when clicking the Watch History trigger. */
+  /** Callback fired when clicking the Saved Videos drawer trigger. */
+  onOpenSaved: () => void;
+  /** Callback fired when clicking the Watch History drawer trigger. */
   onOpenHistory: () => void;
+  /** Optional override for displayed saved-videos badge count (defaults to store length). */
+  savedCount?: number | undefined;
   /** Optional override for displayed history badge count (defaults to store length). */
   historyCount?: number | undefined;
 }
@@ -38,22 +44,27 @@ function getSearchShortcutLabel(): string {
 
 /**
  * Minimal fixed translucent header: brand home link, centered Quick Jump
- * trigger pill (`⌘K` / `/`), watch history drawer trigger, and theme toggle.
+ * trigger pill (`⌘K` / `/`), icon-only saved & watch history drawer triggers
+ * with count badges, and theme toggle.
  */
 export function AppHeader({
   onOpenSearch,
   onPrefetchSearch,
   onGoHome,
+  onOpenSaved,
   onOpenHistory,
+  savedCount: savedCountProp,
   historyCount: historyCountProp,
 }: AppHeaderProps) {
   // Select primitive store fields so React 19 + Zustand v5 avoid unnecessary re-renders.
   const theme = usePreferencesStore((state) => state.theme);
   const updatePreferences = usePreferencesStore((state) => state.update);
+  const storeSavedCount = useSavedVideosStore((state) => state.entries.length);
   const storeHistoryCount = useWatchHistoryStore(
     (state) => state.entries.length,
   );
 
+  const savedCount = savedCountProp ?? storeSavedCount;
   const historyCount = historyCountProp ?? storeHistoryCount;
   const shortcutLabel = getSearchShortcutLabel();
 
@@ -125,16 +136,39 @@ export function AppHeader({
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.historyButton}
+            className={clsx(
+              styles.drawerButton,
+              savedCount > 0 && styles.drawerButtonWithBadge,
+            )}
+            onClick={onOpenSaved}
+            aria-label={
+              savedCount > 0 ? `我的收藏（${savedCount} 条）` : '我的收藏'
+            }
+            title="我的收藏"
+          >
+            <Bookmark size={17} aria-hidden="true" />
+            {savedCount > 0 && (
+              <span className={styles.countBadge} aria-hidden="true">
+                {formatBadgeCount(savedCount)}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={clsx(
+              styles.drawerButton,
+              historyCount > 0 && styles.drawerButtonWithBadge,
+            )}
             onClick={onOpenHistory}
             aria-label={
               historyCount > 0 ? `观看历史（${historyCount} 条）` : '观看历史'
             }
+            title="观看历史"
           >
             <History size={17} aria-hidden="true" />
-            <span className={styles.historyLabel}>观看历史</span>
             {historyCount > 0 && (
-              <span className={styles.historyBadge} aria-hidden="true">
+              <span className={styles.countBadge} aria-hidden="true">
                 {formatBadgeCount(historyCount)}
               </span>
             )}

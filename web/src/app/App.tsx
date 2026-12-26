@@ -25,6 +25,7 @@ import {
   useSearchParams,
 } from 'react-router';
 
+import { SavedVideosDrawer } from '../features/bookmarks/SavedVideosDrawer.js';
 import { WatchHistoryDrawer } from '../features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../features/home/HomeView.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
@@ -43,6 +44,11 @@ import {
   PREFERENCES_STORAGE_KEY,
   usePreferencesStore,
 } from '../services/storage/preferences-store.js';
+import {
+  SAVED_VIDEOS_STORAGE_KEY,
+  useSavedVideosStore,
+} from '../services/storage/saved-videos-store.js';
+import type { SavedVideoEntry } from '../services/storage/saved-videos-store.js';
 import {
   WATCH_HISTORY_STORAGE_KEY,
   useWatchHistoryStore,
@@ -238,6 +244,7 @@ export function AppShell() {
   const [quickJumpMounted, setQuickJumpMounted] = useState<boolean>(false);
   const [activeWatchContext, setActiveWatchContext] =
     useState<ActiveWatchContext | null>(null);
+  const [savedOpen, setSavedOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -251,6 +258,8 @@ export function AppShell() {
         usePreferencesStore.getState().hydrate();
       } else if (event.key === FAVORITES_STORAGE_KEY) {
         useFavoritesStore.getState().hydrate();
+      } else if (event.key === SAVED_VIDEOS_STORAGE_KEY) {
+        useSavedVideosStore.getState().hydrate();
       } else if (event.key === WATCH_HISTORY_STORAGE_KEY) {
         useWatchHistoryStore.getState().hydrate();
       }
@@ -334,6 +343,29 @@ export function AppShell() {
     [navigate],
   );
 
+  const handleOpenSavedDrawer = useCallback(() => {
+    setHistoryOpen(false);
+    setSavedOpen(true);
+  }, []);
+
+  const handleOpenHistoryDrawer = useCallback(() => {
+    setSavedOpen(false);
+    setHistoryOpen(true);
+  }, []);
+
+  const handleOpenSavedVideo = useCallback(
+    (entry: SavedVideoEntry) => {
+      void navigate(
+        buildWatchPath({
+          programmeId: entry.programmeId,
+          dateId: entry.dateId,
+          videoId: entry.contentId,
+        }),
+      );
+    },
+    [navigate],
+  );
+
   const handleResumeHistory = useCallback(
     (entry: WatchHistoryEntry) => {
       void navigate(
@@ -379,17 +411,17 @@ export function AppShell() {
   );
 
   const handleEscape = useCallback(() => {
-    if (batchMode && !historyOpen && !quickJumpOpen) {
+    if (batchMode && !savedOpen && !historyOpen && !quickJumpOpen) {
       setBatchMode(false);
       setSelectedIds(new Set());
     }
-  }, [batchMode, historyOpen, quickJumpOpen]);
+  }, [batchMode, savedOpen, historyOpen, quickJumpOpen]);
 
   const handleConsumeInitialRefresh = useCallback(() => {
     setInitialWatchRefresh(false);
   }, []);
 
-  const isOverlayOpen = historyOpen || quickJumpOpen;
+  const isOverlayOpen = savedOpen || historyOpen || quickJumpOpen;
 
   usePlayerShortcuts(
     {
@@ -416,7 +448,8 @@ export function AppShell() {
         onOpenSearch={openQuickJump}
         onPrefetchSearch={prefetchQuickJump}
         onGoHome={handleGoHome}
-        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenSaved={handleOpenSavedDrawer}
+        onOpenHistory={handleOpenHistoryDrawer}
       />
 
       <Routes>
@@ -441,7 +474,7 @@ export function AppShell() {
                 onSelectProgramme={handleSelectProgramme}
                 onPlayContent={handlePlayCarouselContent}
                 onResumeHistory={handleResumeHistory}
-                onOpenHistory={() => setHistoryOpen(true)}
+                onOpenHistory={handleOpenHistoryDrawer}
               />
             )
           }
@@ -479,6 +512,12 @@ export function AppShell() {
           />
         </Suspense>
       )}
+
+      <SavedVideosDrawer
+        open={savedOpen}
+        onOpenChange={setSavedOpen}
+        onSelect={handleOpenSavedVideo}
+      />
 
       <WatchHistoryDrawer
         open={historyOpen}

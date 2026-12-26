@@ -14,11 +14,14 @@ import {
   parseLegacyRootWatchRedirect,
   parseWatchSearchParams,
 } from '../src/app/routes.js';
+import { SavedVideosDrawer } from '../src/features/bookmarks/SavedVideosDrawer.js';
 import { WatchHistoryDrawer } from '../src/features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../src/features/home/HomeView.js';
 import { programmeApi } from '../src/services/api/programme-api.js';
 import { useFavoritesStore } from '../src/services/storage/favorites-store.js';
 import { usePreferencesStore } from '../src/services/storage/preferences-store.js';
+import { useSavedVideosStore } from '../src/services/storage/saved-videos-store.js';
+import type { SavedVideoEntry } from '../src/services/storage/saved-videos-store.js';
 import {
   MAX_WATCH_HISTORY_ENTRIES,
   useWatchHistoryStore,
@@ -64,6 +67,22 @@ function createHistoryEntry(
     durationSeconds: 1800,
     completed: false,
     watchedAt: 1_766_580_000_000,
+    ...overrides,
+  };
+}
+
+function createSavedEntry(
+  overrides: Partial<SavedVideoEntry> = {},
+): SavedVideoEntry {
+  return {
+    programmeId: '1',
+    programmeName: '四川新闻联播',
+    dateId: '10790',
+    date: '2026-12-24',
+    contentId: 'v1',
+    title: '2026年12月24日 完整版',
+    coverUrl: 'https://kscgc.scgchc.com/sctv/news.jpg',
+    savedAt: 1_766_580_000_000,
     ...overrides,
   };
 }
@@ -171,6 +190,73 @@ describe('react-router route helpers and AppShell navigation', () => {
     await user.click(within(header).getByRole('button', { name: '返回四川观察首页' }));
     expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/$/);
   });
+
+  it('keeps saved and watch history drawers mutually exclusive and navigates when choosing a saved video', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    useSavedVideosStore.getState().hydrate();
+    useWatchHistoryStore.getState().hydrate();
+
+    useSavedVideosStore.getState().save({
+      programmeId: '2',
+      programmeName: '今日视点',
+      dateId: '10800',
+      date: '2026-12-24',
+      contentId: 'saved-1',
+      title: '收藏专题视频',
+      coverUrl: null,
+    });
+
+    vi.spyOn(programmeApi, 'getProgrammes').mockResolvedValue(SAMPLE_PROGRAMMES);
+    vi.spyOn(programmeApi, 'getDates').mockResolvedValue([
+      { id: '10800', date: '2026-12-24' },
+    ]);
+    vi.spyOn(programmeApi, 'getContents').mockResolvedValue([
+      {
+        id: 'saved-1',
+        title: '收藏专题视频',
+        coverUrl: null,
+        videoUrl: null,
+        standardVideoUrl: null,
+        pubTime: '2026-12-24 18:30:00',
+        playable: false,
+      },
+    ]);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <AppShell />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const header = screen.getByRole('banner');
+
+    // Open Watch History first, dismiss via Escape, then open Saved Videos and navigate.
+    await user.click(within(header).getByRole('button', { name: /观看历史/ }));
+    expect(await screen.findByRole('heading', { name: '观看历史' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: '观看历史' })).not.toBeInTheDocument();
+    });
+
+    await user.click(within(header).getByRole('button', { name: /我的收藏/ }));
+    expect(await screen.findByRole('heading', { name: '我的收藏' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '播放 收藏专题视频' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent(
+        '/programmes/2?dateId=10800&video=saved-1',
+      );
+    });
+  });
 });
 
 describe('AppHeader', () => {
@@ -178,6 +264,7 @@ describe('AppHeader', () => {
     window.localStorage.clear();
     delete document.documentElement.dataset.theme;
     usePreferencesStore.getState().hydrate();
+    useSavedVideosStore.getState().hydrate();
     useWatchHistoryStore.getState().hydrate();
   });
 
@@ -185,17 +272,20 @@ describe('AppHeader', () => {
     cleanup();
   });
 
-  it('triggers quick jump search, home navigation, watch history, and theme toggle', async () => {
+  it('triggers quick jump search, home navigation, icon-only saved & watch history triggers, and theme toggle', async () => {
     const user = userEvent.setup();
     const onGoHome = vi.fn();
     const onOpenSearch = vi.fn();
+    const onOpenSaved = vi.fn();
     const onOpenHistory = vi.fn();
 
     render(
       <AppHeader
+        savedCount={2}
         historyCount={3}
         onGoHome={onGoHome}
         onOpenSearch={onOpenSearch}
+        onOpenSaved={onOpenSaved}
         onOpenHistory={onOpenHistory}
       />,
     );
@@ -206,9 +296,19 @@ describe('AppHeader', () => {
     await user.click(screen.getByRole('button', { name: '返回四川观察首页' }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /观看历史/ }));
+    const savedButton = screen.getByRole('button', { name: /我的收藏/ });
+    expect(savedButton).toHaveAttribute('title', '我的收藏');
+    expect(savedButton).not.toHaveTextContent('收藏');
+    expect(within(savedButton).getByText('2')).toBeInTheDocument();
+    await user.click(savedButton);
+    expect(onOpenSaved).toHaveBeenCalledTimes(1);
+
+    const historyButton = screen.getByRole('button', { name: /观看历史/ });
+    expect(historyButton).toHaveAttribute('title', '观看历史');
+    expect(historyButton).not.toHaveTextContent('观看历史');
+    expect(within(historyButton).getByText('3')).toBeInTheDocument();
+    await user.click(historyButton);
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('3')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '切换深色模式' }));
     expect(usePreferencesStore.getState().theme).toBe('dark');
@@ -489,5 +589,85 @@ describe('WatchHistoryDrawer', () => {
     );
 
     expect(screen.getByText('暂无观看历史')).toBeInTheDocument();
+  });
+});
+
+describe('SavedVideosDrawer', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders bookmarked entries with linked watch progress, triggers onSelect, and calls onRemove / onClear', async () => {
+    const user = userEvent.setup();
+    const saved1 = createSavedEntry({
+      contentId: 'v1',
+      title: '完整版 第一期',
+    });
+    const saved2 = createSavedEntry({
+      contentId: 'v2',
+      programmeId: '2',
+      programmeName: '今日视点',
+      dateId: '10791',
+      date: '2026-12-23',
+      title: '专题报道 第二期',
+    });
+    const progressForSaved2 = createHistoryEntry({
+      contentId: 'v2',
+      programmeId: '2',
+      programmeName: '今日视点',
+      title: '专题报道 第二期',
+      positionSeconds: 600,
+      durationSeconds: 600,
+      completed: true,
+    });
+
+    const onOpenChange = vi.fn();
+    const onSelect = vi.fn();
+    const onRemove = vi.fn();
+    const onClear = vi.fn();
+
+    render(
+      <SavedVideosDrawer
+        open
+        entries={[saved1, saved2]}
+        historyEntries={[progressForSaved2]}
+        onOpenChange={onOpenChange}
+        onSelect={onSelect}
+        onRemove={onRemove}
+        onClear={onClear}
+      />,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('我的收藏')).toBeInTheDocument();
+    expect(screen.getByText('完整版 第一期')).toBeInTheDocument();
+    expect(screen.getByText('专题报道 第二期')).toBeInTheDocument();
+    expect(screen.getByText(/已看完/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '播放 完整版 第一期' }));
+    expect(onSelect).toHaveBeenCalledWith(saved1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    await user.click(screen.getByRole('button', { name: '取消收藏 专题报道 第二期' }));
+    expect(onRemove).toHaveBeenCalledWith('v2');
+
+    await user.click(screen.getByRole('button', { name: '清空全部' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows empty state when no videos are bookmarked', () => {
+    render(
+      <SavedVideosDrawer
+        open
+        entries={[]}
+        historyEntries={[]}
+        onOpenChange={vi.fn()}
+        onSelect={vi.fn()}
+        onRemove={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('暂无收藏视频')).toBeInTheDocument();
   });
 });

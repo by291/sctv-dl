@@ -153,12 +153,13 @@
   gap: var(--space-2);
 }
 
-.historyButton {
+.drawerButton {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: center;
+  min-width: 38px;
   height: 38px;
-  padding: 0 var(--space-3);
+  padding: 0;
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
@@ -166,6 +167,7 @@
   background-color: transparent;
   border: 1px solid transparent;
   cursor: pointer;
+  flex-shrink: 0;
   white-space: nowrap;
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -173,13 +175,19 @@
     border-color var(--duration-fast) var(--ease-out);
 }
 
-.historyButton:hover {
+/* Expand cleanly into a compact pill only when a count badge is present. */
+.drawerButtonWithBadge {
+  gap: 6px;
+  padding: 0 9px 0 10px;
+}
+
+.drawerButton:hover {
   background-color: var(--bg-surface-subtle);
   color: var(--text-primary);
   border-color: var(--border-subtle);
 }
 
-.historyBadge {
+.countBadge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -226,14 +234,6 @@
   .leading {
     gap: var(--space-3);
   }
-
-  .historyLabel {
-    display: none;
-  }
-
-  .historyButton {
-    padding: 0 var(--space-2);
-  }
 }
 
 @media (max-width: 720px) {
@@ -274,9 +274,14 @@
 }
 
 @media (max-width: 520px) {
-  .historyButton {
+  .drawerButton {
+    min-width: 36px;
     height: 36px;
+  }
+
+  .drawerButtonWithBadge {
     gap: var(--space-1);
+    padding: 0 var(--space-2);
   }
 
   .themeButton {
