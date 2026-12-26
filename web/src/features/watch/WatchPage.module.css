@@ -1,0 +1,209 @@
+.main {
+  flex: 1;
+  width: 100%;
+  padding: var(--space-5) var(--page-gutter) var(--space-6);
+}
+
+.container {
+  --watch-side-width: clamp(348px, 25vw, 396px);
+  --watch-col-gap: clamp(20px, 2vw, 28px);
+
+  max-width: min(
+    var(--container-max),
+    calc(max(420px, 100dvh - 220px) * 16 / 9 + var(--watch-side-width) + var(--watch-col-gap))
+  );
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.contextBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 36px;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.backLink:hover {
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.channelName {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.channelActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.spin {
+  animation: sctv-spin 0.9s linear infinite;
+}
+
+.stageRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--watch-side-width);
+  gap: var(--watch-col-gap);
+  align-items: stretch;
+}
+
+.playerColumn {
+  min-width: 0;
+}
+
+.podSlot {
+  position: relative;
+  min-width: 0;
+  min-height: 420px;
+}
+
+.episodePod {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  min-height: 0;
+}
+
+.podListWrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+/* Route fallback skeleton helpers (owned by WatchPage, no cross-module CSS imports) */
+.skeletonPlayerWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.skeletonStage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: max(420px, calc(100dvh - 220px));
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-cinema);
+}
+
+.skeletonToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 78px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.skeletonTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 260px;
+}
+
+.skeletonActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.skeletonPodHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-bottom: var(--space-3);
+}
+
+.skeletonPodRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.skeletonPodRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.skeletonPodRowMeta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+}
+
+@media (max-width: 1100px) {
+  .container {
+    max-width: 100%;
+  }
+
+  .stageRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .podSlot {
+    position: static;
+    min-height: 0;
+  }
+
+  .episodePod {
+    position: static;
+    max-height: 520px;
+  }
+}
+
+@media (max-width: 720px) {
+  .main {
+    padding: var(--space-3) var(--space-4) var(--space-10);
+  }
+}
