@@ -289,6 +289,7 @@ class WatchController extends Notifier<WatchState> {
   Future<void> _loadOffline() async {
     final generation = ++_loadGeneration;
     final targetId = params.offlineContentId!.trim();
+    ref.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
     state = state.copyWith(
       isLoading: true,
       isOfflineMode: true,
@@ -361,6 +362,7 @@ class WatchController extends Notifier<WatchState> {
       if (!ref.mounted || generation != _loadGeneration) {
         return;
       }
+      ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
         errorMessage: '读取离线视频列表失败，请稍后重试',
@@ -410,6 +412,7 @@ class WatchController extends Notifier<WatchState> {
     final programmeId = params.programmeId.trim();
 
     if (programmeId.isEmpty) {
+      ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
         errorMessage: '节目参数缺失，无法加载视频',
@@ -417,6 +420,9 @@ class WatchController extends Notifier<WatchState> {
       return;
     }
 
+    if (!forceRefresh) {
+      ref.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
+    }
     state = state.copyWith(
       isLoading: true,
       isOfflineMode: false,
@@ -463,6 +469,7 @@ class WatchController extends Notifier<WatchState> {
       if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
+      ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
         programmeName: programmeName,
@@ -484,6 +491,7 @@ class WatchController extends Notifier<WatchState> {
       if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
+      ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
         programmeName: programmeName,
@@ -607,6 +615,7 @@ class WatchController extends Notifier<WatchState> {
           return;
         }
       }
+      ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
         isLoadingEdition: false,

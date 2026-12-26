@@ -504,6 +504,45 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     return engine.enablePictureInPicture();
   }
 
+  /// Resets stale position, resume hints, and error state while a new Watch
+  /// route is fetching archive metadata before [loadQueue] is called.
+  void prepareForLoading() {
+    final generation = ++_loadGeneration;
+    _completedHandledGeneration = generation;
+    _sessionStopped = true;
+    _intendedPlaying = false;
+    _hasLoadedCurrentItem = false;
+    _activeItem = null;
+    _lastKnownPosition = Duration.zero;
+    _lastKnownDuration = Duration.zero;
+    state = state.copyWith(
+      status: SctvPlaybackStatus.loading,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      resumeHint: null,
+      resumeHintPosition: null,
+      errorMessage: null,
+    );
+  }
+
+  /// Clears loading state back to idle when a Watch route fails before any
+  /// playable queue can be resolved.
+  void clearLoadingToIdle() {
+    if (state.status != SctvPlaybackStatus.loading) {
+      return;
+    }
+    state = state.copyWith(
+      status: SctvPlaybackStatus.idle,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      resumeHint: null,
+      resumeHintPosition: null,
+      errorMessage: null,
+    );
+  }
+
   /// Pauses playback cleanly, persists watch progress immediately, and clears
   /// the active OS media session notification on Watch screen exit.
   Future<void> stopAndClearSession() async {
@@ -544,6 +583,11 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
     state = state.copyWith(
       status: SctvPlaybackStatus.paused,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      resumeHint: null,
+      resumeHintPosition: null,
       errorMessage: null,
     );
   }
@@ -625,6 +669,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
 
     // Resolve automatic resume position unless retryCurrent provided an explicit offset.
     Duration? startAt = explicitStartAt;
+    Duration? resumeDuration;
     String? resumeHint;
     Duration? resumeHintPosition;
     if (startAt == null) {
@@ -633,6 +678,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
         if (history != null && _isEligibleForResume(history)) {
           final resumePos = Duration(milliseconds: history.positionMs);
           startAt = resumePos;
+          if (history.durationMs > 0) {
+            resumeDuration = Duration(milliseconds: history.durationMs);
+          }
           resumeHintPosition = resumePos;
           resumeHint = '已从 ${formatPlaybackDuration(resumePos)} 继续播放';
         }
@@ -659,6 +707,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
         qualityBadgeLabel: '${qualityLabelFor(localQuality)} · 已离线',
         isPlayingOfflineFile: true,
         position: startAt ?? Duration.zero,
+        duration: resumeDuration ?? Duration.zero,
         resumeHint: resumeHint,
         resumeHintPosition: resumeHintPosition,
       );
@@ -690,6 +739,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
         qualityBadgeLabel: qualityLabelFor(selectedOnline.quality),
         isPlayingOfflineFile: false,
         position: startAt ?? Duration.zero,
+        duration: resumeDuration ?? Duration.zero,
         resumeHint: resumeHint,
         resumeHintPosition: resumeHintPosition,
       );

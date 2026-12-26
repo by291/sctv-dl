@@ -420,6 +420,77 @@ void main() {
         expect(backRect.top, greaterThanOrEqualTo(48.0));
       },
     );
+
+    testWidgets(
+      'scrubber stays at 0 instead of jumping to 100% when position is non-zero before duration is known',
+      (tester) async {
+        await pumpSurface(tester, isFullscreen: false);
+
+        // Simulate loading a resumed clip before native metadata resolves duration.
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.loading,
+            position: Duration(seconds: 96),
+            duration: Duration.zero,
+          ),
+        );
+        // Reset state duration to zero explicitly via prepareForLoading + snapshot.
+        container.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
+        await tester.pump();
+
+        // Now load a clip with saved history (position 96s, duration 200s):
+        // scrubber should reflect 96/200 rather than jumping to 100%.
+        historyRepo.byId['v1'] = const WatchHistoryEntry(
+          programmeId: 'p1',
+          programmeName: '四川新闻联播',
+          dateId: 'd1',
+          broadcastDate: '2026-12-26',
+          contentId: 'v1',
+          title: '第一条新闻',
+          coverUrl: null,
+          positionMs: 96000,
+          durationMs: 200000,
+          updatedAtEpochMs: 1000,
+        );
+        await container.read(sctvPlaybackControllerProvider.notifier).loadQueue(
+          items: <SctvPlaybackItem>[
+            SctvPlaybackItem.fromContent(
+              programmeId: 'p1',
+              programmeName: '四川新闻联播',
+              dateId: 'd1',
+              broadcastDate: '2026-12-26',
+              content: const ProgrammeContent(
+                id: 'v1',
+                title: '第一条新闻',
+                coverUrl: null,
+                videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
+                standardVideoUrl: null,
+                pubTime: '2026-12-26 19:00:00',
+                playable: true,
+              ),
+            ),
+          ],
+        );
+        await tester.pump();
+
+        final seededSlider = tester.widget<Slider>(
+          find.byKey(const ValueKey<String>('player-scrubber')),
+        );
+        expect(seededSlider.max, equals(200000.0));
+        expect(seededSlider.value, equals(96000.0));
+
+        // Even when duration is truly 0 while position > 0, slider stays at 0.0.
+        await container.read(sctvPlaybackControllerProvider.notifier).seekTo(
+          const Duration(seconds: 45),
+        );
+        container.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
+        await tester.pump();
+        final zeroDurationSlider = tester.widget<Slider>(
+          find.byKey(const ValueKey<String>('player-scrubber')),
+        );
+        expect(zeroDurationSlider.value, equals(0.0));
+      },
+    );
   });
 }
 

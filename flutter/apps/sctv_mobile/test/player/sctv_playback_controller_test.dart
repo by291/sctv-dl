@@ -657,6 +657,56 @@ void main() {
         expect(currentState().status, equals(SctvPlaybackStatus.paused));
       },
     );
+
+    test(
+      'stopAndClearSession and prepareForLoading clear stale position, duration, and resume hint before next Watch session',
+      () async {
+        final item = _sampleItem(
+          contentId: 'stale-clear-1',
+          videoUrl: 'https://fscgc.scgchc.com/stale_clear_1.mp4',
+        );
+        historyRepo.byId[item.contentId] = const WatchHistoryEntry(
+          programmeId: 'p1',
+          programmeName: '四川新闻联播',
+          dateId: 'd1',
+          broadcastDate: '2026-12-26',
+          contentId: 'stale-clear-1',
+          title: '测试视频',
+          coverUrl: null,
+          positionMs: 25000,
+          durationMs: 120000,
+          updatedAtEpochMs: 1000,
+        );
+
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 37),
+            duration: Duration(seconds: 38),
+          ),
+        );
+        await _pumpMicrotasks();
+        expect(currentState().resumeHint, isNotNull);
+
+        await controller().stopAndClearSession();
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+        expect(currentState().position, equals(Duration.zero));
+        expect(currentState().duration, equals(Duration.zero));
+        expect(currentState().resumeHint, isNull);
+        expect(currentState().errorMessage, isNull);
+
+        controller().prepareForLoading();
+        expect(currentState().status, equals(SctvPlaybackStatus.loading));
+        expect(currentState().position, equals(Duration.zero));
+        expect(currentState().duration, equals(Duration.zero));
+        expect(currentState().resumeHint, isNull);
+        expect(currentState().errorMessage, isNull);
+
+        controller().clearLoadingToIdle();
+        expect(currentState().status, equals(SctvPlaybackStatus.idle));
+      },
+    );
   });
 }
 

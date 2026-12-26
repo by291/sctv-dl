@@ -1071,9 +1071,11 @@ class _CompactScrubber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxMs =
-        duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
-    final clampedMs = position.inMilliseconds.toDouble().clamp(0.0, maxMs);
+    final hasDuration = duration.inMilliseconds > 0;
+    final maxMs = hasDuration ? duration.inMilliseconds.toDouble() : 1.0;
+    final clampedMs = hasDuration
+        ? position.inMilliseconds.toDouble().clamp(0.0, maxMs)
+        : 0.0;
 
     return SizedBox(
       height: 28,
