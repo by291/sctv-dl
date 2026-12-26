@@ -5,7 +5,9 @@ import 'package:lpinyin/lpinyin.dart';
 /// Pure-Dart Chinese and pinyin relevance scorer backed by `lpinyin` with
 /// explicit Sichuan place-name polyphone overrides and a bounded LRU cache.
 class PinyinMatcher {
-  static const int _maxCacheEntries = 1000;
+  // Sized to hold bookmarks (up to 500), watch history (100), programmes, and
+  // cached edition clips simultaneously without LRU thrashing on keystrokes.
+  static const int _maxCacheEntries = 4000;
 
   static final RegExp _whitespacePattern = RegExp(r'\s+');
   static final RegExp _asciiQueryPattern = RegExp(r'^[a-z0-9]+$');
@@ -251,7 +253,11 @@ class PinyinMatcher {
       return 50;
     }
 
-    if (_matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: true)) {
+    // Only walk alternate token readings when the candidate actually contains
+    // a polyphone; for single-reading candidates, primaryFullPinyin already
+    // covers every prefix (including partial trailing syllables).
+    if (entry.hasPolyphone &&
+        _matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: true)) {
       return 50;
     }
 
@@ -259,7 +265,11 @@ class PinyinMatcher {
       return 40;
     }
 
-    if (_matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: false)) {
+    // Same fast-path invariant for substring full-pinyin matches: skip the
+    // token-graph search and per-start failed-state allocations when no
+    // polyphone readings exist.
+    if (entry.hasPolyphone &&
+        _matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: false)) {
       return 40;
     }
 

@@ -30,6 +30,14 @@ void main() {
 
       expect(index.orderedUniqueDates, ['2024-02-29', '2021-06-08', '2021-06-06']);
       expect(index.availableDates, {'2024-02-29', '2021-06-08', '2021-06-06'});
+      expect(index.availableYears, {2021, 2024});
+      expect(
+        index.availableYearMonths,
+        {
+          BroadcastDateIndex.encodeYearMonth(2024, 2),
+          BroadcastDateIndex.encodeYearMonth(2021, 6),
+        },
+      );
       expect(index.minYear, 2021);
       expect(index.maxYear, 2024);
 
@@ -90,6 +98,12 @@ void main() {
 
       expect(() => index.orderedUniqueDates.add('2025-10-02'), throwsUnsupportedError);
       expect(() => index.availableDates.add('2025-10-02'), throwsUnsupportedError);
+      expect(() => index.availableYears.add(2026), throwsUnsupportedError);
+      expect(
+        () => index.availableYearMonths
+            .add(BroadcastDateIndex.encodeYearMonth(2026, 1)),
+        throwsUnsupportedError,
+      );
       expect(
         () => index.editionsForDate('2025-10-01').add(const BroadcastDate(id: '2', date: '2025-10-01')),
         throwsUnsupportedError,

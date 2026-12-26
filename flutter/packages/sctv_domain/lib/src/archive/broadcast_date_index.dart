@@ -10,20 +10,36 @@ import '../models/programme_models.dart';
 final class BroadcastDateIndex {
   final List<String> _orderedUniqueDates;
   final Set<String> _availableDates;
+  final Set<int> _availableYears;
+  final Set<int> _availableYearMonths;
+  final int? _minYear;
+  final int? _maxYear;
   final Map<String, List<BroadcastDate>> _editionsByDate;
   final Map<String, int> _positionByDate;
 
   BroadcastDateIndex._({
     required List<String> orderedUniqueDates,
     required Set<String> availableDates,
+    required Set<int> availableYears,
+    required Set<int> availableYearMonths,
+    required int? minYear,
+    required int? maxYear,
     required Map<String, List<BroadcastDate>> editionsByDate,
     required Map<String, int> positionByDate,
   })  : _orderedUniqueDates = orderedUniqueDates,
         _availableDates = availableDates,
+        _availableYears = availableYears,
+        _availableYearMonths = availableYearMonths,
+        _minYear = minYear,
+        _maxYear = maxYear,
         _editionsByDate = editionsByDate,
         _positionByDate = positionByDate;
 
   static final RegExp _isoDatePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+  /// Encodes a `(year, month)` pair (`month` in `1..12`) into a monotonically
+  /// increasing integer key used by [availableYearMonths].
+  static int encodeYearMonth(int year, int month) => year * 12 + (month - 1);
 
   /// Builds an immutable [BroadcastDateIndex] from raw upstream [dates].
   ///
@@ -32,17 +48,35 @@ final class BroadcastDateIndex {
   /// indexed views. Distinct IDs sharing the same calendar date remain grouped
   /// in upstream order so callers map index `0` to `第 1 档`, index `1` to
   /// `第 2 档`, and so on.
+  ///
+  /// Years and `(year, month)` keys are precomputed during this single
+  /// validation pass so opening the historical calendar sheet reads them in
+  /// O(1) without re-parsing thousands of ISO strings.
   factory BroadcastDateIndex.fromDates(List<BroadcastDate> dates) {
     final seenIds = <String>{};
     final mutableByDate = <String, List<BroadcastDate>>{};
+    final years = <int>{};
+    final yearMonths = <int>{};
+    int? minYear;
+    int? maxYear;
 
     for (final entry in dates) {
       if (entry.id.trim().isEmpty || !seenIds.add(entry.id)) {
         continue;
       }
 
-      if (_parseStrictIsoDate(entry.date) == null) {
+      final parsed = _parseStrictIsoDate(entry.date);
+      if (parsed == null) {
         continue;
+      }
+
+      years.add(parsed.year);
+      yearMonths.add(encodeYearMonth(parsed.year, parsed.month));
+      if (minYear == null || parsed.year < minYear) {
+        minYear = parsed.year;
+      }
+      if (maxYear == null || parsed.year > maxYear) {
+        maxYear = parsed.year;
       }
 
       mutableByDate.putIfAbsent(entry.date, () => <BroadcastDate>[]).add(entry);
@@ -65,6 +99,10 @@ final class BroadcastDateIndex {
     return BroadcastDateIndex._(
       orderedUniqueDates: List<String>.unmodifiable(sortedDates),
       availableDates: Set<String>.unmodifiable(sortedDates),
+      availableYears: Set<int>.unmodifiable(years),
+      availableYearMonths: Set<int>.unmodifiable(yearMonths),
+      minYear: minYear,
+      maxYear: maxYear,
       editionsByDate: editionsByDate,
       positionByDate: positionByDate,
     );
@@ -76,15 +114,18 @@ final class BroadcastDateIndex {
   /// O(1) availability set of valid `YYYY-MM-DD` dates with at least one edition.
   Set<String> get availableDates => _availableDates;
 
+  /// Precomputed O(1) availability set of Gregorian years present in the archive.
+  Set<int> get availableYears => _availableYears;
+
+  /// Precomputed O(1) availability set of `(year, month)` keys encoded with
+  /// [encodeYearMonth].
+  Set<int> get availableYearMonths => _availableYearMonths;
+
   /// Earliest year present in the archive, or `null` when empty.
-  int? get minYear => _orderedUniqueDates.isEmpty
-      ? null
-      : int.parse(_orderedUniqueDates.last.substring(0, 4));
+  int? get minYear => _minYear;
 
   /// Latest year present in the archive, or `null` when empty.
-  int? get maxYear => _orderedUniqueDates.isEmpty
-      ? null
-      : int.parse(_orderedUniqueDates.first.substring(0, 4));
+  int? get maxYear => _maxYear;
 
   /// Returns all broadcast editions aired on [date] in upstream order, or an
   /// empty unmodifiable list when none exist.

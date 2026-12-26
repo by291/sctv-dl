@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../models/library_models.dart';
 import '../models/programme_models.dart';
 import 'pinyin_matcher.dart';
@@ -635,14 +637,20 @@ class QuickJumpEngine {
     required Set<String> pinnedSet,
   }) {
     final groups = <QuickJumpGroup>[];
-    final targetProgrammes = keyword.isNotEmpty
+
+    // Score and rank matching programmes once and reuse the ranked slice for
+    // both the `日期直达` and `节目` sections instead of scoring twice.
+    final rankedMatches = keyword.isNotEmpty
         ? _scoreAndRankProgrammes(
             keyword: keyword,
             programmes: orderedProgrammes,
             pinnedSet: pinnedSet,
-            limit: _maxDateJumpItems,
+            limit: math.max(_maxDateJumpItems, _maxProgrammeWithDateMatches),
           )
-        : orderedProgrammes.take(_maxDateJumpItems).toList();
+        : const <Programme>[];
+    final targetProgrammes = keyword.isNotEmpty
+        ? rankedMatches.take(_maxDateJumpItems).toList(growable: false)
+        : orderedProgrammes.take(_maxDateJumpItems).toList(growable: false);
 
     if (targetProgrammes.isNotEmpty) {
       final subtitle =
@@ -670,26 +678,20 @@ class QuickJumpEngine {
       );
     }
 
-    if (keyword.isNotEmpty) {
-      final matchedProgrammes = _scoreAndRankProgrammes(
-        keyword: keyword,
-        programmes: orderedProgrammes,
-        pinnedSet: pinnedSet,
-        limit: _maxProgrammeWithDateMatches,
-      );
-
-      if (matchedProgrammes.isNotEmpty) {
-        groups.add(
-          QuickJumpGroup(
-            kind: QuickJumpGroupKind.programme,
-            title: '节目',
-            items: List<QuickJumpItem>.unmodifiable(
-              matchedProgrammes
-                  .map((programme) => _toProgrammeItem(programme, pinnedSet)),
-            ),
+    if (keyword.isNotEmpty && rankedMatches.isNotEmpty) {
+      final matchedProgrammes = rankedMatches
+          .take(_maxProgrammeWithDateMatches)
+          .toList(growable: false);
+      groups.add(
+        QuickJumpGroup(
+          kind: QuickJumpGroupKind.programme,
+          title: '节目',
+          items: List<QuickJumpItem>.unmodifiable(
+            matchedProgrammes
+                .map((programme) => _toProgrammeItem(programme, pinnedSet)),
           ),
-        );
-      }
+        ),
+      );
     }
 
     return groups;
@@ -706,11 +708,17 @@ class QuickJumpEngine {
     final groups = <QuickJumpGroup>[];
     final seenContentIds = <String>{};
 
+    // Memoize `programmeName -> score` across programmes, saved bookmarks, and
+    // watch history within this search pass so fallback scoring does not
+    // repeatedly re-score the same programme name hundreds of times per keystroke.
+    final programmeScoreCache = <String, int?>{};
+
     final matchedProgrammes = _scoreAndRankProgrammes(
       keyword: keyword,
       programmes: orderedProgrammes,
       pinnedSet: pinnedSet,
       limit: _maxProgrammeMatches,
+      programmeScoreCache: programmeScoreCache,
     );
     if (matchedProgrammes.isNotEmpty) {
       groups.add(
@@ -727,7 +735,11 @@ class QuickJumpEngine {
 
     // Prioritize intentional bookmarks over passive watch history and cached
     // clips, recording matched `contentId`s so downstream groups deduplicate.
-    final scoredSaved = _scoreSavedEntries(keyword, savedVideos);
+    final scoredSaved = _scoreSavedEntries(
+      keyword,
+      savedVideos,
+      programmeScoreCache: programmeScoreCache,
+    );
     final topSaved = _takeDistinct<SavedVideoEntry>(
       scoredSaved,
       limit: _maxSavedMatches,
@@ -750,6 +762,7 @@ class QuickJumpEngine {
       keyword,
       watchHistory,
       excludedIds: seenContentIds,
+      programmeScoreCache: programmeScoreCache,
     );
     final topHistory = _takeDistinct<WatchHistoryEntry>(
       scoredHistory,
@@ -797,8 +810,9 @@ class QuickJumpEngine {
 
   List<_ScoredItem<SavedVideoEntry>> _scoreSavedEntries(
     String keyword,
-    List<SavedVideoEntry> savedVideos,
-  ) {
+    List<SavedVideoEntry> savedVideos, {
+    required Map<String, int?> programmeScoreCache,
+  }) {
     final scored = <_ScoredItem<SavedVideoEntry>>[];
     for (var i = 0; i < savedVideos.length; i++) {
       final entry = savedVideos[i];
@@ -806,6 +820,7 @@ class QuickJumpEngine {
         keyword: keyword,
         title: entry.title,
         programmeName: entry.programmeName,
+        programmeScoreCache: programmeScoreCache,
       );
       if (bestScore != null) {
         scored.add(_ScoredItem<SavedVideoEntry>(entry, bestScore, i));
@@ -820,6 +835,7 @@ class QuickJumpEngine {
     String keyword,
     List<WatchHistoryEntry> watchHistory, {
     required Set<String> excludedIds,
+    required Map<String, int?> programmeScoreCache,
   }) {
     final scored = <_ScoredItem<WatchHistoryEntry>>[];
     for (var i = 0; i < watchHistory.length; i++) {
@@ -832,6 +848,7 @@ class QuickJumpEngine {
         keyword: keyword,
         title: entry.title,
         programmeName: entry.programmeName,
+        programmeScoreCache: programmeScoreCache,
       );
       if (bestScore != null) {
         scored.add(_ScoredItem<WatchHistoryEntry>(entry, bestScore, i));
@@ -877,9 +894,13 @@ class QuickJumpEngine {
     required String keyword,
     required String title,
     required String programmeName,
+    required Map<String, int?> programmeScoreCache,
   }) {
     final titleScore = _pinyinMatcher.scoreMatch(title, keyword);
-    final rawProgrammeScore = _pinyinMatcher.scoreMatch(programmeName, keyword);
+    final rawProgrammeScore = programmeScoreCache.containsKey(programmeName)
+        ? programmeScoreCache[programmeName]
+        : (programmeScoreCache[programmeName] =
+            _pinyinMatcher.scoreMatch(programmeName, keyword));
     final programmeScore = rawProgrammeScore == null
         ? null
         : rawProgrammeScore - _programmeFallbackScorePenalty;
@@ -898,11 +919,21 @@ class QuickJumpEngine {
     required List<Programme> programmes,
     required Set<String> pinnedSet,
     required int limit,
+    Map<String, int?>? programmeScoreCache,
   }) {
     final scored = <_ScoredItem<Programme>>[];
     for (var i = 0; i < programmes.length; i++) {
       final programme = programmes[i];
-      final baseScore = _pinyinMatcher.scoreMatch(programme.name, keyword);
+      final int? baseScore;
+      if (programmeScoreCache != null &&
+          programmeScoreCache.containsKey(programme.name)) {
+        baseScore = programmeScoreCache[programme.name];
+      } else {
+        baseScore = _pinyinMatcher.scoreMatch(programme.name, keyword);
+        if (programmeScoreCache != null) {
+          programmeScoreCache[programme.name] = baseScore;
+        }
+      }
       if (baseScore == null) {
         continue;
       }

@@ -210,15 +210,28 @@ class WatchHistoryDao extends DatabaseAccessor<SctvDatabase>
   /// Atomically upserts [entry] and evicts rows beyond [maxEntries].
   ///
   /// Negative limits are coerced to `0` because SQLite treats `LIMIT -1` as
-  /// unbounded.
+  /// unbounded. Skips [trimToLimit] when updating an existing row (for example,
+  /// during periodic 5-second playback progress writes) or while total rows
+  /// remain within [safeLimit], avoiding a `DELETE ... NOT IN` subquery and
+  /// redundant Drift table-invalidation triggers on every tick.
   Future<void> upsertAndTrim(
     WatchHistoryTableCompanion entry, {
     int maxEntries = defaultMaxEntries,
   }) {
     final safeLimit = maxEntries < 0 ? 0 : maxEntries;
     return transaction(() async {
+      final existed = entry.contentId.present &&
+          await getByContentId(entry.contentId.value) != null;
       await into(watchHistoryTable).insertOnConflictUpdate(entry);
-      await trimToLimit(safeLimit);
+
+      if (safeLimit == 0 || !existed) {
+        final countRow = await customSelect(
+          'SELECT COUNT(*) AS cnt FROM watch_history',
+        ).getSingle();
+        if (countRow.read<int>('cnt') > safeLimit) {
+          await trimToLimit(safeLimit);
+        }
+      }
     });
   }
 

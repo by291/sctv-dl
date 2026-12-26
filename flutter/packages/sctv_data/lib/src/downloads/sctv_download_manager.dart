@@ -66,6 +66,14 @@ class SctvDownloadManager {
   static const Duration defaultProgressPersistInterval =
       Duration(milliseconds: 450);
 
+  /// Minimum interval between progress-driven stream snapshot broadcasts.
+  ///
+  /// Lifecycle status transitions (`queued`, `downloading`, `paused`,
+  /// `completed`, `failed`, `canceled`) bypass this throttle and emit
+  /// immediately so controls stay responsive.
+  static const Duration defaultProgressEmitInterval =
+      Duration(milliseconds: 200);
+
   static const String _originalQualityLabel = '原画';
   static const String _standardQualityLabel = '标清';
   static const String _untrustedUrlMessage = '视频下载地址无效或不受信任';
@@ -79,6 +87,7 @@ class SctvDownloadManager {
   final DownloadEngineAdapter _engine;
   final int Function() _nowMs;
   final Duration _progressPersistInterval;
+  final Duration _progressEmitInterval;
   final String _sessionNonce = _createSessionNonce();
 
   final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
@@ -96,6 +105,8 @@ class SctvDownloadManager {
 
   StreamSubscription<DownloadEngineStatusEvent>? _statusSubscription;
   StreamSubscription<DownloadEngineProgressEvent>? _progressSubscription;
+  Timer? _pendingProgressEmitTimer;
+  int? _lastProgressEmitMs;
   Future<void> _serialOp = Future<void>.value();
   int _attemptSequence = 0;
   bool _hydrated = false;
@@ -106,19 +117,21 @@ class SctvDownloadManager {
 
   /// Creates an [SctvDownloadManager].
   ///
-  /// Inject [nowMs] and [progressPersistInterval] in tests to control
-  /// persistence throttling deterministically.
+  /// Inject [nowMs], [progressPersistInterval], and [progressEmitInterval] in
+  /// tests to control persistence and broadcast throttling deterministically.
   SctvDownloadManager({
     required SctvDatabase database,
     required PreferencesRepository preferencesRepository,
     required DownloadEngineAdapter engine,
     int Function()? nowMs,
     Duration progressPersistInterval = defaultProgressPersistInterval,
+    Duration progressEmitInterval = defaultProgressEmitInterval,
   })  : _database = database,
         _preferencesRepository = preferencesRepository,
         _engine = engine,
         _nowMs = nowMs ?? _systemNowMs,
-        _progressPersistInterval = progressPersistInterval;
+        _progressPersistInterval = progressPersistInterval,
+        _progressEmitInterval = progressEmitInterval;
 
   /// Initializes the underlying engine, hydrates persisted rows from Drift,
   /// subscribes to live updates, and drains eligible queued tasks.
@@ -529,6 +542,8 @@ class SctvDownloadManager {
   /// Cancels stream subscriptions and disposes the engine adapter.
   Future<void> dispose() async {
     _disposed = true;
+    _pendingProgressEmitTimer?.cancel();
+    _pendingProgressEmitTimer = null;
     await _statusSubscription?.cancel();
     await _progressSubscription?.cancel();
     _statusSubscription = null;
@@ -1056,7 +1071,7 @@ class SctvDownloadManager {
       speedBytesPerSec: resolvedSpeed,
     );
     _tasks[contentId] = updated;
-    _emitSnapshot();
+    _scheduleProgressEmit();
 
     final now = _nowMs();
     final lastPersist = _lastProgressPersistMs[contentId];
@@ -1210,10 +1225,55 @@ class SctvDownloadManager {
     return List<DownloadTaskRecord>.unmodifiable(list);
   }
 
+  /// Broadcasts the current sorted snapshot immediately for lifecycle status
+  /// transitions and clears any pending coalesced progress timer so stale
+  /// progress ticks never follow a status change.
   void _emitSnapshot() {
+    _pendingProgressEmitTimer?.cancel();
+    _pendingProgressEmitTimer = null;
+    _lastProgressEmitMs = null;
     if (!_disposed && !_tasksController.isClosed) {
       _tasksController.add(_sortedTasks());
     }
+  }
+
+  /// Coalesces rapid in-flight progress updates to at most one stream snapshot
+  /// per [_progressEmitInterval] using a leading-edge emit plus a single
+  /// trailing timer so UI subscribers stay smooth without dropping the final
+  /// byte count before completion or pause.
+  void _scheduleProgressEmit() {
+    if (_disposed || _tasksController.isClosed) {
+      return;
+    }
+
+    final intervalMs = _progressEmitInterval.inMilliseconds;
+    final now = _nowMs();
+    if (intervalMs <= 0 ||
+        _lastProgressEmitMs == null ||
+        now - _lastProgressEmitMs! >= intervalMs) {
+      _pendingProgressEmitTimer?.cancel();
+      _pendingProgressEmitTimer = null;
+      _lastProgressEmitMs = now;
+      _tasksController.add(_sortedTasks());
+      return;
+    }
+
+    if (_pendingProgressEmitTimer != null) {
+      return;
+    }
+
+    final remainingMs = intervalMs - (now - _lastProgressEmitMs!);
+    _pendingProgressEmitTimer = Timer(
+      Duration(milliseconds: remainingMs.clamp(1, intervalMs)),
+      () {
+        _pendingProgressEmitTimer = null;
+        if (_disposed || _tasksController.isClosed) {
+          return;
+        }
+        _lastProgressEmitMs = _nowMs();
+        _tasksController.add(_sortedTasks());
+      },
+    );
   }
 
   /// Serializes state-mutating operations so concurrent UI taps and engine

@@ -80,7 +80,6 @@ final class _SingleflightTtlCache<K, V> {
     required bool forceRefresh,
     required Future<V> Function() loader,
     void Function(V value)? onCommit,
-    void Function(V value)? onHit,
   }) {
     final currentTime = _nowMs();
 
@@ -91,7 +90,6 @@ final class _SingleflightTtlCache<K, V> {
           // Re-insert to promote hot entries to the MRU tail.
           _entries.remove(key);
           _entries[key] = cached;
-          onHit?.call(cached.value);
           return Future<V>.value(cached.value);
         }
         _entries.remove(key);
@@ -293,6 +291,7 @@ class ProgrammeRepository {
       StreamController<List<CachedEditionClip>>.broadcast();
 
   List<CachedEditionClip> _currentCachedClips = const <CachedEditionClip>[];
+  bool _cachedClipsDirty = false;
 
   /// Creates a [ProgrammeRepository] backed by [_upstreamDataSource].
   ///
@@ -316,14 +315,23 @@ class ProgrammeRepository {
 
   /// Snapshot of currently cached broadcast clips ordered most-recently-accessed
   /// edition first.
-  List<CachedEditionClip> get currentCachedClips => _currentCachedClips;
+  ///
+  /// Rebuilt lazily on read when no [watchCachedClips] listeners are attached
+  /// so normal browsing does not allocate a flattened clip list on every cache
+  /// commit.
+  List<CachedEditionClip> get currentCachedClips {
+    if (_cachedClipsDirty) {
+      _rebuildCachedClips();
+    }
+    return _currentCachedClips;
+  }
 
   /// Broadcast stream emitting [currentCachedClips] immediately on subscription
   /// and whenever cached editions or enrichment metadata change.
   Stream<List<CachedEditionClip>> watchCachedClips() {
     return Stream<List<CachedEditionClip>>.multi(
       (controller) {
-        controller.add(_currentCachedClips);
+        controller.add(currentCachedClips);
         final subscription = _cachedClipsController.stream.listen(
           controller.add,
           onError: controller.addError,
@@ -348,7 +356,7 @@ class ProgrammeRepository {
         for (final programme in programmes) {
           _programmeNames[programme.id] = programme.name;
         }
-        _rebuildCachedClips();
+        _markCachedClipsDirty();
       },
     );
   }
@@ -369,13 +377,16 @@ class ProgrammeRepository {
             broadcastDate.id: broadcastDate.date,
         };
         _pruneBroadcastDates();
-        _rebuildCachedClips();
+        _markCachedClipsDirty();
       },
     );
   }
 
   /// Loads clips for [programmeId] and [dateId] (cached for [contentsTtl],
   /// LRU cap 64) and publishes them into [watchCachedClips].
+  ///
+  /// Cache hits promote the entry in LRU order without rebuilding the flattened
+  /// clip index on every repeat visit.
   Future<List<ProgrammeContent>> getContents(
     String programmeId,
     String dateId, {
@@ -387,8 +398,7 @@ class ProgrammeRepository {
       ttl: contentsTtl,
       forceRefresh: forceRefresh,
       loader: () => _upstreamDataSource.fetchContents(programmeId, dateId),
-      onCommit: (_) => _rebuildCachedClips(),
-      onHit: (_) => _rebuildCachedClips(),
+      onCommit: (_) => _markCachedClipsDirty(),
     );
   }
 
@@ -402,7 +412,18 @@ class ProgrammeRepository {
     _contentsCache.clear();
     _programmeNames.clear();
     _broadcastDatesByProgramme.clear();
+    _cachedClipsDirty = false;
     _publishCachedClips(const <CachedEditionClip>[]);
+  }
+
+  /// Marks the flattened clip index stale and rebuilds immediately only when
+  /// [watchCachedClips] has active listeners; otherwise defers the rebuild
+  /// until [currentCachedClips] or [watchCachedClips] is next read.
+  void _markCachedClipsDirty() {
+    _cachedClipsDirty = true;
+    if (_cachedClipsController.hasListener) {
+      _rebuildCachedClips();
+    }
   }
 
   /// Drops broadcast date lookup tables for programmes no longer retained in
@@ -425,6 +446,7 @@ class ProgrammeRepository {
   }
 
   void _rebuildCachedClips() {
+    _cachedClipsDirty = false;
     final snapshot = _contentsCache.snapshotValues();
     _pruneBroadcastDates();
     if (snapshot.isEmpty) {

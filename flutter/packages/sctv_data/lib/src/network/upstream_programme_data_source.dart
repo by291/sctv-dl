@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -9,6 +10,11 @@ const String _defaultUpstreamErrorMessage = '节目服务暂时不可用';
 const String _acceptHeaderName = 'Accept';
 const String _jsonMediaType = 'application/json';
 const double _successEnvelopeCode = 200.0;
+
+// Offload UTF-8 + JSON decoding and DTO normalization to a background isolate
+// once raw response bodies exceed 32 KiB (e.g. 10-year 3,400-date archives),
+// while keeping small payloads synchronous to avoid isolate startup latency.
+const int _isolateDecodeThresholdBytes = 32 * 1024;
 
 final RegExp _isoDatePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 final RegExp _contentLengthPattern = RegExp(r'^\d+$');
@@ -51,8 +57,9 @@ class UpstreamProgrammeDataSource {
 
   /// Fetches and normalizes the programme catalogue (`page=0&size=100`).
   Future<List<Programme>> fetchProgrammes() async {
-    final payload = await _requestJson('$_origin/app/v1/programs?page=0&size=100');
-    return _parseProgrammes(_parseEnvelope(payload));
+    final rawBytes =
+        await _requestRawBytes('$_origin/app/v1/programs?page=0&size=100');
+    return _decodeOffMainThreadIfLarge(rawBytes, _decodeAndParseProgrammes);
   }
 
   /// Fetches and normalizes broadcast dates for [programmeId] in upstream order.
@@ -60,9 +67,10 @@ class UpstreamProgrammeDataSource {
   /// Duplicate calendar dates carrying distinct edition IDs are preserved.
   Future<List<BroadcastDate>> fetchDates(String programmeId) async {
     _requireValidPathId(programmeId, '节目 ID 格式无效');
-    final payload =
-        await _requestJson('$_origin/app/v1/programs/$programmeId/dates/list');
-    return _parseDates(_parseEnvelope(payload));
+    final rawBytes = await _requestRawBytes(
+      '$_origin/app/v1/programs/$programmeId/dates/list',
+    );
+    return _decodeOffMainThreadIfLarge(rawBytes, _decodeAndParseDates);
   }
 
   /// Fetches and normalizes clips/episodes for [programmeId] and [dateId].
@@ -72,13 +80,25 @@ class UpstreamProgrammeDataSource {
   ) async {
     _requireValidPathId(programmeId, '节目 ID 格式无效');
     _requireValidPathId(dateId, '日期 ID 格式无效');
-    final payload = await _requestJson(
+    final rawBytes = await _requestRawBytes(
       '$_origin/app/v1/programs/$programmeId/dates/$dateId/contents/list',
     );
-    return _parseContents(_parseEnvelope(payload));
+    return _decodeOffMainThreadIfLarge(rawBytes, _decodeAndParseContents);
   }
 
-  Future<Object?> _requestJson(String url) async {
+  Future<T> _decodeOffMainThreadIfLarge<T>(
+    Uint8List rawBytes,
+    T Function(Uint8List bytes) parser,
+  ) {
+    if (rawBytes.length > _isolateDecodeThresholdBytes) {
+      // Top-level parser functions capture zero instance state (`Dio`), making
+      // the Isolate.run closure safe to send across isolate boundaries.
+      return Isolate.run<T>(() => parser(rawBytes));
+    }
+    return Future<T>.sync(() => parser(rawBytes));
+  }
+
+  Future<Uint8List> _requestRawBytes(String url) async {
     final cancelToken = CancelToken();
     final Response<ResponseBody> response;
 
@@ -108,9 +128,7 @@ class UpstreamProgrammeDataSource {
     }
 
     _assertDeclaredContentLengthWithinLimit(response.headers, cancelToken);
-    final rawBytes = await _readBodyWithinLimit(body.stream, cancelToken);
-    final text = _decodeUtf8Strict(rawBytes);
-    return _decodeJson(text);
+    return _readBodyWithinLimit(body.stream, cancelToken);
   }
 
   void _validateStatusCode(int? statusCode) {
@@ -177,28 +195,6 @@ class UpstreamProgrammeDataSource {
     return builder.takeBytes();
   }
 
-  String _decodeUtf8Strict(Uint8List bytes) {
-    try {
-      return utf8.decode(bytes, allowMalformed: false);
-    } on FormatException catch (error) {
-      throw MalformedFailure(
-        message: '上游响应包含无效的 UTF-8 字节',
-        cause: error,
-      );
-    }
-  }
-
-  Object? _decodeJson(String text) {
-    try {
-      return jsonDecode(text);
-    } on FormatException catch (error) {
-      throw MalformedFailure(
-        message: '上游响应不是有效的 JSON',
-        cause: error,
-      );
-    }
-  }
-
   ProgrammeFailure _mapDioException(DioException error) {
     final nestedError = error.error;
     if (nestedError is ProgrammeFailure) {
@@ -245,183 +241,219 @@ class UpstreamProgrammeDataSource {
     }
   }
 
-  Object? _parseEnvelope(Object? raw) {
-    if (raw is! Map<String, dynamic>) {
-      throw const MalformedFailure(message: '上游响应格式异常');
-    }
-
-    final rs = raw['rs'];
-    if (rs is! num || !rs.isFinite) {
-      throw const MalformedFailure(message: '上游响应格式异常');
-    }
-
-    final errorMessage = _parseOptionalErrorField(raw['error']);
-    if (rs.toDouble() != _successEnvelopeCode) {
-      final code = rs is int
-          ? rs
-          : (rs == rs.truncateToDouble() ? rs.toInt() : null);
-      throw BusinessFailure(
-        code: code,
-        message: errorMessage ?? _defaultUpstreamErrorMessage,
-      );
-    }
-
-    // Require an explicit `data` key so `{ "rs": 200 }` fails loudly while
-    // valid empty collections (`{ "rs": 200, "data": [] }`) succeed.
-    if (!raw.containsKey('data')) {
-      throw const MalformedFailure(message: '上游响应缺少数据字段');
-    }
-
-    return raw['data'];
-  }
-
-  List<Programme> _parseProgrammes(Object? data) {
-    const failureMessage = '节目列表数据格式异常';
-    if (data is! Map<String, dynamic>) {
-      throw const MalformedFailure(message: failureMessage);
-    }
-
-    final records = data['records'];
-    if (records is! List<dynamic>) {
-      throw const MalformedFailure(message: failureMessage);
-    }
-
-    final programmes = <Programme>[];
-    for (final entry in records) {
-      if (entry is! Map<String, dynamic>) {
-        throw const MalformedFailure(message: failureMessage);
-      }
-
-      programmes.add(
-        Programme(
-          id: _requireValidEntityId(entry['id'], failureMessage),
-          name: _requireNonBlankString(entry['name'], failureMessage),
-          coverUrl: normalizeCoverUrl(_extractOptionalString(entry['cover'])),
-        ),
-      );
-    }
-
-    return List<Programme>.unmodifiable(programmes);
-  }
-
-  List<BroadcastDate> _parseDates(Object? data) {
-    const failureMessage = '播出日期数据格式异常';
-    if (data is! List<dynamic>) {
-      throw const MalformedFailure(message: failureMessage);
-    }
-
-    final dates = <BroadcastDate>[];
-    for (final entry in data) {
-      if (entry is! Map<String, dynamic>) {
-        throw const MalformedFailure(message: failureMessage);
-      }
-
-      final date = _requireExactString(entry['date'], failureMessage);
-      if (!_isoDatePattern.hasMatch(date)) {
-        throw const MalformedFailure(message: failureMessage);
-      }
-
-      dates.add(
-        BroadcastDate(
-          id: _requireValidEntityId(entry['id'], failureMessage),
-          date: date,
-        ),
-      );
-    }
-
-    return List<BroadcastDate>.unmodifiable(dates);
-  }
-
-  List<ProgrammeContent> _parseContents(Object? data) {
-    const failureMessage = '节目内容数据格式异常';
-    if (data is! List<dynamic>) {
-      throw const MalformedFailure(message: failureMessage);
-    }
-
-    final contents = <ProgrammeContent>[];
-    for (final entry in data) {
-      if (entry is! Map<String, dynamic>) {
-        throw const MalformedFailure(message: failureMessage);
-      }
-
-      final videoUrl = _normalizeOptionalMediaUrl(entry['video']);
-      final standardVideoUrl =
-          _normalizeOptionalMediaUrl(entry['videoStandard']);
-
-      contents.add(
-        ProgrammeContent(
-          id: _requireValidEntityId(entry['id'], failureMessage),
-          title: _requireNonBlankString(entry['title'], failureMessage),
-          coverUrl: normalizeCoverUrl(_extractOptionalString(entry['cover'])),
-          videoUrl: videoUrl,
-          standardVideoUrl: standardVideoUrl,
-          pubTime: _extractOptionalTrimmedText(entry['pubTime']),
-          playable: videoUrl != null,
-        ),
-      );
-    }
-
-    return List<ProgrammeContent>.unmodifiable(contents);
-  }
-
   void _requireValidPathId(String id, String failureMessage) {
     if (!validateEntityId(id)) {
       throw MalformedFailure(message: failureMessage);
     }
   }
+}
 
-  String _requireValidEntityId(Object? value, String failureMessage) {
-    final rawId = _requireExactString(value, failureMessage);
-    if (!validateEntityId(rawId)) {
-      throw MalformedFailure(message: failureMessage);
-    }
-    return rawId;
+List<Programme> _decodeAndParseProgrammes(Uint8List rawBytes) {
+  final payload = _decodeJson(_decodeUtf8Strict(rawBytes));
+  return _parseProgrammes(_parseEnvelope(payload));
+}
+
+List<BroadcastDate> _decodeAndParseDates(Uint8List rawBytes) {
+  final payload = _decodeJson(_decodeUtf8Strict(rawBytes));
+  return _parseDates(_parseEnvelope(payload));
+}
+
+List<ProgrammeContent> _decodeAndParseContents(Uint8List rawBytes) {
+  final payload = _decodeJson(_decodeUtf8Strict(rawBytes));
+  return _parseContents(_parseEnvelope(payload));
+}
+
+String _decodeUtf8Strict(Uint8List bytes) {
+  try {
+    return utf8.decode(bytes, allowMalformed: false);
+  } on FormatException catch (error) {
+    throw MalformedFailure(
+      message: '上游响应包含无效的 UTF-8 字节',
+      cause: error,
+    );
+  }
+}
+
+Object? _decodeJson(String text) {
+  try {
+    return jsonDecode(text);
+  } on FormatException catch (error) {
+    throw MalformedFailure(
+      message: '上游响应不是有效的 JSON',
+      cause: error,
+    );
+  }
+}
+
+Object? _parseEnvelope(Object? raw) {
+  if (raw is! Map<String, dynamic>) {
+    throw const MalformedFailure(message: '上游响应格式异常');
   }
 
-  String _requireNonBlankString(Object? value, String failureMessage) {
-    final trimmed = _requireExactString(value, failureMessage).trim();
-    if (trimmed.isEmpty) {
-      throw MalformedFailure(message: failureMessage);
-    }
-    return trimmed;
+  final rs = raw['rs'];
+  if (rs is! num || !rs.isFinite) {
+    throw const MalformedFailure(message: '上游响应格式异常');
   }
 
-  String _requireExactString(Object? value, String failureMessage) {
-    if (value is! String) {
-      throw MalformedFailure(message: failureMessage);
-    }
-    return value;
+  final errorMessage = _parseOptionalErrorField(raw['error']);
+  if (rs.toDouble() != _successEnvelopeCode) {
+    final code = rs is int
+        ? rs
+        : (rs == rs.truncateToDouble() ? rs.toInt() : null);
+    throw BusinessFailure(
+      code: code,
+      message: errorMessage ?? _defaultUpstreamErrorMessage,
+    );
   }
 
-  String? _parseOptionalErrorField(Object? value) {
-    if (value == null) {
-      return null;
-    }
-    if (value is! String) {
-      throw const MalformedFailure(message: '上游响应格式异常');
-    }
-    final trimmed = value.trim();
-    return trimmed.isEmpty ? null : trimmed;
+  // Require an explicit `data` key so `{ "rs": 200 }` fails loudly while
+  // valid empty collections (`{ "rs": 200, "data": [] }`) succeed.
+  if (!raw.containsKey('data')) {
+    throw const MalformedFailure(message: '上游响应缺少数据字段');
   }
 
-  String? _extractOptionalString(Object? value) =>
-      value is String ? value : null;
+  return raw['data'];
+}
 
-  String? _extractOptionalTrimmedText(Object? value) {
-    final raw = _extractOptionalString(value);
-    if (raw == null) {
-      return null;
-    }
-    final trimmed = raw.trim();
-    return trimmed.isEmpty ? null : trimmed;
+List<Programme> _parseProgrammes(Object? data) {
+  const failureMessage = '节目列表数据格式异常';
+  if (data is! Map<String, dynamic>) {
+    throw const MalformedFailure(message: failureMessage);
   }
 
-  String? _normalizeOptionalMediaUrl(Object? value) {
-    final raw = _extractOptionalString(value);
-    if (raw == null) {
-      return null;
-    }
-    final trimmed = raw.trim();
-    return isTrustedMediaUrl(trimmed) ? trimmed : null;
+  final records = data['records'];
+  if (records is! List<dynamic>) {
+    throw const MalformedFailure(message: failureMessage);
   }
+
+  final programmes = <Programme>[];
+  for (final entry in records) {
+    if (entry is! Map<String, dynamic>) {
+      throw const MalformedFailure(message: failureMessage);
+    }
+
+    programmes.add(
+      Programme(
+        id: _requireValidEntityId(entry['id'], failureMessage),
+        name: _requireNonBlankString(entry['name'], failureMessage),
+        coverUrl: normalizeCoverUrl(_extractOptionalString(entry['cover'])),
+      ),
+    );
+  }
+
+  return List<Programme>.unmodifiable(programmes);
+}
+
+List<BroadcastDate> _parseDates(Object? data) {
+  const failureMessage = '播出日期数据格式异常';
+  if (data is! List<dynamic>) {
+    throw const MalformedFailure(message: failureMessage);
+  }
+
+  final dates = <BroadcastDate>[];
+  for (final entry in data) {
+    if (entry is! Map<String, dynamic>) {
+      throw const MalformedFailure(message: failureMessage);
+    }
+
+    final date = _requireExactString(entry['date'], failureMessage);
+    if (!_isoDatePattern.hasMatch(date)) {
+      throw const MalformedFailure(message: failureMessage);
+    }
+
+    dates.add(
+      BroadcastDate(
+        id: _requireValidEntityId(entry['id'], failureMessage),
+        date: date,
+      ),
+    );
+  }
+
+  return List<BroadcastDate>.unmodifiable(dates);
+}
+
+List<ProgrammeContent> _parseContents(Object? data) {
+  const failureMessage = '节目内容数据格式异常';
+  if (data is! List<dynamic>) {
+    throw const MalformedFailure(message: failureMessage);
+  }
+
+  final contents = <ProgrammeContent>[];
+  for (final entry in data) {
+    if (entry is! Map<String, dynamic>) {
+      throw const MalformedFailure(message: failureMessage);
+    }
+
+    final videoUrl = _normalizeOptionalMediaUrl(entry['video']);
+    final standardVideoUrl =
+        _normalizeOptionalMediaUrl(entry['videoStandard']);
+
+    contents.add(
+      ProgrammeContent(
+        id: _requireValidEntityId(entry['id'], failureMessage),
+        title: _requireNonBlankString(entry['title'], failureMessage),
+        coverUrl: normalizeCoverUrl(_extractOptionalString(entry['cover'])),
+        videoUrl: videoUrl,
+        standardVideoUrl: standardVideoUrl,
+        pubTime: _extractOptionalTrimmedText(entry['pubTime']),
+        playable: videoUrl != null,
+      ),
+    );
+  }
+
+  return List<ProgrammeContent>.unmodifiable(contents);
+}
+
+String _requireValidEntityId(Object? value, String failureMessage) {
+  final rawId = _requireExactString(value, failureMessage);
+  if (!validateEntityId(rawId)) {
+    throw MalformedFailure(message: failureMessage);
+  }
+  return rawId;
+}
+
+String _requireNonBlankString(Object? value, String failureMessage) {
+  final trimmed = _requireExactString(value, failureMessage).trim();
+  if (trimmed.isEmpty) {
+    throw MalformedFailure(message: failureMessage);
+  }
+  return trimmed;
+}
+
+String _requireExactString(Object? value, String failureMessage) {
+  if (value is! String) {
+    throw MalformedFailure(message: failureMessage);
+  }
+  return value;
+}
+
+String? _parseOptionalErrorField(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  if (value is! String) {
+    throw const MalformedFailure(message: '上游响应格式异常');
+  }
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String? _extractOptionalString(Object? value) => value is String ? value : null;
+
+String? _extractOptionalTrimmedText(Object? value) {
+  final raw = _extractOptionalString(value);
+  if (raw == null) {
+    return null;
+  }
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String? _normalizeOptionalMediaUrl(Object? value) {
+  final raw = _extractOptionalString(value);
+  if (raw == null) {
+    return null;
+  }
+  final trimmed = raw.trim();
+  return isTrustedMediaUrl(trimmed) ? trimmed : null;
 }

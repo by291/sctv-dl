@@ -907,6 +907,74 @@ void main() {
       );
       await sub.cancel();
     });
+
+    test('coalesces burst progress broadcasts within 200 ms while emitting status transitions immediately', () async {
+      await repository.enqueue(_buildRequest(contentId: 'burst-1'));
+      final taskId = fakeEngine.latestTaskIdFor('burst-1');
+      final emittedBytes = <int>[];
+      final emittedStatuses = <DownloadStatus>[];
+      final sub = repository.watchAll().listen((snapshot) {
+        final match =
+            snapshot.where((t) => t.contentId == 'burst-1').firstOrNull;
+        if (match != null) {
+          emittedBytes.add(match.downloadedBytes);
+          emittedStatuses.add(match.status);
+        }
+      });
+      await pumpEventQueue();
+      emittedBytes.clear();
+      emittedStatuses.clear();
+
+      // Burst 5 updates within 40 ms: only the leading tick emits immediately,
+      // and the trailing timer flushes the latest value once after ~200 ms.
+      for (var i = 1; i <= 5; i++) {
+        clockMs = 20000 + i * 10;
+        fakeEngine.emitProgress(
+          DownloadEngineProgressEvent(
+            taskId: taskId,
+            progress: i * 0.1,
+            totalBytes: 1000,
+            downloadedBytes: i * 100,
+            speedBytesPerSec: 100000,
+          ),
+        );
+      }
+      await pumpEventQueue();
+      expect(emittedBytes, equals(<int>[100]));
+
+      // Wait for trailing flush timer.
+      await Future<void>.delayed(const Duration(milliseconds: 240));
+      expect(emittedBytes, equals(<int>[100, 500]));
+
+      // Next burst followed immediately by pause: status transition bypasses
+      // the progress throttle and cancels the pending trailing progress timer.
+      clockMs = 20300;
+      fakeEngine.emitProgress(
+        DownloadEngineProgressEvent(
+          taskId: taskId,
+          progress: 0.6,
+          totalBytes: 1000,
+          downloadedBytes: 600,
+          speedBytesPerSec: 100000,
+        ),
+      );
+      clockMs = 20320;
+      fakeEngine.emitProgress(
+        DownloadEngineProgressEvent(
+          taskId: taskId,
+          progress: 0.7,
+          totalBytes: 1000,
+          downloadedBytes: 700,
+          speedBytesPerSec: 100000,
+        ),
+      );
+      await repository.pause('burst-1');
+      await pumpEventQueue();
+
+      expect(emittedStatuses.last, equals(DownloadStatus.paused));
+      expect(emittedBytes.last, equals(700));
+      await sub.cancel();
+    });
   });
 
   group('Platform export and external deletion resilience', () {
