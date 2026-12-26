@@ -1,5 +1,6 @@
 package com.sctv.dl.navigation
 
+import androidx.navigation3.runtime.NavEntry
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.WatchHistoryEntry
@@ -305,5 +306,40 @@ class SctvBackStackTest {
             WatchKey(programmeId = "prog-200", dateId = "date-200", videoId = "clip-77"),
             QuickJumpAction.ResumeHistory(historyEntry).toWatchKey(),
         )
+    }
+
+    @Test
+    fun topLevelTabTransitionDetectionMatchesTabEntriesAndExcludesDetailRoutes() {
+        val homeEntry = NavEntry<SctvNavKey>(
+            key = HomeKey,
+            metadata = topLevelTabMetadata(0),
+        ) {}
+        val downloadsEntry = NavEntry<SctvNavKey>(
+            key = DownloadsKey,
+            metadata = topLevelTabMetadata(1),
+        ) {}
+        val historyEntry = NavEntry<SctvNavKey>(
+            key = HistoryKey,
+            metadata = topLevelTabMetadata(2),
+        ) {}
+        val watchEntry = NavEntry<SctvNavKey>(
+            key = WatchKey(programmeId = "prog-1"),
+        ) {}
+        val settingsEntry = NavEntry<SctvNavKey>(
+            key = SettingsKey,
+        ) {}
+
+        // Nav3's default contentKey is a stringified key rather than the SctvNavKey instance;
+        // metadata-based detection must recognize every pair of top-level tabs reliably.
+        assertTrue(isTopLevelTabTransition(homeEntry, downloadsEntry))
+        assertTrue(isTopLevelTabTransition(downloadsEntry, historyEntry))
+        assertTrue(isTopLevelTabTransition(historyEntry, homeEntry))
+
+        // Pushing or popping detail routes must never be treated as a top-level tab switch.
+        assertFalse(isTopLevelTabTransition(homeEntry, watchEntry))
+        assertFalse(isTopLevelTabTransition(watchEntry, homeEntry))
+        assertFalse(isTopLevelTabTransition(homeEntry, settingsEntry))
+        assertFalse(isTopLevelTabTransition(settingsEntry, homeEntry))
+        assertFalse(isTopLevelTabTransition(null, homeEntry))
     }
 }

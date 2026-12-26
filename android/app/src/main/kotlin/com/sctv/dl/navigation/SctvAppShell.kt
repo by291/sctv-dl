@@ -62,6 +62,30 @@ import kotlinx.serialization.json.Json
 
 private const val PENDING_OPEN_WATCH_TIMEOUT_MS = 3_000L
 
+/**
+ * Navigation 3 `NavEntry.metadata` key marking the three root tab destinations (`HomeKey`,
+ * `DownloadsKey`, `HistoryKey`) with their ordered tab index.
+ *
+ * Navigation 3's default `NavEntry.contentKey` is a stringified representation rather than the
+ * typed [SctvNavKey] instance, so transition specs must inspect explicit entry metadata instead
+ * of checking `contentKey in SCTV_TOP_LEVEL_KEYS`.
+ */
+internal const val META_TOP_LEVEL_TAB_INDEX = "sctv_top_level_tab_index"
+
+internal fun topLevelTabMetadata(index: Int): Map<String, Any> =
+    mapOf(META_TOP_LEVEL_TAB_INDEX to index)
+
+/**
+ * Returns `true` when both [fromEntry] and [toEntry] are top-level tab root entries, ensuring
+ * peer tab switches always use a symmetric crossfade rather than directional detail push/pop.
+ */
+internal fun isTopLevelTabTransition(
+    fromEntry: NavEntry<SctvNavKey>?,
+    toEntry: NavEntry<SctvNavKey>?,
+): Boolean =
+    fromEntry?.metadata?.containsKey(META_TOP_LEVEL_TAB_INDEX) == true &&
+        toEntry?.metadata?.containsKey(META_TOP_LEVEL_TAB_INDEX) == true
+
 private data class TopLevelDestinationMeta(
     val key: SctvNavKey,
     val label: String,
@@ -205,7 +229,7 @@ fun SctvAppShell(
         onExitApp,
     ) {
         entryProvider<SctvNavKey> {
-            entry<HomeKey> {
+            entry<HomeKey>(metadata = topLevelTabMetadata(0)) {
                 HomeScreen(
                     onOpenProgramme = { programme ->
                         navigateByUser(controller.push(WatchKey(programmeId = programme.id)))
@@ -250,7 +274,7 @@ fun SctvAppShell(
                 )
             }
 
-            entry<DownloadsKey> {
+            entry<DownloadsKey>(metadata = topLevelTabMetadata(1)) {
                 DownloadsScreen(
                     onOpenOfflineVideo = { task ->
                         navigateByUser(
@@ -267,7 +291,7 @@ fun SctvAppShell(
                 )
             }
 
-            entry<HistoryKey> {
+            entry<HistoryKey>(metadata = topLevelTabMetadata(2)) {
                 HistoryScreen(
                     onResumeEntry = { entry ->
                         navigateByUser(
@@ -402,18 +426,23 @@ fun SctvAppShell(
 }
 
 /**
+ * Symmetric, zero-direction Material 3 crossfade used for all top-level tab switches.
+ */
+private fun sctvTopLevelCrossfade(): ContentTransform =
+    fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
+        fadeOut(animationSpec = tween(durationMillis = 120))
+
+/**
  * Restrained, zero-bounce navigation transitions:
- * - Top-level tab switches use a clean `150ms` crossfade with no scaling.
+ * - Top-level tab switches use a clean `150ms` crossfade with no lateral slide or scaling.
  * - Detail pushes (`WatchKey`, `SettingsKey`) use a subtle `8%` horizontal glide + fade.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
-    val fromKey = initialState.entries.lastOrNull()?.contentKey
-    val toKey = targetState.entries.lastOrNull()?.contentKey
-    val isTopLevelSwitch = fromKey in SCTV_TOP_LEVEL_KEYS && toKey in SCTV_TOP_LEVEL_KEYS
+    val fromEntry = initialState.entries.lastOrNull()
+    val toEntry = targetState.entries.lastOrNull()
 
-    if (isTopLevelSwitch) {
-        return fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
-            fadeOut(animationSpec = tween(durationMillis = 120))
+    if (isTopLevelTabTransition(fromEntry, toEntry)) {
+        return sctvTopLevelCrossfade()
     }
 
     val slideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
@@ -423,9 +452,17 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransit
 }
 
 /**
- * Crisp reverse pop transition returning smoothly from detail screens back to the originating tab.
+ * Crisp reverse pop transition returning smoothly from detail screens back to the originating tab,
+ * while keeping top-level root returns (e.g. Back from a secondary tab to Home) as a clean fade.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
+    val fromEntry = initialState.entries.lastOrNull()
+    val toEntry = targetState.entries.lastOrNull()
+
+    if (isTopLevelTabTransition(fromEntry, toEntry)) {
+        return sctvTopLevelCrossfade()
+    }
+
     val slideSpec = tween<IntOffset>(durationMillis = 190, easing = FastOutSlowInEasing)
     return fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
         (slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.08f).toInt() } +
