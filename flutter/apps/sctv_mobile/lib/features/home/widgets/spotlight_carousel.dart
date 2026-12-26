@@ -56,7 +56,13 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
         initialPage: _canLoop ? _anchorPage(_activeIndex) : 0,
         viewportFraction: nextFraction,
       );
-      oldController?.dispose();
+      if (oldController != null) {
+        // Defer disposal until after the frame so ScrollableState swaps off
+        // the previous PageController before it is disposed.
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => oldController.dispose(),
+        );
+      }
     }
     _syncAutoAdvanceTimer();
   }

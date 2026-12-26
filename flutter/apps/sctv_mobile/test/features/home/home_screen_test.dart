@@ -9,6 +9,7 @@ import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/app/sctv_app.dart';
+import 'package:sctv_mobile/features/home/home_controller.dart';
 import 'package:sctv_mobile/features/home/home_screen.dart';
 import 'package:sctv_mobile/features/home/widgets/programme_grid.dart';
 import 'package:sctv_mobile/features/home/widgets/spotlight_carousel.dart';
@@ -360,6 +361,78 @@ void main() {
         expect(programmeRepo.forceRefreshCount, equals(1));
         expect(find.text('节目广场'), findsOneWidget);
         expect(find.text('请求超时，请稍后重试'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'togglePin reports committed pin state on rapid double-tap',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        _setViewport(tester, const Size(412, 915));
+        addTearDown(() => _resetViewport(tester));
+
+        final pushedRoutes = <String>[];
+        await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
+        await tester.pumpAndSettle();
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(HomeScreen)),
+        );
+        final controller = container.read(homeControllerProvider.notifier);
+
+        final results = await Future.wait<bool>(<Future<bool>>[
+          controller.togglePin('1001'),
+          controller.togglePin('1001'),
+        ]);
+        await tester.pumpAndSettle();
+
+        // Both awaiting calls read the committed repository state after toggling
+        // twice (`['1003']`), rather than stale pre-await `!wasPinned` guesses.
+        expect(results, equals(<bool>[false, false]));
+        expect(prefsRepo.current.pinnedProgrammeIds, equals(<String>['1003']));
+      },
+    );
+
+    testWidgets(
+      'SpotlightCarousel survives crossing the 600px breakpoint without disposing an active controller',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        addTearDown(() => _resetViewport(tester));
+        final entries = List<SpotlightEntry>.generate(
+          3,
+          (i) => SpotlightEntry(
+            programmeId: '${2000 + i}',
+            programmeName: '节目$i',
+            coverUrl: null,
+            dateId: 'd-$i',
+            broadcastDate: '2026-12-26',
+            videoId: 'v-$i',
+            headline: '头条$i',
+            isPinned: i == 0,
+          ),
+        );
+
+        _setViewport(tester, const Size(500, 900));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SpotlightCarousel(
+                entries: entries,
+                onTapEntry: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        _setViewport(tester, const Size(800, 900));
+        await tester.pumpAndSettle();
+
+        _setViewport(tester, const Size(420, 900));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SpotlightCarousel), findsOneWidget);
       },
     );
   });

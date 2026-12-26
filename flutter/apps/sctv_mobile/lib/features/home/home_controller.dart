@@ -202,9 +202,12 @@ class HomeController extends Notifier<HomeState> {
   ///
   /// Returns `true` if the programme is now pinned, or `false` if unpinned.
   Future<bool> togglePin(String programmeId) async {
-    final wasPinned = state.pinnedProgrammeIds.contains(programmeId);
-    await ref.read(preferencesRepositoryProvider).togglePin(programmeId);
-    return !wasPinned;
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
+    await prefsRepo.togglePin(programmeId);
+    if (!ref.mounted) {
+      return false;
+    }
+    return prefsRepo.current.pinnedProgrammeIds.contains(programmeId);
   }
 
   List<String> _readPinnedIds() {
