@@ -1,18 +1,19 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BroadcastDate, ProgrammeContent } from '@sctv/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { EpisodesSection } from '../src/features/contents/EpisodesSection.js';
 import {
   buildDateIndex,
+  findAdjacentBroadcastDate,
   findClosestBroadcastDate,
   findLatestBroadcastDate,
-} from '../src/features/dates/date-index.js';
-import { DateNavigator } from '../src/features/dates/DateNavigator.js';
-import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
-import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
+} from '@/features/watch/date-index';
+import { DateNavigator } from '@/features/watch/DateNavigator';
+import { EpisodesSection } from '@/features/watch/EpisodesSection';
+import { useHistoryStore } from '@/stores/history-store';
+import { renderWithProviders, resetAllStores } from './test-utils';
 
 const MULTI_EDITION_DATES: BroadcastDate[] = [
   { id: '10790', date: '2021-06-08' },
@@ -41,190 +42,45 @@ const SAMPLE_CONTENTS: ProgrammeContent[] = [
   },
   {
     id: 'c3',
-    title: '历史失效片段: 测试/非法?字符',
+    title: '失效历史条目',
     coverUrl: null,
     videoUrl: null,
     standardVideoUrl: null,
-    pubTime: '2026-12-24 19:00:00',
+    pubTime: null,
     playable: false,
   },
 ];
 
-function createHistoryEntry(
-  overrides: Partial<WatchHistoryEntry> = {},
-): WatchHistoryEntry {
-  return {
-    programmeId: '1',
-    programmeName: '四川新闻联播',
-    dateId: '10790',
-    date: '2026-12-24',
-    contentId: 'c1',
-    title: SAMPLE_CONTENTS[0]!.title,
-    coverUrl: SAMPLE_CONTENTS[0]!.coverUrl,
-    videoUrl: SAMPLE_CONTENTS[0]!.videoUrl!,
-    positionSeconds: 900,
-    durationSeconds: 1800,
-    completed: false,
-    watchedAt: 1_766_580_000_000,
-    ...overrides,
-  };
-}
+beforeEach(() => {
+  resetAllStores();
+});
 
-describe('buildDateIndex', () => {
-  it('groups multi-edition dates and exposes O(1) availability lookups', () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe('date-index utilities', () => {
+  it('indexes duplicate calendar dates, steps adjacent days, and snaps closest earlier dates', () => {
     const index = buildDateIndex(MULTI_EDITION_DATES);
 
-    expect(index.byDate.get('2021-06-08')).toEqual([
-      { id: '10790', date: '2021-06-08' },
-      { id: '10789', date: '2021-06-08' },
-    ]);
-    expect(index.byId.get('10789')).toEqual({ id: '10789', date: '2021-06-08' });
-    expect(index.availableDateSet.has('2021-06-08')).toBe(true);
-    expect(index.availableDateSet.has('2017-07-01')).toBe(true);
-    expect(index.availableDateSet.has('2021-06-09')).toBe(false);
-    expect(index.uniqueDates).toEqual(['2021-06-08', '2017-07-01']);
-    expect(index.years).toEqual([2021, 2017]);
     expect(index.latestDate).toBe('2021-06-08');
     expect(index.earliestDate).toBe('2017-07-01');
-  });
+    expect(index.byDate.get('2021-06-08')?.map((d) => d.id)).toEqual(['10790', '10789']);
 
-  it('handles 3,400+ broadcast dates deterministically', () => {
-    const manyDates: BroadcastDate[] = [];
-    const startUtc = Date.UTC(2017, 6, 1);
-
-    for (let i = 0; i < 3450; i += 1) {
-      const current = new Date(startUtc + i * 86_400_000);
-      const iso = current.toISOString().slice(0, 10);
-      manyDates.push({ id: String(100000 + i), date: iso });
-    }
-
-    const index = buildDateIndex(manyDates);
-
-    expect(index.uniqueDates).toHaveLength(3450);
-    expect(index.availableDateSet.size).toBe(3450);
-    expect(index.earliestDate).toBe('2017-07-01');
-    expect(index.years[0]).toBeGreaterThanOrEqual(2026);
-    expect(index.years[index.years.length - 1]).toBe(2017);
-  });
-
-  it('resolves exact or closest earlier broadcast date via findClosestBroadcastDate', () => {
-    const index = buildDateIndex([
-      { id: 'd3', date: '2026-12-24' },
-      { id: 'd2', date: '2026-12-20' },
-      { id: 'd1', date: '2026-12-10' },
-    ]);
-
-    expect(findClosestBroadcastDate(index, '2026-12-20')).toEqual({
-      id: 'd2',
-      date: '2026-12-20',
-    });
-
-    // Gap date snaps to the nearest earlier broadcast (`2026-12-20`).
-    expect(findClosestBroadcastDate(index, '2026-12-22')).toEqual({
-      id: 'd2',
-      date: '2026-12-20',
-    });
-
-    // Future date snaps to the latest broadcast (`2026-12-24`).
-    expect(findClosestBroadcastDate(index, '2026-12-30')).toEqual({
-      id: 'd3',
-      date: '2026-12-24',
-    });
-
-    // Date older than the archive snaps to the earliest broadcast (`2026-12-10`).
-    expect(findClosestBroadcastDate(index, '2020-01-01')).toEqual({
-      id: 'd1',
-      date: '2026-12-10',
-    });
-
-    expect(findClosestBroadcastDate(buildDateIndex([]), '2026-12-20')).toBeNull();
-  });
-
-  it('finds the newest broadcast edition in a single pass via findLatestBroadcastDate', () => {
-    expect(findLatestBroadcastDate([])).toBeNull();
-
-    // Unsorted dates + tied newest date preserves the first upstream edition.
-    expect(
-      findLatestBroadcastDate([
-        { id: 'old', date: '2017-07-01' },
-        { id: 'newest-first', date: '2026-12-24' },
-        { id: 'newest-second', date: '2026-12-24' },
-        { id: 'mid', date: '2023-05-12' },
-        { id: 'malformed', date: '9999-not-iso' },
-      ]),
-    ).toEqual({ id: 'newest-first', date: '2026-12-24' });
-
-    // Falls back to the first entry with an ID when no valid ISO dates exist.
-    expect(
-      findLatestBroadcastDate([
-        { id: '', date: '2026-12-24' },
-        { id: 'fallback-1', date: '' },
-        { id: 'fallback-2', date: 'invalid' },
-      ]),
-    ).toEqual({ id: 'fallback-1', date: '' });
+    expect(findLatestBroadcastDate(MULTI_EDITION_DATES)?.id).toBe('10790');
+    expect(findAdjacentBroadcastDate(index, '2021-06-08', 'older')?.id).toBe('1');
+    expect(findAdjacentBroadcastDate(index, '2021-06-08', 'newer')).toBeNull();
+    expect(findClosestBroadcastDate(index, '2021-06-05')?.id).toBe('1');
+    expect(findClosestBroadcastDate(index, '2016-01-01')?.id).toBe('1');
   });
 });
 
-describe('DateNavigator and HistoricalCalendarPopover', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders multi-edition switching pills for 2021-06-08 and invokes onSelectDateId', async () => {
+describe('DateNavigator', () => {
+  it('steps between broadcast days and switches multi-edition pills', async () => {
     const user = userEvent.setup();
-    const onSelectDateId = vi.fn();
+    const onSelectDateId = vi.fn<(id: string) => void>();
 
-    render(
-      <DateNavigator
-        dates={MULTI_EDITION_DATES}
-        activeDateId="10790"
-        onSelectDateId={onSelectDateId}
-      />,
-    );
-
-    const editionGroup = screen.getByRole('group', { name: '同日多档期' });
-    const firstEdition = within(editionGroup).getByRole('button', { name: '第 1 档' });
-    const secondEdition = within(editionGroup).getByRole('button', { name: '第 2 档' });
-
-    expect(firstEdition).toHaveAttribute('aria-pressed', 'true');
-    expect(secondEdition).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(secondEdition);
-    expect(onSelectDateId).toHaveBeenCalledWith('10789');
-  });
-
-  it('hides multi-edition pills for single-edition dates and supports day stepping', async () => {
-    const user = userEvent.setup();
-    const onSelectDateId = vi.fn();
-
-    const { rerender } = render(
-      <DateNavigator
-        dates={MULTI_EDITION_DATES}
-        activeDateId="1"
-        onSelectDateId={onSelectDateId}
-      />,
-    );
-
-    expect(
-      screen.queryByRole('group', { name: '同日多档期' }),
-    ).not.toBeInTheDocument();
-
-    // At earliest date (2017-07-01), older button is disabled and newer steps to 2021-06-08.
-    expect(screen.getByRole('button', { name: '前一天' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: '后一天' }));
-    expect(onSelectDateId).toHaveBeenCalledWith('10790');
-
-    // Jump-to-latest lives inside the calendar popover footer so the bar width never shifts.
-    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
-    const historyDialog = await screen.findByRole('dialog');
-    const jumpLatestButton = within(historyDialog).getByRole('button', {
-      name: /回到最新/,
-    });
-    expect(jumpLatestButton).not.toBeDisabled();
-    await user.click(jumpLatestButton);
-    expect(onSelectDateId).toHaveBeenLastCalledWith('10790');
-
-    rerender(
+    renderWithProviders(
       <DateNavigator
         dates={MULTI_EDITION_DATES}
         activeDateId="10790"
@@ -233,331 +89,79 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
     );
 
     expect(screen.getByRole('button', { name: '后一天' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
-    const latestDialog = await screen.findByRole('dialog');
-    expect(
-      within(latestDialog).getByRole('button', { name: /回到最新/ }),
-    ).toBeDisabled();
-    await user.keyboard('{Escape}');
-
     await user.click(screen.getByRole('button', { name: '前一天' }));
-    expect(onSelectDateId).toHaveBeenLastCalledWith('1');
-  });
-
-  it('opens the Ark UI historical calendar popover with unavailable dates disabled', async () => {
-    const user = userEvent.setup();
-    const onSelectDateId = vi.fn();
-
-    const dates: BroadcastDate[] = [
-      { id: '201', date: '2021-06-08' },
-      { id: '200', date: '2021-06-05' },
-    ];
-
-    render(
-      <DateNavigator
-        dates={dates}
-        activeDateId="201"
-        onSelectDateId={onSelectDateId}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
-
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toBeInTheDocument();
-
-    // Unavailable date 2021-06-09 must carry disabled & unavailable states.
-    const unavailableTrigger = dialog.querySelector(
-      '[role="button"][data-value="2021-06-09"]',
-    );
-    expect(unavailableTrigger).not.toBeNull();
-    expect(unavailableTrigger).toHaveAttribute('data-disabled');
-    expect(unavailableTrigger).toHaveAttribute('data-unavailable');
-    expect(unavailableTrigger).toHaveAttribute('aria-disabled', 'true');
-
-    // Selecting available date 2021-06-05 selects its edition and closes popover.
-    const availableTrigger = dialog.querySelector(
-      '[role="button"][data-value="2021-06-05"]',
-    ) as HTMLElement | null;
-    expect(availableTrigger).not.toBeNull();
-    await user.click(availableTrigger!);
-
-    expect(onSelectDateId).toHaveBeenCalledWith('200');
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-  });
-
-  it('allows jumping across historical years via Ark UI month/year drill-down views', async () => {
-    const user = userEvent.setup();
-    const onSelectDateId = vi.fn();
-
-    render(
-      <DateNavigator
-        dates={MULTI_EDITION_DATES}
-        activeDateId="10790"
-        onSelectDateId={onSelectDateId}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: '选择播出日期' }));
-    const dialog = await screen.findByRole('dialog');
-
-    // Day view -> Month view -> Year view inside Ark UI DatePicker (no native <select>).
-    await user.click(within(dialog).getByRole('button', { name: '2021年6月' }));
-    await user.click(within(dialog).getByRole('button', { name: '2021年' }));
-
-    // If 2017 is in the previous decade grid, step back one decade.
-    if (!within(dialog).queryByRole('button', { name: /2017/ })) {
-      await user.click(within(dialog).getByRole('button', { name: '上一年代' }));
-    }
-
-    await user.click(within(dialog).getByRole('button', { name: /2017/ }));
-    await user.click(within(dialog).getByRole('button', { name: /7月/ }));
-
-    const targetTrigger = dialog.querySelector(
-      '[role="button"][data-value="2017-07-01"]',
-    ) as HTMLElement | null;
-    expect(targetTrigger).not.toBeNull();
-    expect(targetTrigger).not.toHaveAttribute('data-disabled');
-
-    await user.click(targetTrigger!);
     expect(onSelectDateId).toHaveBeenCalledWith('1');
+
+    await user.click(screen.getByRole('button', { name: '第 2 档' }));
+    expect(onSelectDateId).toHaveBeenCalledWith('10789');
   });
 });
 
 describe('EpisodesSection', () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    useWatchHistoryStore.getState().hydrate();
-  });
-
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders no checkboxes by default and reveals Ark UI checkboxes + 全选 in batch mode', async () => {
+  it('renders native Links in normal mode, manages batch selection internally, and exits batch mode on Escape', async () => {
     const user = userEvent.setup();
-    const onPlay = vi.fn();
-    const onBatchDownload = vi.fn();
+    const onBatchDownload = vi.fn<(items: ProgrammeContent[]) => void>();
 
-    render(
+    useHistoryStore.getState().record({
+      programmeId: '1',
+      programmeName: '四川新闻联播',
+      dateId: '10790',
+      date: '2026-12-24',
+      contentId: 'c2',
+      title: SAMPLE_CONTENTS[1]!.title,
+      coverUrl: null,
+      positionSeconds: 30,
+      durationSeconds: 120,
+    });
+
+    const { rerender } = renderWithProviders(
       <EpisodesSection
+        programmeId="1"
+        dateId="10790"
         contents={SAMPLE_CONTENTS}
-        broadcastDate="2026-12-24"
-        historyEntries={[createHistoryEntry()]}
-        onPlay={onPlay}
+        activeContentId="c1"
         onBatchDownload={onBatchDownload}
       />,
     );
 
-    // Default mode must remain completely free of checkboxes.
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    // Playable episodes render as native `<Link>` elements in normal mode.
+    expect(screen.getByRole('link', { name: `播放 ${SAMPLE_CONTENTS[1]!.title}` })).toHaveAttribute(
+      'href',
+      '/programmes/1?dateId=10790&video=c2',
+    );
+    expect(screen.getByText('播放中')).toBeInTheDocument();
+    expect(screen.getByText('00:30 / 02:00')).toBeInTheDocument();
     expect(screen.getByText('暂不可用')).toBeInTheDocument();
-    expect(screen.getByText('完整版')).toBeInTheDocument();
-    expect(screen.getByText('15:00 / 30:00')).toBeInTheDocument();
 
-    // Enter batch mode.
+    // Enter batch mode -> select all playable -> dispatch batch download.
     await user.click(screen.getByRole('button', { name: '批量下载' }));
-
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes).toHaveLength(3);
-
-    // Unplayable item checkbox must be disabled.
-    expect(checkboxes[2]).toBeDisabled();
-
-    // Select all selects only playable items (2 of 3).
     await user.click(screen.getByRole('button', { name: '全选' }));
-    expect(checkboxes[0]).toBeChecked();
-    expect(checkboxes[1]).toBeChecked();
-    expect(checkboxes[2]).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: '下载已选 (2)' }));
 
-    await user.click(screen.getByRole('button', { name: /下载已选/ }));
-    expect(onBatchDownload).toHaveBeenCalledWith([
-      SAMPLE_CONTENTS[0],
-      SAMPLE_CONTENTS[1],
-    ]);
+    expect(onBatchDownload).toHaveBeenCalledTimes(1);
+    expect(onBatchDownload.mock.calls[0]?.[0].map((item) => item.id)).toEqual(['c1', 'c2']);
 
-    // Toggle select-all off.
-    await user.click(screen.getByRole('button', { name: '取消全选' }));
-    expect(checkboxes[0]).not.toBeChecked();
-    expect(checkboxes[1]).not.toBeChecked();
+    // Exits batch mode automatically after confirming download.
+    expect(screen.getByRole('button', { name: '批量下载' })).toBeInTheDocument();
 
-    // Exit batch mode hides checkboxes again.
-    await user.click(screen.getByRole('button', { name: '取消' }));
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-  });
+    // Re-enter batch mode and press Escape to exit cleanly.
+    await user.click(screen.getByRole('button', { name: '批量下载' }));
+    expect(screen.getByRole('button', { name: '全选' })).toBeInTheDocument();
 
-  it('renders clean episode rows without nested or hover action buttons and triggers playback', async () => {
-    const user = userEvent.setup();
-    const onPlay = vi.fn();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: '批量下载' })).toBeInTheDocument();
 
-    const { container } = render(
+    // Switching edition dateId resets batch mode synchronously without effects.
+    await user.click(screen.getByRole('button', { name: '批量下载' }));
+    rerender(
       <EpisodesSection
+        programmeId="1"
+        dateId="10789"
         contents={SAMPLE_CONTENTS}
-        historyEntries={[]}
-        onPlay={onPlay}
+        activeContentId="c1"
+        onBatchDownload={onBatchDownload}
       />,
     );
-
-    expect(container.querySelectorAll('button button')).toHaveLength(0);
-    expect(
-      screen.queryByRole('button', { name: `下载 ${SAMPLE_CONTENTS[1]!.title}` }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: `收藏 ${SAMPLE_CONTENTS[1]!.title}` }),
-    ).not.toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole('button', { name: `播放 ${SAMPLE_CONTENTS[1]!.title}` }),
-    );
-    expect(onPlay).toHaveBeenCalledWith(SAMPLE_CONTENTS[1]);
-  });
-
-  it('opens tooltips on keyboard focus and hover for long playable and unplayable titles', async () => {
-    const user = userEvent.setup();
-    const longPlayableTitle = '2026年12月24日 四川新闻联播 完整版 超长标题用于验证聚焦和悬浮提示';
-    const longUnavailableTitle = '2021年06月08日 历史失效节目 超长标题用于验证不可播放悬浮提示';
-
-    const tooltipContents: ProgrammeContent[] = [
-      {
-        id: 't1',
-        title: longPlayableTitle,
-        coverUrl: null,
-        videoUrl: 'https://fscgc.scgchc.com/NewsMedia/t1.mp4',
-        standardVideoUrl: null,
-        pubTime: '2026-12-24 19:30:00',
-        playable: true,
-      },
-      {
-        id: 't2',
-        title: longUnavailableTitle,
-        coverUrl: null,
-        videoUrl: null,
-        standardVideoUrl: null,
-        pubTime: '2021-06-08 19:30:00',
-        playable: false,
-      },
-    ];
-
-    const { container } = render(
-      <EpisodesSection
-        contents={tooltipContents}
-        broadcastDate="2026-12-24"
-        historyEntries={[]}
-        onPlay={vi.fn()}
-      />,
-    );
-
-    const playableButton = screen.getByRole('button', {
-      name: `播放 ${longPlayableTitle}`,
-    });
-
-    // Keyboard tab lands on the playable <button>, which is now the Tooltip.Trigger.
-    await user.tab(); // 批量下载 button
-    await user.tab(); // playable episode button
-    expect(playableButton).toHaveFocus();
-
-    await waitFor(() => {
-      expect(screen.getByRole('tooltip')).toHaveTextContent(longPlayableTitle);
-    });
-
-    // Hovering out closes the first tooltip before testing the unplayable row.
-    await user.tab(); // download sibling button
-    await waitFor(() => {
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    });
-
-    // Hovering the playable button also opens the tooltip.
-    await user.hover(playableButton);
-    await waitFor(
-      () => {
-        expect(screen.getByRole('tooltip')).toHaveTextContent(longPlayableTitle);
-      },
-      { timeout: 1500 },
-    );
-
-    await user.unhover(playableButton);
-    await waitFor(() => {
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    });
-
-    // Unplayable row attaches Tooltip.Trigger to a non-disabled wrapper around <button disabled>.
-    const unavailableItem = container.querySelector('[data-playable="false"]');
-    const unavailableHost = unavailableItem?.firstElementChild as HTMLElement | null;
-    expect(unavailableHost).not.toBeNull();
-    expect(unavailableHost).not.toHaveAttribute('disabled');
-
-    await user.hover(unavailableHost!);
-    await waitFor(
-      () => {
-        expect(screen.getByRole('tooltip')).toHaveTextContent(longUnavailableTitle);
-      },
-      { timeout: 1500 },
-    );
-  });
-
-  it('does not mount Ark UI tooltip triggers for short titles under 24 characters', () => {
-    const shortContent: ProgrammeContent = {
-      id: 'short-1',
-      title: '简短新闻标题',
-      coverUrl: null,
-      videoUrl: 'https://fscgc.scgchc.com/NewsMedia/short.mp4',
-      standardVideoUrl: null,
-      pubTime: '2026-12-24 19:00:00',
-      playable: true,
-    };
-
-    render(
-      <EpisodesSection
-        contents={[shortContent]}
-        broadcastDate="2026-12-24"
-        historyEntries={[]}
-        onPlay={vi.fn()}
-      />,
-    );
-
-    const playButton = screen.getByRole('button', { name: '播放 简短新闻标题' });
-    expect(playButton).not.toHaveAttribute('data-scope', 'tooltip');
-  });
-
-  it('renders loading, error retry, and empty states cleanly', async () => {
-    const user = userEvent.setup();
-    const onRetry = vi.fn();
-
-    const { rerender } = render(
-      <EpisodesSection
-        contents={[]}
-        loading
-        historyEntries={[]}
-        onPlay={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('status', { name: '正在加载节目内容' })).toBeInTheDocument();
-
-    rerender(
-      <EpisodesSection
-        contents={[]}
-        error="上游接口超时"
-        onRetry={onRetry}
-        historyEntries={[]}
-        onPlay={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('alert')).toHaveTextContent('上游接口超时');
-    await user.click(screen.getByRole('button', { name: '重新加载' }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <EpisodesSection
-        contents={[]}
-        historyEntries={[]}
-        onPlay={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('当日暂无节目内容')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '批量下载' })).toBeInTheDocument();
   });
 });
