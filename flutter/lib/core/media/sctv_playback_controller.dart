@@ -67,6 +67,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     final mediaSession = ref.watch(sctvMediaSessionSinkProvider);
     final historyRepo = ref.watch(watchHistoryRepositoryProvider);
     final clock = ref.watch(sctvPlaybackClockProvider);
+    final flushHook = ref.watch(sctvPlaybackFlushHookProvider);
     final preferences = ref.read(preferencesRepositoryProvider).current;
 
     _engine = engine;
@@ -74,6 +75,8 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _historyRepo = historyRepo;
     _clock = clock;
     _persistedSpeed = preferences.defaultPlaybackSpeed;
+
+    flushHook.attach(flushWatchProgress);
 
     _engineSubscription = engine.stateStream.listen(_onEngineSnapshot);
     _pipDismissedSubscription = engine.pipDismissedStream.listen((_) {
@@ -93,6 +96,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     unawaited(_refreshPipSupport(engine));
 
     ref.onDispose(() {
+      flushHook.detach(flushWatchProgress);
       _flushHistoryOnDispose();
       unawaited(_engineSubscription?.cancel());
       _engineSubscription = null;
@@ -1108,6 +1112,37 @@ final class _SelectedOnlineStream {
   final DownloadQuality quality;
   final String url;
 }
+
+/// Lightweight lifecycle bridge allowing root app observers to flush watch
+/// progress on background/detach without eagerly initializing playback.
+final class SctvPlaybackFlushHook {
+  Future<void> Function()? _onFlush;
+
+  /// Registers [onFlush] as the active playback flush handler.
+  void attach(Future<void> Function() onFlush) {
+    _onFlush = onFlush;
+  }
+
+  /// Clears [onFlush] if it is still the registered handler.
+  void detach(Future<void> Function() onFlush) {
+    if (identical(_onFlush, onFlush)) {
+      _onFlush = null;
+    }
+  }
+
+  /// Invokes the active flush handler when a playback controller is mounted.
+  Future<void> flush() async {
+    final handler = _onFlush;
+    if (handler != null) {
+      await handler();
+    }
+  }
+}
+
+/// Provider exposing [SctvPlaybackFlushHook] for app lifecycle observers.
+final sctvPlaybackFlushHookProvider = Provider<SctvPlaybackFlushHook>((ref) {
+  return SctvPlaybackFlushHook();
+});
 
 /// Global Riverpod provider exposing [SctvPlaybackController] and [SctvPlaybackState].
 final sctvPlaybackControllerProvider =

@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
@@ -13,17 +13,16 @@ import '../features/watch/watch_screen.dart';
 import 'adaptive_app_shell.dart';
 
 /// Builder signature for top-level tab and root-navigator screens.
-typedef SctvRouteWidgetBuilder = Widget Function(
-  BuildContext context,
-  GoRouterState state,
-);
+typedef SctvRouteWidgetBuilder =
+    Widget Function(BuildContext context, GoRouterState state);
 
 /// Builder signature for the `/watch` destination receiving typed [WatchRouteArgs].
-typedef SctvWatchWidgetBuilder = Widget Function(
-  BuildContext context,
-  GoRouterState state,
-  WatchRouteArgs args,
-);
+typedef SctvWatchWidgetBuilder =
+    Widget Function(
+      BuildContext context,
+      GoRouterState state,
+      WatchRouteArgs args,
+    );
 
 /// Typed route constants and URI builders for the entire mobile navigation graph.
 abstract final class SctvRoutes {
@@ -84,7 +83,8 @@ abstract final class SctvRoutes {
   }
 }
 
-/// Parsed query arguments passed into [SctvRoutes.watchPath].
+/// Canonical immutable route arguments for [SctvRoutes.watchPath] and
+/// `watchControllerProvider` family keys.
 @immutable
 final class WatchRouteArgs {
   /// Creates immutable [WatchRouteArgs].
@@ -124,8 +124,26 @@ final class WatchRouteArgs {
   /// Content ID for zero-network offline playback mode.
   final String? offlineContentId;
 
-  /// Whether this route opens in offline-first playback mode.
+  /// Whether this route opens in zero-network offline playback mode.
   bool get isOfflineMode => offlineContentId != null;
+
+  /// Whether at least one valid target (`programmeId` or `offlineContentId`) is present.
+  bool get hasValidTarget =>
+      (programmeId != null && programmeId!.isNotEmpty) || isOfflineMode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchRouteArgs &&
+          other.programmeId == programmeId &&
+          other.dateId == dateId &&
+          other.dateFallback == dateFallback &&
+          other.videoId == videoId &&
+          other.offlineContentId == offlineContentId;
+
+  @override
+  int get hashCode =>
+      Object.hash(programmeId, dateId, dateFallback, videoId, offlineContentId);
 
   static String? _clean(String? raw) {
     final trimmed = raw?.trim();
@@ -133,12 +151,8 @@ final class WatchRouteArgs {
   }
 }
 
-/// Creates the configured [GoRouter] with a stateful 3-tab shell and root-level
-/// full-screen routes.
-///
-/// Feature screens default to lightweight placeholders until replaced by their
-/// dedicated feature modules. Optional builder parameters also let tests verify
-/// branch state preservation and platform-native page wrappers deterministically.
+/// Creates the application [GoRouter] with a stateful 3-tab shell, root-level
+/// full-screen routes, `/watch` parameter validation, and a calm error fallback.
 GoRouter createSctvRouter({
   GlobalKey<NavigatorState>? rootNavigatorKey,
   String initialLocation = SctvRoutes.home,
@@ -173,6 +187,15 @@ GoRouter createSctvRouter({
   return GoRouter(
     navigatorKey: resolvedRootKey,
     initialLocation: initialLocation,
+    errorBuilder: (context, state) => Scaffold(
+      body: StateMessageView(
+        icon: Icons.explore_off_outlined,
+        title: '页面不存在',
+        message: '未找到对应页面，请返回首页继续浏览。',
+        actionLabel: '返回首页',
+        onAction: () => context.go(SctvRoutes.home),
+      ),
+    ),
     routes: <RouteBase>[
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -186,7 +209,8 @@ GoRouter createSctvRouter({
                 pageBuilder: (context, state) => NoTransitionPage<void>(
                   key: state.pageKey,
                   name: SctvRoutes.home,
-                  child: homeBuilder?.call(context, state) ?? const HomeScreen(),
+                  child:
+                      homeBuilder?.call(context, state) ?? const HomeScreen(),
                 ),
               ),
             ],
@@ -198,7 +222,8 @@ GoRouter createSctvRouter({
                 pageBuilder: (context, state) => NoTransitionPage<void>(
                   key: state.pageKey,
                   name: SctvRoutes.bookmarks,
-                  child: bookmarksBuilder?.call(context, state) ??
+                  child:
+                      bookmarksBuilder?.call(context, state) ??
                       const BookmarksScreen(),
                 ),
               ),
@@ -211,7 +236,8 @@ GoRouter createSctvRouter({
                 pageBuilder: (context, state) => NoTransitionPage<void>(
                   key: state.pageKey,
                   name: SctvRoutes.downloads,
-                  child: downloadsBuilder?.call(context, state) ??
+                  child:
+                      downloadsBuilder?.call(context, state) ??
                       const DownloadsScreen(),
                 ),
               ),
@@ -222,14 +248,22 @@ GoRouter createSctvRouter({
       GoRoute(
         parentNavigatorKey: resolvedRootKey,
         path: SctvRoutes.watchPath,
+        redirect: (context, state) {
+          final args = WatchRouteArgs.fromQueryParameters(
+            state.uri.queryParameters,
+          );
+          return args.hasValidTarget ? null : SctvRoutes.home;
+        },
         pageBuilder: (context, state) {
-          final args =
-              WatchRouteArgs.fromQueryParameters(state.uri.queryParameters);
+          final args = WatchRouteArgs.fromQueryParameters(
+            state.uri.queryParameters,
+          );
           return buildRootPage(
             context: context,
             state: state,
             path: SctvRoutes.watchPath,
-            child: watchBuilder?.call(context, state, args) ??
+            child:
+                watchBuilder?.call(context, state, args) ??
                 WatchScreen(
                   programmeId: args.programmeId ?? '',
                   dateId: args.dateId,
@@ -247,8 +281,7 @@ GoRouter createSctvRouter({
           context: context,
           state: state,
           path: SctvRoutes.history,
-          child: historyBuilder?.call(context, state) ??
-              const HistoryScreen(),
+          child: historyBuilder?.call(context, state) ?? const HistoryScreen(),
         ),
       ),
       GoRoute(
@@ -268,8 +301,8 @@ GoRouter createSctvRouter({
           context: context,
           state: state,
           path: SctvRoutes.settings,
-          child: settingsBuilder?.call(context, state) ??
-              const SettingsScreen(),
+          child:
+              settingsBuilder?.call(context, state) ?? const SettingsScreen(),
         ),
       ),
     ],

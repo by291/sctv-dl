@@ -4,11 +4,27 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/adaptive_app_shell.dart';
 import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/app/sctv_app.dart';
+import 'package:sctv_mobile/core/model/model.dart';
+
+import '../fakes/fake_repositories.dart';
+
+DownloadTaskRecord _activeTask(int index) => DownloadTaskRecord(
+  contentId: 'c-$index',
+  programmeId: 'p1',
+  programmeName: '四川新闻联播',
+  dateId: 'd1',
+  broadcastDate: '2026-12-25',
+  title: '视频 $index',
+  coverUrl: null,
+  sourceUrl: 'https://fscgc.scgchc.com/v$index.mp4',
+  qualityLabel: '原画',
+  sanitizedFilename: 'v$index.mp4',
+  status: DownloadStatus.downloading,
+);
 
 void main() {
   group('SctvRoutes', () {
@@ -36,11 +52,15 @@ void main() {
         offlineContentId: '1890123456789077777',
       );
       final parsedOffline = Uri.parse(offlineUri);
-      final args =
-          WatchRouteArgs.fromQueryParameters(parsedOffline.queryParameters);
+      final args = WatchRouteArgs.fromQueryParameters(
+        parsedOffline.queryParameters,
+      );
 
       expect(parsedOffline.path, equals('/watch'));
-      expect(parsedOffline.queryParameters.keys, equals(<String>['offlineContentId']));
+      expect(
+        parsedOffline.queryParameters.keys,
+        equals(<String>['offlineContentId']),
+      );
       expect(args.offlineContentId, equals('1890123456789077777'));
       expect(args.programmeId, isNull);
     });
@@ -54,6 +74,9 @@ void main() {
         _setViewport(tester, const Size(390, 844));
         addTearDown(() => _resetViewport(tester));
 
+        final prefsRepo = FakePreferencesRepository();
+        addTearDown(prefsRepo.dispose);
+
         Page<dynamic>? capturedHistoryPage;
         final router = createSctvRouter(
           homeBuilder: (context, state) => const _CounterTabView(label: '首页'),
@@ -61,9 +84,8 @@ void main() {
               const _CounterTabView(label: '收藏'),
           downloadsBuilder: (context, state) =>
               const _CounterTabView(label: '下载'),
-          historyBuilder: (context, state) => const Scaffold(
-            body: Center(child: Text('观看历史页面')),
-          ),
+          historyBuilder: (context, state) =>
+              const Scaffold(body: Center(child: Text('观看历史页面'))),
           onRootPageBuilt: (path, page) {
             if (path == SctvRoutes.history) {
               capturedHistoryPage = page;
@@ -75,12 +97,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              userPreferencesProvider.overrideWith(
-                (ref) => Stream<UserPreferences>.value(UserPreferences.defaults),
-              ),
-              activeDownloadCountProvider.overrideWith(
-                (ref) => Stream<int>.value(2),
-              ),
+              preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+              activeDownloadCountProvider.overrideWithValue(2),
             ],
             child: SctvApp(router: router),
           ),
@@ -107,7 +125,6 @@ void main() {
         expect(find.text('下载'), findsOneWidget);
         expect(find.text('2'), findsOneWidget);
 
-        // Mutate state in the Home branch before switching tabs.
         await tester.tap(find.byKey(const ValueKey<String>('inc-首页')));
         await tester.pump();
         expect(find.text('count:1'), findsOneWidget);
@@ -120,12 +137,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('count:0'), findsOneWidget);
 
-        // Return to Home branch and verify state survived tab switches.
         await tester.tap(find.text('首页'));
         await tester.pumpAndSettle();
         expect(find.text('count:1'), findsOneWidget);
 
-        // Push root-navigator route /history and verify tab bar disappears.
         unawaited(router.push(SctvRoutes.history));
         await tester.pumpAndSettle();
 
@@ -147,20 +162,24 @@ void main() {
         _setViewport(tester, const Size(412, 915));
         addTearDown(() => _resetViewport(tester));
 
-        final activeCountController = StreamController<int>.broadcast();
-        addTearDown(activeCountController.close);
+        final prefsRepo = FakePreferencesRepository();
+        final downloadRepo = FakeDownloadRepository();
+        addTearDown(prefsRepo.dispose);
+        addTearDown(downloadRepo.dispose);
 
         Page<dynamic>? capturedHistoryPage;
         final router = createSctvRouter(
-          historyBuilder: (context, state) => const Scaffold(
-            body: Center(child: Text('观看历史页面')),
-          ),
-          searchBuilder: (context, state) => const Scaffold(
-            body: Center(child: Text('搜索页面')),
-          ),
-          settingsBuilder: (context, state) => const Scaffold(
-            body: Center(child: Text('设置页面')),
-          ),
+          homeBuilder: (context, state) => const _CounterTabView(label: '首页'),
+          bookmarksBuilder: (context, state) =>
+              const _CounterTabView(label: '收藏'),
+          downloadsBuilder: (context, state) =>
+              const _CounterTabView(label: '下载'),
+          historyBuilder: (context, state) =>
+              const Scaffold(body: Center(child: Text('观看历史页面'))),
+          searchBuilder: (context, state) =>
+              const Scaffold(body: Center(child: Text('搜索页面'))),
+          settingsBuilder: (context, state) =>
+              const Scaffold(body: Center(child: Text('设置页面'))),
           watchBuilder: (context, state, args) => Scaffold(
             body: Center(child: Text('播放:${args.programmeId ?? ''}')),
           ),
@@ -175,12 +194,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              userPreferencesProvider.overrideWith(
-                (ref) => Stream<UserPreferences>.value(UserPreferences.defaults),
-              ),
-              activeDownloadCountProvider.overrideWith(
-                (ref) => activeCountController.stream,
-              ),
+              preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+              downloadRepositoryProvider.overrideWithValue(downloadRepo),
             ],
             child: SctvApp(router: router),
           ),
@@ -191,20 +206,18 @@ void main() {
         expect(find.byType(CupertinoTabBar), findsNothing);
         expect(find.byType(NavigationRail), findsNothing);
 
-        // Emit live active download counts and verify badge visibility.
-        activeCountController.add(3);
+        downloadRepo.seed(List<DownloadTaskRecord>.generate(3, _activeTask));
         await tester.pumpAndSettle();
         expect(find.text('3'), findsOneWidget);
 
-        activeCountController.add(120);
+        downloadRepo.seed(List<DownloadTaskRecord>.generate(120, _activeTask));
         await tester.pumpAndSettle();
         expect(find.text('99+'), findsOneWidget);
 
-        activeCountController.add(0);
+        downloadRepo.seed(const <DownloadTaskRecord>[]);
         await tester.pumpAndSettle();
         expect(find.text('99+'), findsNothing);
 
-        // Verify root full-screen routes hide NavigationBar.
         unawaited(router.push(SctvRoutes.history));
         await tester.pumpAndSettle();
         expect(find.text('观看历史页面'), findsOneWidget);
@@ -246,6 +259,9 @@ void main() {
         _setViewport(tester, const Size(840, 1180));
         addTearDown(() => _resetViewport(tester));
 
+        final prefsRepo = FakePreferencesRepository();
+        addTearDown(prefsRepo.dispose);
+
         final router = createSctvRouter(
           homeBuilder: (context, state) => const _CounterTabView(label: '首页'),
           bookmarksBuilder: (context, state) =>
@@ -258,13 +274,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              userPreferencesProvider.overrideWith(
-                (ref) =>
-                    Stream<UserPreferences>.value(UserPreferences.defaults),
-              ),
-              activeDownloadCountProvider.overrideWith(
-                (ref) => Stream<int>.value(4),
-              ),
+              preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+              activeDownloadCountProvider.overrideWithValue(4),
             ],
             child: SctvApp(router: router),
           ),
@@ -304,6 +315,9 @@ void main() {
           _resetViewport(tester);
         });
 
+        final prefsRepo = FakePreferencesRepository();
+        addTearDown(prefsRepo.dispose);
+
         EdgeInsets? branchPadding;
         final router = createSctvRouter(
           homeBuilder: (context, state) => Builder(
@@ -318,13 +332,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              userPreferencesProvider.overrideWith(
-                (ref) =>
-                    Stream<UserPreferences>.value(UserPreferences.defaults),
-              ),
-              activeDownloadCountProvider.overrideWith(
-                (ref) => Stream<int>.value(0),
-              ),
+              preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+              activeDownloadCountProvider.overrideWithValue(0),
             ],
             child: SctvApp(router: router),
           ),

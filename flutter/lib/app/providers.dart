@@ -94,14 +94,45 @@ final localFileAvailabilityStoreProvider = Provider<LocalFileAvailabilityStore>(
   },
 );
 
+/// Canonical single-subscription stream of all watch history records shared
+/// across Home, History, Bookmarks, Watch, and Quick Jump Search.
+final watchHistoryListProvider = StreamProvider<List<WatchHistoryEntry>>((ref) {
+  return ref.watch(watchHistoryRepositoryProvider).watchAll();
+});
+
+/// Canonical single-subscription stream of all bookmarked videos shared across
+/// Bookmarks, Watch, and Quick Jump Search.
+final savedVideosListProvider = StreamProvider<List<SavedVideoEntry>>((ref) {
+  return ref.watch(savedVideoRepositoryProvider).watchAll();
+});
+
+/// Canonical single-subscription stream of all download tasks shared across
+/// Downloads, Watch, and the shell navigation badge.
+final downloadTasksListProvider = StreamProvider<List<DownloadTaskRecord>>((
+  ref,
+) {
+  return ref.watch(downloadRepositoryProvider).watchAll();
+});
+
 /// Reactive stream of persisted [UserPreferences] consumed by theme, player, and Settings.
 final userPreferencesProvider = StreamProvider<UserPreferences>((ref) {
   return ref.watch(preferencesRepositoryProvider).watch();
 });
 
-/// Reactive count of active (`queued + downloading`) offline download tasks.
-final activeDownloadCountProvider = StreamProvider<int>((ref) {
-  return ref.watch(downloadRepositoryProvider).watchActiveCount();
+/// Reactive count of active (`queued + downloading`) offline download tasks
+/// derived directly from [downloadTasksListProvider] without a second DB stream.
+final activeDownloadCountProvider = Provider<int>((ref) {
+  final tasks =
+      ref.watch(downloadTasksListProvider).value ??
+      const <DownloadTaskRecord>[];
+  var activeCount = 0;
+  for (final task in tasks) {
+    if (task.status == DownloadStatus.queued ||
+        task.status == DownloadStatus.downloading) {
+      activeCount++;
+    }
+  }
+  return activeCount;
 });
 
 /// Shared Dio-backed disk cache manager for SCTV cover artwork.

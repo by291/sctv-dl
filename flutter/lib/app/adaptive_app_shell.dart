@@ -9,7 +9,7 @@ import 'providers.dart';
 /// Adaptive 3-tab application shell wrapping GoRouter's [StatefulNavigationShell].
 ///
 /// Renders:
-/// - `NavigationRail` on tablets (`width >= 600`) across both platforms.
+/// - `NavigationRail` on tablets (`width >= 600`) styled by `SctvTheme.navigationRailTheme`.
 /// - Translucent `CupertinoTabBar` with thin top hairline on iOS phones.
 /// - Material 3 `NavigationBar` on Android phones.
 class AdaptiveAppShell extends ConsumerWidget {
@@ -17,10 +17,7 @@ class AdaptiveAppShell extends ConsumerWidget {
   static const double tabletBreakpointWidth = 600.0;
 
   /// Creates an [AdaptiveAppShell] for [navigationShell].
-  const AdaptiveAppShell({
-    super.key,
-    required this.navigationShell,
-  });
+  const AdaptiveAppShell({super.key, required this.navigationShell});
 
   /// Stateful GoRouter shell preserving independent branch navigation stacks.
   final StatefulNavigationShell navigationShell;
@@ -29,7 +26,7 @@ class AdaptiveAppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activeDownloadCount = ref.watch(activeDownloadCountProvider).value ?? 0;
+    final activeDownloadCount = ref.watch(activeDownloadCountProvider);
     final width = MediaQuery.sizeOf(context).width;
     final isCupertino = isCupertinoPlatform(context);
 
@@ -51,8 +48,6 @@ class AdaptiveAppShell extends ConsumerWidget {
 
     if (isCupertino) {
       return Scaffold(
-        // Let scrolled content flow behind the frosted translucent CupertinoTabBar;
-        // Flutter automatically exposes the bar height via MediaQuery.padding.bottom.
         extendBody: true,
         body: navigationShell,
         bottomNavigationBar: _CupertinoBottomTabBar(
@@ -89,10 +84,7 @@ class _TabletRailScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final isLtr = Directionality.of(context) == TextDirection.ltr;
 
     return Scaffold(
@@ -102,20 +94,6 @@ class _TabletRailScaffold extends StatelessWidget {
             left: isLtr,
             right: !isLtr,
             child: NavigationRail(
-              backgroundColor: colorScheme.surfaceContainerLow,
-              indicatorColor:
-                  colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.12),
-              selectedIconTheme: IconThemeData(color: colorScheme.primary),
-              unselectedIconTheme:
-                  IconThemeData(color: colorScheme.onSurfaceVariant),
-              selectedLabelTextStyle: TextStyle(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-              unselectedLabelTextStyle: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-              ),
-              labelType: NavigationRailLabelType.all,
               selectedIndex: navigationShell.currentIndex,
               onDestinationSelected: onSelectTab,
               destinations: _destinations
@@ -123,14 +101,14 @@ class _TabletRailScaffold extends StatelessWidget {
                   .entries
                   .map(
                     (entry) => NavigationRailDestination(
-                      icon: _buildMaterialIcon(
+                      icon: _buildShellIcon(
                         destination: entry.value,
                         index: entry.key,
                         selected: false,
                         isCupertino: isCupertino,
                         activeDownloadCount: activeDownloadCount,
                       ),
-                      selectedIcon: _buildMaterialIcon(
+                      selectedIcon: _buildShellIcon(
                         destination: entry.value,
                         index: entry.key,
                         selected: true,
@@ -149,8 +127,6 @@ class _TabletRailScaffold extends StatelessWidget {
             color: extraColors.dividerHairline,
           ),
           Expanded(
-            // The NavigationRail already absorbs the leading safe-area cutout, so
-            // strip it from the branch subtree to avoid a duplicate blank gutter.
             child: MediaQuery.removePadding(
               context: context,
               removeLeft: isLtr,
@@ -182,39 +158,34 @@ class _CupertinoBottomTabBar extends StatelessWidget {
     final extraColors = SctvExtraColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    // CupertinoTabBar already applies a native translucent BackdropFilter when
-    // backgroundColor has alpha < 1.0, so avoid wrapping it in a second outer
-    // BackdropFilter that would double the per-frame GPU blur pass.
     return CupertinoTabBar(
       currentIndex: currentIndex,
       onTap: onTap,
       activeColor: colorScheme.primary,
       inactiveColor: colorScheme.onSurfaceVariant,
-      backgroundColor:
-          colorScheme.surfaceContainerLow.withValues(alpha: isDark ? 0.88 : 0.90),
+      backgroundColor: colorScheme.surfaceContainerLow.withValues(
+        alpha: isDark ? 0.88 : 0.90,
+      ),
       border: Border(
-        top: BorderSide(
-          color: extraColors.dividerHairline,
-          width: 0.5,
-        ),
+        top: BorderSide(color: extraColors.dividerHairline, width: 0.5),
       ),
       items: _destinations
           .asMap()
           .entries
           .map(
             (entry) => BottomNavigationBarItem(
-              icon: _buildCupertinoIcon(
-                context: context,
+              icon: _buildShellIcon(
                 destination: entry.value,
                 index: entry.key,
                 selected: false,
+                isCupertino: true,
                 activeDownloadCount: activeDownloadCount,
               ),
-              activeIcon: _buildCupertinoIcon(
-                context: context,
+              activeIcon: _buildShellIcon(
                 destination: entry.value,
                 index: entry.key,
                 selected: true,
+                isCupertino: true,
                 activeDownloadCount: activeDownloadCount,
               ),
               label: entry.value.label,
@@ -246,14 +217,14 @@ class _MaterialBottomNavBar extends StatelessWidget {
           .entries
           .map(
             (entry) => NavigationDestination(
-              icon: _buildMaterialIcon(
+              icon: _buildShellIcon(
                 destination: entry.value,
                 index: entry.key,
                 selected: false,
                 isCupertino: false,
                 activeDownloadCount: activeDownloadCount,
               ),
-              selectedIcon: _buildMaterialIcon(
+              selectedIcon: _buildShellIcon(
                 destination: entry.value,
                 index: entry.key,
                 selected: true,
@@ -268,7 +239,7 @@ class _MaterialBottomNavBar extends StatelessWidget {
   }
 }
 
-Widget _buildMaterialIcon({
+Widget _buildShellIcon({
   required _ShellDestination destination,
   required int index,
   required bool selected,
@@ -288,59 +259,6 @@ Widget _buildMaterialIcon({
     isLabelVisible: activeDownloadCount > 0,
     label: Text(_formatBadgeCount(activeDownloadCount)),
     child: icon,
-  );
-}
-
-Widget _buildCupertinoIcon({
-  required BuildContext context,
-  required _ShellDestination destination,
-  required int index,
-  required bool selected,
-  required int activeDownloadCount,
-}) {
-  final icon = Icon(
-    selected ? destination.cupertinoActiveIcon : destination.cupertinoIcon,
-  );
-
-  if (index != AdaptiveAppShell._downloadsBranchIndex ||
-      activeDownloadCount <= 0) {
-    return icon;
-  }
-
-  final badgeText = _formatBadgeCount(activeDownloadCount);
-  final colorScheme = Theme.of(context).colorScheme;
-
-  return Stack(
-    clipBehavior: Clip.none,
-    children: <Widget>[
-      icon,
-      Positioned(
-        top: -4,
-        right: -10,
-        child: Semantics(
-          label: '正在下载 $activeDownloadCount 项',
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colorScheme.primary,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              badgeText,
-              style: TextStyle(
-                color: colorScheme.onPrimary,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                height: 1.0,
-                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ),
-      ),
-    ],
   );
 }
 
