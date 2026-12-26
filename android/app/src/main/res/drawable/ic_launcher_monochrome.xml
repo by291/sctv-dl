@@ -5,8 +5,14 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- Single-color silhouette for Android 13+ Material You themed launcher icons -->
-    <path
-        android:pathData="M36,28h36c6.627,0 12,5.373 12,12v28c0,6.627 -5.373,12 -12,12h-36c-6.627,0 -12,-5.373 -12,-12v-28c0,-6.627 5.373,-12 12,-12zM47,42.5L47,65.5C47,67.3 49.0,68.4 50.5,67.4L67.6,55.9C68.9,55.0 68.9,53.0 67.6,52.1L50.5,40.6C49.0,39.6 47,40.7 47,42.5Z"
-        android:fillColor="#FF000000"
-        android:fillType="evenOdd" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+        <path
+            android:pathData="M36,28h36c6.627,0 12,5.373 12,12v28c0,6.627 -5.373,12 -12,12h-36c-6.627,0 -12,-5.373 -12,-12v-28c0,-6.627 5.373,-12 12,-12zM47,42.5L47,65.5C47,67.3 49.0,68.4 50.5,67.4L67.6,55.9C68.9,55.0 68.9,53.0 67.6,52.1L50.5,40.6C49.0,39.6 47,40.7 47,42.5Z"
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd" />
+    </group>
 </vector>

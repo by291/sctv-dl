@@ -4,33 +4,39 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- All artwork sits inside the 66dp adaptive safe zone (x/y: 21..87) -->
-    <!-- Broadcast crimson rounded tile -->
-    <path
-        android:pathData="M36,28h36c6.627,0 12,5.373 12,12v28c0,6.627 -5.373,12 -12,12h-36c-6.627,0 -12,-5.373 -12,-12v-28c0,-6.627 5.373,-12 12,-12z"
-        android:fillColor="#D92D3B" />
+    <!-- Scaled to 0.78x around center (54, 54) so corner radius stays at 27.1dp inside the 33dp safe circle -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+        <!-- Broadcast crimson rounded tile -->
+        <path
+            android:pathData="M36,28h36c6.627,0 12,5.373 12,12v28c0,6.627 -5.373,12 -12,12h-36c-6.627,0 -12,-5.373 -12,-12v-28c0,-6.627 5.373,-12 12,-12z"
+            android:fillColor="#D92D3B" />
 
-    <!-- Subtle top-edge highlight band mimicking a broadcast lens sheen -->
-    <path
-        android:pathData="M36,28h36c6.627,0 12,5.373 12,12v3c0,-6.627 -5.373,-12 -12,-12h-36c-6.627,0 -12,5.373 -12,12v-3c0,-6.627 5.373,-12 12,-12z"
-        android:fillColor="#33FFFFFF" />
+        <!-- Subtle top-edge highlight band mimicking a broadcast lens sheen -->
+        <path
+            android:pathData="M36,28h36c6.627,0 12,5.373 12,12v3c0,-6.627 -5.373,-12 -12,-12h-36c-6.627,0 -12,5.373 -12,12v-3c0,-6.627 5.373,-12 12,-12z"
+            android:fillColor="#33FFFFFF" />
 
-    <!-- Outer broadcast signal ring accent -->
-    <path
-        android:pathData="M71.5,35.5a5,5 0,0 1,3.5 4.8"
-        android:strokeWidth="2.6"
-        android:strokeColor="#99FFFFFF"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-    <path
-        android:pathData="M68.5,38.8a3.2,3.2 0,0 1,2.9 3.1"
-        android:strokeWidth="2.2"
-        android:strokeColor="#CCFFFFFF"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
+        <!-- Outer broadcast signal ring accent -->
+        <path
+            android:pathData="M71.5,35.5a5,5 0,0 1,3.5 4.8"
+            android:strokeWidth="2.6"
+            android:strokeColor="#99FFFFFF"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M68.5,38.8a3.2,3.2 0,0 1,2.9 3.1"
+            android:strokeWidth="2.2"
+            android:strokeColor="#CCFFFFFF"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
 
-    <!-- Centered rounded white play mark -->
-    <path
-        android:pathData="M47,42.5L47,65.5C47,67.3 49.0,68.4 50.5,67.4L67.6,55.9C68.9,55.0 68.9,53.0 67.6,52.1L50.5,40.6C49.0,39.6 47,40.7 47,42.5Z"
-        android:fillColor="#FFFFFF" />
+        <!-- Centered rounded white play mark -->
+        <path
+            android:pathData="M47,42.5L47,65.5C47,67.3 49.0,68.4 50.5,67.4L67.6,55.9C68.9,55.0 68.9,53.0 67.6,52.1L50.5,40.6C49.0,39.6 47,40.7 47,42.5Z"
+            android:fillColor="#FFFFFF" />
+    </group>
 </vector>
