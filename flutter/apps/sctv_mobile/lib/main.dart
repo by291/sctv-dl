@@ -6,15 +6,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/providers.dart';
 import 'app/sctv_app.dart';
+import 'player/sctv_audio_handler.dart';
 
-/// Application entry point bootstrapping persistent preferences and launching [SctvApp].
+/// Application entry point bootstrapping persistent preferences, OS media
+/// session integration, and launching [SctvApp].
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final sharedPreferences = await SharedPreferences.getInstance();
+  final audioHandler = await _initAudioHandlerQuietly();
 
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+      sctvMediaSessionSinkProvider.overrideWithValue(audioHandler),
     ],
   );
 
@@ -28,6 +32,22 @@ Future<void> main() async {
       child: const SctvApp(),
     ),
   );
+}
+
+Future<SctvAudioHandler?> _initAudioHandlerQuietly() async {
+  try {
+    return await initSctvAudioHandler();
+  } catch (error, stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'sctv_mobile',
+        context: ErrorDescription('while initializing audio_service handler'),
+      ),
+    );
+    return null;
+  }
 }
 
 Future<void> _initializeDownloadsQuietly(ProviderContainer container) async {

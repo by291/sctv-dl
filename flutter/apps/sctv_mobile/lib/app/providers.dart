@@ -6,6 +6,8 @@ import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../player/sctv_audio_handler.dart';
+
 /// Host [SharedPreferences] instance injected during app bootstrap or tests.
 ///
 /// Must be overridden in the root [ProviderScope] / [ProviderContainer] before
@@ -106,4 +108,11 @@ final activeDownloadCountProvider = StreamProvider<int>((ref) {
 /// Shared Dio-backed disk cache manager for SCTV cover artwork.
 final imageCacheManagerProvider = Provider<SctvImageCacheManager>((ref) {
   return SctvImageCacheManager.instance;
+});
+
+/// Singleton OS media session bridge (`SctvAudioHandler`) injected at app bootstrap.
+///
+/// Defaults to `null` in unit and widget tests that do not initialize `audio_service`.
+final sctvMediaSessionSinkProvider = Provider<SctvMediaSessionSink?>((ref) {
+  return null;
 });
