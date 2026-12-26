@@ -49,6 +49,10 @@ data class WatchKey(
     val offlineContentId: String? = null,
 ) : SctvNavKey
 
+/** Full-screen Quick Jump search route supporting programme, pinyin, and date jumps. */
+@Serializable
+data object SearchKey : SctvNavKey
+
 /** Application preferences, appearance polarity, download defaults, and cache management route. */
 @Serializable
 data object SettingsKey : SctvNavKey

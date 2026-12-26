@@ -331,5 +331,14 @@ class SctvBackStackTest {
 
         controller.push(SettingsKey)
         assertEquals(listOf(EmptyDetailKey, SettingsKey), controller.state.toDetailOverlayStack())
+
+        controller.pop()
+        controller.push(SearchKey)
+        assertEquals(listOf(EmptyDetailKey, SearchKey), controller.state.toDetailOverlayStack())
+        assertFalse(controller.state.showTopLevelNav)
+
+        // Selecting a search result swaps SearchKey for WatchKey so Back returns to Home.
+        controller.replaceTop(watchKey)
+        assertEquals(listOf(EmptyDetailKey, watchKey), controller.state.toDetailOverlayStack())
     }
 }

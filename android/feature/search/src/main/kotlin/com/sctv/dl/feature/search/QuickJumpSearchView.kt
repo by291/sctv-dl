@@ -1,5 +1,8 @@
 package com.sctv.dl.feature.search
 
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,8 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -29,8 +34,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,11 +47,7 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,74 +67,47 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sctv.dl.core.designsystem.component.PosterImage
 import com.sctv.dl.core.designsystem.component.SectionHeader
 import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.model.search.QuickJumpAction
 import com.sctv.dl.core.model.search.QuickJumpGroupKind
 import com.sctv.dl.core.model.search.QuickJumpItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+private const val KEYBOARD_FOCUS_DELAY_MS = 180L
+
 /**
- * Full-screen Material 3 Quick Jump search overlay slot plugged into Home by `:app`.
+ * Full-screen Material 3 Quick Jump search destination hosted inside Navigation 3.
  *
- * Uses Material 3's [ExpandedFullScreenSearchBar] and [SearchBarDefaults.InputField] backed by
- * `TextFieldState` so predictive back, IME insets, and zero-network synchronous filtering all
- * work smoothly. Shows relative date shortcut chips (`今天`, `昨天`, `前天`), pinned/featured
- * programmes, and recent watch history when blank; switches synchronously to grouped `日期直达`,
- * `节目`, `观看历史`, and `最新播出` results while typing.
+ * Renders in-window (avoiding un-anchored `Dialog` flicker) with its top input bar aligned cleanly
+ * to Home's docked search pill, so the Navigation 3 enter/pop/Predictive Back transitions feel
+ * like a single seamless surface bloom. Shows relative date shortcut chips (`今天`, `昨天`, `前天`),
+ * pinned/featured programmes, and recent watch history when blank; switches synchronously to
+ * grouped `日期直达`, `节目`, `观看历史`, and `最新播出` results while typing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickJumpSearchView(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    onBack: () -> Unit,
     onSelectAction: (QuickJumpAction) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val searchBarState = rememberSearchBarState(
-        initialValue = if (expanded) SearchBarValue.Expanded else SearchBarValue.Collapsed,
-    )
+    val searchBarState = rememberSearchBarState(initialValue = SearchBarValue.Expanded)
     val textFieldState = rememberTextFieldState(initialText = uiState.query)
-    val latestExpanded by rememberUpdatedState(expanded)
-    val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
-    var wasOpenOnLastEffect by rememberSaveable { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            // Reset only on false -> true transitions so rotation keeps the user's typed query.
-            if (!wasOpenOnLastEffect) {
-                textFieldState.clearText()
-                viewModel.onOverlayOpened()
-                wasOpenOnLastEffect = true
-            }
-            searchBarState.animateToExpanded()
-        } else {
-            wasOpenOnLastEffect = false
-            if (searchBarState.targetValue != SearchBarValue.Collapsed) {
-                searchBarState.animateToCollapsed()
-            }
+    // Defer IME focus slightly past the opening frames so the search bloom stays at locked 60fps.
+    LaunchedEffect(Unit) {
+        delay(KEYBOARD_FOCUS_DELAY_MS)
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // Ignore focus races if the user leaves immediately.
         }
-    }
-
-    // Mirror predictive-back or dialog dismissal originating from ExpandedFullScreenSearchBar.
-    LaunchedEffect(searchBarState) {
-        var wasExpanded = false
-        snapshotFlow { searchBarState.targetValue to searchBarState.currentValue }
-            .distinctUntilChanged()
-            .collect { (target, current) ->
-                if (target == SearchBarValue.Expanded || current == SearchBarValue.Expanded) {
-                    wasExpanded = true
-                } else if (
-                    wasExpanded &&
-                    target == SearchBarValue.Collapsed &&
-                    current == SearchBarValue.Collapsed
-                ) {
-                    wasExpanded = false
-                    if (latestExpanded) {
-                        latestOnExpandedChange(false)
-                    }
-                }
-            }
     }
 
     LaunchedEffect(textFieldState) {
@@ -142,79 +118,98 @@ fun QuickJumpSearchView(
             }
     }
 
-    ExpandedFullScreenSearchBar(
-        state = searchBarState,
-        modifier = modifier,
-        inputField = {
-            val focusRequester = remember { FocusRequester() }
+    val dismissSearch: () -> Unit = {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onBack()
+    }
 
-            LaunchedEffect(Unit) {
-                try {
-                    focusRequester.requestFocus()
-                } catch (_: IllegalStateException) {
-                    // Guard against focus races if the dialog closes immediately.
-                }
-            }
+    val selectAction: (QuickJumpAction) -> Unit = { action ->
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onSelectAction(action)
+    }
 
-            SearchBarDefaults.InputField(
-                textFieldState = textFieldState,
-                searchBarState = searchBarState,
-                onSearch = {
-                    val firstPlayable = uiState.groups
-                        .asSequence()
-                        .flatMap { group -> group.items.asSequence() }
-                        .firstOrNull { item -> item.playable }
+    Surface(
+        color = SearchBarDefaults.colors().containerColor,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+            ) {
+                SearchBarDefaults.InputField(
+                    textFieldState = textFieldState,
+                    searchBarState = searchBarState,
+                    onSearch = {
+                        val firstPlayable = uiState.groups
+                            .asSequence()
+                            .flatMap { group -> group.items.asSequence() }
+                            .firstOrNull { item -> item.playable }
 
-                    if (firstPlayable != null) {
-                        onExpandedChange(false)
-                        onSelectAction(firstPlayable.action)
-                    }
-                },
-                placeholder = {
-                    Text(
-                        text = "搜索节目、拼音或日期 (xwlb 20251001)…",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                leadingIcon = {
-                    IconButton(onClick = { onExpandedChange(false) }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回",
+                        if (firstPlayable != null) {
+                            selectAction(firstPlayable.action)
+                        }
+                    },
+                    placeholder = {
+                        Text(
+                            text = "搜索节目、拼音或日期 (xwlb 20251001)…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                },
-                trailingIcon = {
-                    if (textFieldState.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                textFieldState.clearText()
-                                viewModel.onQueryChange("")
-                            },
-                        ) {
+                    },
+                    leadingIcon = {
+                        IconButton(onClick = dismissSearch) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "清除搜索内容",
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返回",
                             )
                         }
-                    }
+                    },
+                    trailingIcon = {
+                        if (textFieldState.text.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    textFieldState.clearText()
+                                    viewModel.onQueryChange("")
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "清除搜索内容",
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            QuickJumpResultsBody(
+                uiState = uiState,
+                onSelectQuickDate = { chip ->
+                    textFieldState.setTextAndPlaceCursorAtEnd(chip.queryValue)
+                    viewModel.onQueryChange(chip.queryValue)
                 },
-                modifier = Modifier.focusRequester(focusRequester),
+                onSelectItem = { item ->
+                    selectAction(item.action)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             )
-        },
-    ) {
-        QuickJumpResultsBody(
-            uiState = uiState,
-            onSelectQuickDate = { chip ->
-                textFieldState.setTextAndPlaceCursorAtEnd(chip.queryValue)
-                viewModel.onQueryChange(chip.queryValue)
-            },
-            onSelectItem = { item ->
-                onExpandedChange(false)
-                onSelectAction(item.action)
-            },
-        )
+        }
     }
 }
 
@@ -223,11 +218,12 @@ private fun QuickJumpResultsBody(
     uiState: SearchUiState,
     onSelectQuickDate: (QuickDateChip) -> Unit,
     onSelectItem: (QuickJumpItem) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .imePadding(),
     ) {
@@ -257,12 +253,18 @@ private fun QuickJumpResultsBody(
                     SectionHeader(
                         title = group.title,
                         count = group.items.size,
-                        modifier = Modifier.padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 10.dp,
-                            bottom = 4.dp,
-                        ),
+                        modifier = Modifier
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 10.dp,
+                                bottom = 4.dp,
+                            )
+                            .animateItem(
+                                fadeInSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
+                                fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+                                placementSpec = SctvMotion.spatialSpring(),
+                            ),
                     )
                 }
 
@@ -274,6 +276,11 @@ private fun QuickJumpResultsBody(
                     QuickJumpResultRow(
                         item = item,
                         onClick = { onSelectItem(item) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
+                            fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+                            placementSpec = SctvMotion.spatialSpring(),
+                        ),
                     )
                 }
             }
@@ -331,8 +338,9 @@ private fun QuickDateChipRow(
 private fun QuickJumpResultRow(
     item: QuickJumpItem,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val rowModifier = Modifier
+    val rowModifier = modifier
         .fillMaxWidth()
         .padding(horizontal = 12.dp)
         .clip(MaterialTheme.shapes.medium)

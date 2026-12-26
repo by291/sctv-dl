@@ -37,10 +37,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +63,7 @@ import com.sctv.dl.feature.home.components.programmePosterGridItems
  * button, spotlight carousel, Continue Watching shelf, and adaptive 2–5 column programme grid.
  *
  * Feature isolation note: `:feature:home` never depends on `:feature:search`; the host `:app`
- * module supplies `QuickJumpSearchView` via [searchOverlay].
+ * module routes [onOpenSearch] directly into the full-screen Navigation 3 `SearchKey` destination.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,14 +72,13 @@ fun HomeScreen(
     onPlayClip: (programmeId: String, dateId: String, videoId: String) -> Unit,
     onResumeHistory: (WatchHistoryEntry) -> Unit,
     onOpenAllHistory: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    searchOverlay: @Composable (expanded: Boolean, onExpandedChange: (Boolean) -> Unit) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
@@ -96,7 +92,7 @@ fun HomeScreen(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 HomeSearchTriggerBar(
-                    onOpenSearch = { isSearchExpanded = true },
+                    onOpenSearch = onOpenSearch,
                     onOpenSettings = onOpenSettings,
                 )
             },
@@ -211,10 +207,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
-
-        searchOverlay(isSearchExpanded) { expanded ->
-            isSearchExpanded = expanded
         }
     }
 }

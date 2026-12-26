@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -75,6 +77,12 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 
 private const val PENDING_OPEN_WATCH_TIMEOUT_MS = 3_000L
+private const val META_IS_SEARCH_ROUTE = "sctv_is_search_route"
+
+private val SEARCH_ROUTE_METADATA: Map<String, Any> = mapOf(META_IS_SEARCH_ROUTE to true)
+
+private fun NavEntry<SctvNavKey>?.isSearchRoute(): Boolean =
+    this?.metadata?.get(META_IS_SEARCH_ROUTE) == true
 
 /**
  * Builds the full-screen detail overlay `NavDisplay` stack by anchoring [EmptyDetailKey] beneath
@@ -258,17 +266,11 @@ fun SctvAppShell(
                     onOpenAllHistory = {
                         navigateByUser(controller.selectTab(HistoryKey))
                     },
+                    onOpenSearch = {
+                        navigateByUser(controller.push(SearchKey))
+                    },
                     onOpenSettings = {
                         navigateByUser(controller.push(SettingsKey))
-                    },
-                    searchOverlay = { expanded, onExpandedChange ->
-                        QuickJumpSearchView(
-                            expanded = expanded,
-                            onExpandedChange = onExpandedChange,
-                            onSelectAction = { action ->
-                                navigateByUser(controller.push(action.toWatchKey()))
-                            },
-                        )
                     },
                 )
             }
@@ -376,6 +378,15 @@ fun SctvAppShell(
                 }
             }
 
+            entry<SearchKey>(metadata = SEARCH_ROUTE_METADATA) {
+                QuickJumpSearchView(
+                    onBack = handleBack,
+                    onSelectAction = { action ->
+                        navigateByUser(controller.replaceTop(action.toWatchKey()))
+                    },
+                )
+            }
+
             entry<SettingsKey> {
                 Box(
                     modifier = Modifier
@@ -390,12 +401,14 @@ fun SctvAppShell(
 
     val detailBackStack = savedState.toDetailOverlayStack()
     val hasDetailOverlay = detailBackStack.size > 1
+    val isSlideDetailOverlay = hasDetailOverlay && detailBackStack.lastOrNull() !is SearchKey
     // Animate underlying tab shell parallax (-14%) and subtle dim scrim (12%) purely on the GPU
-    // draw phase in lockstep with the opaque full-screen detail sheet push/pop transition.
+    // draw phase in lockstep with solid-sheet horizontal push/pop (Search expands in-place from
+    // the top pill, so it skips the horizontal parallax shift).
     val detailRevealProgress by animateFloatAsState(
-        targetValue = if (hasDetailOverlay) 1f else 0f,
+        targetValue = if (isSlideDetailOverlay) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (hasDetailOverlay) 360 else 340,
+            durationMillis = if (isSlideDetailOverlay) 360 else 340,
             easing = SctvMotion.EmphasizedDecelerate,
         ),
         label = "sctv_base_shell_parallax",
@@ -528,12 +541,44 @@ private fun sctvTopLevelFadeThrough(): ContentTransform =
         ),
     )
 
+private val SEARCH_EXPAND_ORIGIN = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 0.06f)
+
 /**
- * Native Android solid-sheet push transition: the opaque detail screen (`WatchKey`, `SettingsKey`)
- * enters from the full right edge with Material 3 Emphasized Decelerate (`0.05, 0.7, 0.1, 1.0`),
- * zero semi-transparent ghosting, paired with GPU parallax + subtle scrim on the persistent shell.
+ * Native Android detail push transition:
+ * - `SearchKey` blooms smoothly in place out of the top search trigger pill (`TransformOrigin` at
+ *   top-center) with Emphasized Decelerate and zero dialog flicker.
+ * - `WatchKey` / `SettingsKey` enter as 100% opaque solid sheets from the full right edge, paired
+ *   with GPU parallax + subtle scrim on the persistent tab shell underneath.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
+    val toEntry = targetState.entries.lastOrNull()
+    val targetZIndex = targetState.entries.size.toFloat() +
+        if (toEntry?.isSearchRoute() == false && initialState.entries.lastOrNull().isSearchRoute()) {
+            0.5f
+        } else {
+            0f
+        }
+
+    if (toEntry.isSearchRoute()) {
+        return ContentTransform(
+            targetContentEnter = scaleIn(
+                initialScale = 0.92f,
+                transformOrigin = SEARCH_EXPAND_ORIGIN,
+                animationSpec = tween(
+                    durationMillis = 320,
+                    easing = SctvMotion.EmphasizedDecelerate,
+                ),
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = 200,
+                    easing = LinearOutSlowInEasing,
+                ),
+            ),
+            initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+            targetContentZIndex = targetZIndex,
+        )
+    }
+
     val slideSpec = tween<IntOffset>(
         durationMillis = 360,
         easing = SctvMotion.EmphasizedDecelerate,
@@ -541,16 +586,38 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransit
     return ContentTransform(
         targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
         initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-        targetContentZIndex = targetState.entries.size.toFloat(),
+        targetContentZIndex = targetZIndex,
     )
 }
 
 /**
- * Native Android solid-sheet pop transition: keeps the opaque detail screen drawn ON TOP
- * (`initial zIndex > target zIndex`) as it glides cleanly off the right edge with Emphasized
- * Decelerate while the underlying tab shell glides back from parallax and lifts its scrim.
+ * Native Android detail pop transition:
+ * - `SearchKey` collapses gently back into the top search trigger pill.
+ * - `WatchKey` / `SettingsKey` stay drawn ON TOP (`initial zIndex > target zIndex`) as opaque solid
+ *   sheets gliding cleanly off the right edge while the underlying tab shell glides back from
+ *   parallax and lifts its scrim.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
+    if (initialState.entries.lastOrNull().isSearchRoute()) {
+        return ContentTransform(
+            targetContentEnter = EnterTransition.None,
+            initialContentExit = scaleOut(
+                targetScale = 0.92f,
+                transformOrigin = SEARCH_EXPAND_ORIGIN,
+                animationSpec = tween(
+                    durationMillis = 260,
+                    easing = SctvMotion.EmphasizedDecelerate,
+                ),
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = 180,
+                    easing = FastOutLinearInEasing,
+                ),
+            ),
+            targetContentZIndex = targetState.entries.size.toFloat(),
+        )
+    }
+
     val slideSpec = tween<IntOffset>(
         durationMillis = 340,
         easing = SctvMotion.EmphasizedDecelerate,
