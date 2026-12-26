@@ -352,15 +352,14 @@ void main() {
         expect(find.textContaining('2026-12-24'), findsWidgets);
         expect(find.text('12月24日重点新闻回顾'), findsWidgets);
 
-        // Open 10-year historical calendar sheet.
+        // Open 10-year historical calendar sheet and verify 3-level drill-down.
         await tester.tap(
           find.byKey(const ValueKey<String>('watch-calendar-button')),
         );
         await tester.pumpAndSettle();
 
-        // Both 2026 and 2017 years are selectable.
-        expect(find.text('2026'), findsOneWidget);
-        expect(find.text('2017'), findsOneWidget);
+        expect(find.text('选择播出日期'), findsOneWidget);
+        expect(find.text('2026年12月'), findsOneWidget);
 
         // Day 25 in Dec 2026 is unavailable (disabled).
         final day25 = find.byKey(const ValueKey<String>('calendar-day-2026-12-25'));
@@ -369,6 +368,27 @@ void main() {
           find.descendant(of: day25, matching: find.byType(InkWell)),
         );
         expect(day25Ink.onTap, isNull);
+
+        // Drill up Day -> Month -> Year to confirm both 2026 and 2017 are selectable.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('calendar-view-trigger')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2026年'), findsOneWidget);
+        expect(find.text('12月'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('calendar-view-trigger')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2026年'), findsOneWidget);
+        expect(find.text('2017年'), findsOneWidget);
+
+        // Drill back down 2026年 -> 12月 -> Day view.
+        await tester.tap(find.text('2026年'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('12月'));
+        await tester.pumpAndSettle();
 
         // Tapping multi-edition day 2026-12-26 shows inline edition chips.
         await tester.tap(
