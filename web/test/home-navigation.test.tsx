@@ -281,8 +281,6 @@ describe('AppHeader', () => {
 
     render(
       <AppHeader
-        savedCount={2}
-        historyCount={3}
         onGoHome={onGoHome}
         onOpenSearch={onOpenSearch}
         onOpenSaved={onOpenSaved}
@@ -296,17 +294,15 @@ describe('AppHeader', () => {
     await user.click(screen.getByRole('button', { name: '返回四川观察首页' }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
 
-    const savedButton = screen.getByRole('button', { name: /我的收藏/ });
+    const savedButton = screen.getByRole('button', { name: '我的收藏' });
     expect(savedButton).toHaveAttribute('title', '我的收藏');
-    expect(savedButton).not.toHaveTextContent('收藏');
-    expect(within(savedButton).getByText('2')).toBeInTheDocument();
+    expect(savedButton).toHaveTextContent('');
     await user.click(savedButton);
     expect(onOpenSaved).toHaveBeenCalledTimes(1);
 
-    const historyButton = screen.getByRole('button', { name: /观看历史/ });
+    const historyButton = screen.getByRole('button', { name: '观看历史' });
     expect(historyButton).toHaveAttribute('title', '观看历史');
-    expect(historyButton).not.toHaveTextContent('观看历史');
-    expect(within(historyButton).getByText('3')).toBeInTheDocument();
+    expect(historyButton).toHaveTextContent('');
     await user.click(historyButton);
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
 

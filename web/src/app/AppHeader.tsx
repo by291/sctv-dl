@@ -3,8 +3,6 @@ import { flushSync } from 'react-dom';
 
 import { usePreferencesStore } from '../services/storage/preferences-store.js';
 import type { UserTheme } from '../services/storage/preferences-store.js';
-import { useSavedVideosStore } from '../services/storage/saved-videos-store.js';
-import { useWatchHistoryStore } from '../services/storage/watch-history-store.js';
 import { prefersReducedMotion } from '../shared/motion.js';
 import styles from './AppHeader.module.css';
 
@@ -22,14 +20,6 @@ export interface AppHeaderProps {
   onOpenSaved: () => void;
   /** Callback fired when clicking the Watch History drawer trigger. */
   onOpenHistory: () => void;
-  /** Optional override for displayed saved-videos badge count (defaults to store length). */
-  savedCount?: number | undefined;
-  /** Optional override for displayed history badge count (defaults to store length). */
-  historyCount?: number | undefined;
-}
-
-function formatBadgeCount(count: number): string {
-  return count > 99 ? '99+' : String(count);
 }
 
 function getSearchShortcutLabel(): string {
@@ -43,8 +33,8 @@ function getSearchShortcutLabel(): string {
 
 /**
  * Minimal fixed translucent header: brand home link, centered Quick Jump
- * trigger pill (`⌘K` / `/`), icon-only saved & watch history drawer triggers
- * with count badges, and theme toggle.
+ * trigger pill (`⌘K` / `/`), icon-only saved & watch history drawer triggers,
+ * and theme toggle.
  */
 export function AppHeader({
   onOpenSearch,
@@ -52,19 +42,11 @@ export function AppHeader({
   onGoHome,
   onOpenSaved,
   onOpenHistory,
-  savedCount: savedCountProp,
-  historyCount: historyCountProp,
 }: AppHeaderProps) {
   // Select primitive store fields so React 19 + Zustand v5 avoid unnecessary re-renders.
   const theme = usePreferencesStore((state) => state.theme);
   const updatePreferences = usePreferencesStore((state) => state.update);
-  const storeSavedCount = useSavedVideosStore((state) => state.entries.length);
-  const storeHistoryCount = useWatchHistoryStore(
-    (state) => state.entries.length,
-  );
 
-  const savedCount = savedCountProp ?? storeSavedCount;
-  const historyCount = historyCountProp ?? storeHistoryCount;
   const shortcutLabel = getSearchShortcutLabel();
 
   const handleToggleTheme = () => {
@@ -135,41 +117,27 @@ export function AppHeader({
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.drawerButton}
+            className={styles.iconButton}
             onClick={onOpenSaved}
-            aria-label={
-              savedCount > 0 ? `我的收藏（${savedCount} 条）` : '我的收藏'
-            }
+            aria-label="我的收藏"
             title="我的收藏"
           >
             <Bookmark size={18} aria-hidden="true" />
-            {savedCount > 0 && (
-              <span className={styles.countBadge} aria-hidden="true">
-                {formatBadgeCount(savedCount)}
-              </span>
-            )}
           </button>
 
           <button
             type="button"
-            className={styles.drawerButton}
+            className={styles.iconButton}
             onClick={onOpenHistory}
-            aria-label={
-              historyCount > 0 ? `观看历史（${historyCount} 条）` : '观看历史'
-            }
+            aria-label="观看历史"
             title="观看历史"
           >
             <History size={18} aria-hidden="true" />
-            {historyCount > 0 && (
-              <span className={styles.countBadge} aria-hidden="true">
-                {formatBadgeCount(historyCount)}
-              </span>
-            )}
           </button>
 
           <button
             type="button"
-            className={styles.themeButton}
+            className={styles.iconButton}
             onClick={handleToggleTheme}
             aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
             title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
