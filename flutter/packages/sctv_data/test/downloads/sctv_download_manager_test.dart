@@ -418,6 +418,93 @@ void main() {
       );
     });
 
+    test('does not collide with replayed prior-session vidA#1 token when retrying in a new session', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter();
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+        nowMs: () => clockMs,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      const persisted = DownloadTaskRecord(
+        contentId: 'vidA',
+        programmeId: '1916834567890123456',
+        programmeName: '四川新闻联播',
+        dateId: '1916834567890123999',
+        broadcastDate: '2026-12-25',
+        title: '跨重启重试视频',
+        coverUrl: null,
+        sourceUrl: 'https://fscgc.scgchc.com/sctv/vida.mp4',
+        qualityLabel: '原画',
+        sanitizedFilename: '2026-12-25_跨重启重试视频.mp4',
+        status: DownloadStatus.downloading,
+      );
+      await database.downloadTaskDao.upsert(persisted.toCompanion());
+
+      // Prior session ran `vidA#1`; replay its failure during Session 2 startup.
+      fakeEngine.onInitialize = () async {
+        fakeEngine.emitStatus(
+          const DownloadEngineStatusEvent(
+            taskId: 'vidA#1',
+            status: DownloadEngineTaskStatus.failed,
+            errorMessage: '网络连接中断，请检查网络后重试',
+          ),
+        );
+      };
+
+      await repository.initialize();
+      await pumpEventQueue();
+      expect(
+        (await database.downloadTaskDao.getByContentId('vidA'))?.status,
+        DownloadStatus.failed.name,
+      );
+
+      await repository.retry('vidA');
+      final newAttemptId = fakeEngine.latestTaskIdFor('vidA');
+      expect(newAttemptId, isNot('vidA#1'));
+      expect(newAttemptId, startsWith('vidA#'));
+
+      fakeEngine.emitProgress(
+        DownloadEngineProgressEvent(
+          taskId: newAttemptId,
+          progress: 0.6,
+          totalBytes: 1000,
+          downloadedBytes: 600,
+          speedBytesPerSec: 150000,
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        (await database.downloadTaskDao.getByContentId('vidA'))?.downloadedBytes,
+        600,
+      );
+
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: newAttemptId,
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await pumpEventQueue();
+
+      final row = await database.downloadTaskDao.getByContentId('vidA');
+      expect(row?.status, DownloadStatus.completed.name);
+      expect(row?.downloadedBytes, 1000);
+    });
+
     test('ignores late canceled and progress events from a superseded attempt after retry', () async {
       await repository.enqueue(_buildRequest(contentId: 'retry-race'));
       final firstAttemptId = fakeEngine.latestTaskIdFor('retry-race');

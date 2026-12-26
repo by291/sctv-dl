@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:sctv_domain/sctv_domain.dart';
 
@@ -70,13 +71,14 @@ class SctvDownloadManager {
   static const String _untrustedUrlMessage = '视频下载地址无效或不受信任';
   static const String _enqueueFailedMessage = '无法启动下载任务，请重试';
 
-  static final RegExp _attemptTaskIdPattern = RegExp(r'^(.+)#(\d+)$');
+  static final RegExp _attemptTaskIdPattern = RegExp(r'^(.+)#[A-Za-z0-9_-]+$');
 
   final SctvDatabase _database;
   final PreferencesRepository _preferencesRepository;
   final DownloadEngineAdapter _engine;
   final int Function() _nowMs;
   final Duration _progressPersistInterval;
+  final String _sessionNonce = _createSessionNonce();
 
   final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
   final Map<String, int> _lastProgressPersistMs = <String, int>{};
@@ -927,7 +929,7 @@ class SctvDownloadManager {
   }
 
   String _registerNewAttemptLocked(String contentId) {
-    final engineTaskId = '$contentId#${++_attemptSequence}';
+    final engineTaskId = '$contentId#${_sessionNonce}_${++_attemptSequence}';
     _activeEngineTaskIdByContentId[contentId] = engineTaskId;
     _contentIdByEngineTaskId[engineTaskId] = contentId;
     return engineTaskId;
@@ -1123,6 +1125,14 @@ class SctvDownloadManager {
   static bool _hasText(String? value) => value != null && value.isNotEmpty;
 
   static int _systemNowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  static String _createSessionNonce() {
+    final random = Random.secure();
+    final micros = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final high = random.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+    final low = random.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+    return '${micros}_$high$low';
+  }
 }
 
 final class _ResolvedRequest {
