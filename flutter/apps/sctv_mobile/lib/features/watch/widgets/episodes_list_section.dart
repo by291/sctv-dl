@@ -135,6 +135,15 @@ class EpisodesListSection extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) {
+              return Stack(
+                alignment: Alignment.centerRight,
+                children: <Widget>[
+                  ...previousChildren,
+                  ?currentChild,
+                ],
+              );
+            },
             child: isBatchSelecting
                 ? Row(
                     key: const ValueKey<String>('episodes-header-batch'),
