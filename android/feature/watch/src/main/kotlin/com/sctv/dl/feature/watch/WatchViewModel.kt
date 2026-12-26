@@ -31,7 +31,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -338,6 +340,10 @@ class WatchViewModel internal constructor(
 
     private val localState = MutableStateFlow(LocalWatchState())
     private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
+    private val availabilityCache = mutableMapOf<String, Boolean>()
+    private val availabilityMapFlow = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val availabilityRecheckNonce = MutableStateFlow(0L)
+    private var lastHandledRecheckNonce = 0L
 
     /** One-shot buffered notifications for date snaps, bookmarks, downloads, and offline notices. */
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
@@ -367,21 +373,41 @@ class WatchViewModel internal constructor(
             initialValue = emptySet(),
         )
 
+    private val verifiedDownloadsFlow: StateFlow<Pair<Map<String, DownloadTask>, List<DownloadTask>>> =
+        combine(
+            downloadTasksFlow,
+            completedDownloadsFlow,
+            availabilityMapFlow,
+        ) { allTasks, completedDownloads, availabilityMap ->
+            val tasksById = allTasks
+                .filter { isCompletedTaskAvailable(it, availabilityMap) }
+                .associateBy { it.contentId }
+            val availableCompleted = completedDownloads
+                .filter { isCompletedTaskAvailable(it, availabilityMap) }
+            tasksById to availableCompleted
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap<String, DownloadTask>() to emptyList(),
+        )
+
     private var boundArgs: WatchRouteArgs? = null
     private var loadJob: Job? = null
     private var contentsJob: Job? = null
     private var programmeMetaJob: Job? = null
 
+    init {
+        observeCompletedAvailability()
+    }
+
     /** Combined reactive UI snapshot consumed by [WatchScreen]. */
     val uiState: StateFlow<WatchUiState> = combine(
         localState,
         playbackController.playbackState,
-        downloadTasksFlow,
-        completedDownloadsFlow,
+        verifiedDownloadsFlow,
         savedContentIdsFlow,
-    ) { local, playback, allTasks, completedDownloads, savedIds ->
-        val tasksById = allTasks.associateBy { it.contentId }
-        val completedTasks = if (local.isOfflineMode) completedDownloads else emptyList()
+    ) { local, playback, (tasksById, verifiedCompleted), savedIds ->
+        val completedTasks = if (local.isOfflineMode) verifiedCompleted else emptyList()
 
         val activeOfflineTask = if (local.isOfflineMode) {
             val playingId = playback.currentItem?.takeIf { it.isOfflineOnly }?.content?.id
@@ -675,8 +701,40 @@ class WatchViewModel internal constructor(
     }
 
     /**
+     * Re-probes completed download URIs (for example, when returning from Gallery or Files where
+     * an exported MP4 may have been deleted or restored) so Watch badges, actions, sharing, and
+     * offline queues reflect actual on-device file availability.
+     */
+    fun refreshDownloadAvailability() {
+        val hasCompleted = downloadTasksFlow.value.any { it.status == DownloadStatus.COMPLETED }
+        if (!hasCompleted && availabilityCache.isEmpty()) {
+            return
+        }
+        availabilityRecheckNonce.value += 1L
+    }
+
+    /**
+     * Returns a verified readable local `MediaStore` URI for the active episode if available, or
+     * `null` so sharing transparently falls back to text when the local video was removed.
+     */
+    suspend fun resolveShareableLocalUri(): String? {
+        val uri = uiState.value.currentDownloadTask
+            ?.takeIf { it.status == DownloadStatus.COMPLETED }
+            ?.mediaStoreUri
+            ?.takeIf(String::isNotBlank)
+            ?: return null
+
+        val readable = downloadRepository.isLocalFileReadable(uri)
+        if (!readable) {
+            markUriUnavailable(uri)
+            return null
+        }
+        return uri
+    }
+
+    /**
      * Switches offline playback to [contentId], matching the live player queue by content ID and
-     * rebuilding from the latest completed downloads if the queue drifted while Watch was open.
+     * rebuilding from the latest verified completed downloads if the queue drifted while Watch was open.
      */
     fun playOfflineContent(contentId: String) {
         val current = uiState.value
@@ -685,6 +743,19 @@ class WatchViewModel internal constructor(
         }
 
         viewModelScope.launch {
+            val candidateTasks = current.offlineTasks.ifEmpty {
+                downloadRepository.observeCompletedTasks().first()
+            }
+            val targetTask = candidateTasks.firstOrNull { it.contentId == contentId }
+            val targetUri = targetTask?.mediaStoreUri?.takeIf(String::isNotBlank)
+            if (targetTask == null || targetUri == null || !downloadRepository.isLocalFileReadable(targetUri)) {
+                if (targetUri != null) {
+                    markUriUnavailable(targetUri)
+                }
+                _snackbarMessages.send("该离线视频不存在或已被移除")
+                return@launch
+            }
+
             val activeQueue = playbackController.playbackState.value.queue
             val existingIndex = activeQueue.indexOfFirst {
                 it.isOfflineOnly && it.content.id == contentId
@@ -694,17 +765,15 @@ class WatchViewModel internal constructor(
                 return@launch
             }
 
-            val latestCompleted = current.offlineTasks.ifEmpty {
-                downloadRepository.observeCompletedTasks().first()
-            }
-            val targetIndex = latestCompleted.indexOfFirst { it.contentId == contentId }
+            val readableTasks = filterReadableCompletedTasks(candidateTasks)
+            val targetIndex = readableTasks.indexOfFirst { it.contentId == contentId }
             if (targetIndex < 0) {
                 _snackbarMessages.send("该离线视频不存在或已被移除")
                 return@launch
             }
 
             playbackController.loadQueue(
-                items = latestCompleted.map(::toOfflineQueueItem),
+                items = readableTasks.map(::toOfflineQueueItem),
                 startIndex = targetIndex,
             )
         }
@@ -846,15 +915,14 @@ class WatchViewModel internal constructor(
             }
 
         val existingTask = snapshot.downloadTasksByContentId[activeContent.id]
-        val existingNotice = when (existingTask?.status) {
-            DownloadStatus.COMPLETED -> "该视频已下载，可在「下载」中查看"
+        val nonCompletedNotice = when (existingTask?.status) {
             DownloadStatus.DOWNLOADING -> "该视频正在下载中"
             DownloadStatus.QUEUED -> "该视频已在下载队列中"
             DownloadStatus.PAUSED -> "该视频已暂停下载，请在「下载」中继续"
             else -> null
         }
-        if (existingNotice != null) {
-            viewModelScope.launch { _snackbarMessages.send(existingNotice) }
+        if (nonCompletedNotice != null) {
+            viewModelScope.launch { _snackbarMessages.send(nonCompletedNotice) }
             return
         }
 
@@ -866,6 +934,17 @@ class WatchViewModel internal constructor(
             ?: snapshot.activeCalendarDate
 
         viewModelScope.launch {
+            if (existingTask?.status == DownloadStatus.COMPLETED) {
+                val uri = existingTask.mediaStoreUri?.takeIf(String::isNotBlank)
+                if (uri != null && downloadRepository.isLocalFileReadable(uri)) {
+                    _snackbarMessages.send("该视频已下载，可在「下载」中查看")
+                    return@launch
+                }
+                if (uri != null) {
+                    markUriUnavailable(uri)
+                }
+            }
+
             val queued = downloadManager.enqueueSingle(
                 programmeId = snapshot.programmeId,
                 programmeName = programmeName,
@@ -964,18 +1043,21 @@ class WatchViewModel internal constructor(
     private fun loadOfflineMode(offlineContentId: String) {
         loadJob = viewModelScope.launch {
             val completedTasks = downloadRepository.observeCompletedTasks().first()
-            val targetTask = completedTasks.firstOrNull { it.contentId == offlineContentId }
+            val candidateTarget = completedTasks.firstOrNull { it.contentId == offlineContentId }
                 ?: downloadRepository.getTask(offlineContentId)?.takeIf {
                     it.status == DownloadStatus.COMPLETED
                 }
 
-            val effectiveTasks = when {
-                targetTask == null -> completedTasks
-                completedTasks.any { it.contentId == targetTask.contentId } -> completedTasks
-                else -> listOf(targetTask) + completedTasks
+            val candidateTasks = when {
+                candidateTarget == null -> completedTasks
+                completedTasks.any { it.contentId == candidateTarget.contentId } -> completedTasks
+                else -> listOf(candidateTarget) + completedTasks
             }
 
-            if (effectiveTasks.isEmpty() || targetTask == null) {
+            val readableTasks = filterReadableCompletedTasks(candidateTasks)
+            val targetTask = readableTasks.firstOrNull { it.contentId == offlineContentId }
+
+            if (readableTasks.isEmpty() || targetTask == null) {
                 localState.update {
                     it.copy(
                         contentsError = "该离线视频不存在或已被移除",
@@ -985,7 +1067,7 @@ class WatchViewModel internal constructor(
                 return@launch
             }
 
-            val queue = effectiveTasks.map(::toOfflineQueueItem)
+            val queue = readableTasks.map(::toOfflineQueueItem)
             val startIndex = queue
                 .indexOfFirst { it.content.id == offlineContentId }
                 .coerceAtLeast(0)
@@ -1301,7 +1383,8 @@ class WatchViewModel internal constructor(
         contents: List<ProgrammeContent>,
         preferredVideoId: String?,
     ): List<PlaybackQueueItem> {
-        val completedIds = downloadTasksFlow.value
+        val verifiedTasksById = verifiedDownloadsFlow.value.first
+        val completedIds = verifiedTasksById.values
             .filter { it.status == DownloadStatus.COMPLETED }
             .map { it.contentId }
             .toSet()
@@ -1320,5 +1403,88 @@ class WatchViewModel internal constructor(
                     isOfflineOnly = false,
                 )
             }
+    }
+
+    private fun observeCompletedAvailability() {
+        viewModelScope.launch {
+            val completedUrisFlow = downloadTasksFlow
+                .map { tasks ->
+                    tasks
+                        .asSequence()
+                        .filter { it.status == DownloadStatus.COMPLETED }
+                        .mapNotNull { it.mediaStoreUri?.takeIf(String::isNotBlank) }
+                        .toSet()
+                }
+                .distinctUntilChanged()
+
+            combine(completedUrisFlow, availabilityRecheckNonce) { uris, nonce ->
+                uris to nonce
+            }.collectLatest { (uris, nonce) ->
+                val forceRecheck = nonce != lastHandledRecheckNonce
+                lastHandledRecheckNonce = nonce
+
+                if (forceRecheck) {
+                    availabilityCache.clear()
+                } else {
+                    availabilityCache.keys.retainAll(uris)
+                }
+
+                val pendingUris = if (forceRecheck) {
+                    uris
+                } else {
+                    uris.filterNot(availabilityCache::containsKey)
+                }
+
+                if (pendingUris.isEmpty()) {
+                    availabilityMapFlow.value = availabilityCache.toMap()
+                    return@collectLatest
+                }
+
+                for (uri in pendingUris) {
+                    availabilityCache[uri] = downloadRepository.isLocalFileReadable(uri)
+                }
+                availabilityMapFlow.value = availabilityCache.toMap()
+            }
+        }
+    }
+
+    private suspend fun filterReadableCompletedTasks(
+        tasks: List<DownloadTask>,
+    ): List<DownloadTask> {
+        var cacheChanged = false
+        val readable = mutableListOf<DownloadTask>()
+        for (task in tasks) {
+            val uri = task.mediaStoreUri?.takeIf(String::isNotBlank)
+            val isReadable = uri != null && downloadRepository.isLocalFileReadable(uri)
+            if (uri != null && availabilityCache[uri] != isReadable) {
+                availabilityCache[uri] = isReadable
+                cacheChanged = true
+            }
+            if (isReadable) {
+                readable += task
+            }
+        }
+        if (cacheChanged) {
+            availabilityMapFlow.value = availabilityCache.toMap()
+        }
+        return readable
+    }
+
+    private fun markUriUnavailable(uri: String) {
+        if (availabilityCache[uri] != false) {
+            availabilityCache[uri] = false
+            availabilityMapFlow.value = availabilityCache.toMap()
+        }
+    }
+
+    private fun isCompletedTaskAvailable(
+        task: DownloadTask,
+        availabilityMap: Map<String, Boolean>,
+    ): Boolean {
+        if (task.status != DownloadStatus.COMPLETED) {
+            return true
+        }
+        val uri = task.mediaStoreUri?.takeIf(String::isNotBlank) ?: return false
+        return availabilityMap[uri] != false
     }
 }

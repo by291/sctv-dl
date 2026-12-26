@@ -1,5 +1,6 @@
 package com.sctv.dl.core.download
 
+import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.database.dao.DownloadTaskDao
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
@@ -98,12 +99,17 @@ class SctvDownloadManagerTest {
 
     @Test
     fun `enqueueBatch skips unplayable untrusted duplicates and active or completed items`() = runTest {
-        val harness = createHarness()
+        val readableUri = "content://media/external/video/media/10"
+        val harness = createHarness(readableUris = setOf(readableUri))
         harness.dao.upsert(
             sampleEntity(contentId = "already-active", status = DownloadStatus.DOWNLOADING),
         )
         harness.dao.upsert(
-            sampleEntity(contentId = "already-done", status = DownloadStatus.COMPLETED),
+            sampleEntity(
+                contentId = "already-done",
+                status = DownloadStatus.COMPLETED,
+                mediaStoreUri = readableUri,
+            ),
         )
         harness.dao.upsert(
             sampleEntity(contentId = "already-paused", status = DownloadStatus.PAUSED),
@@ -332,8 +338,81 @@ class SctvDownloadManagerTest {
         assertFalse(orphanPart.exists(), "Orphaned .part file must be deleted on fresh enqueue")
     }
 
+    @Test
+    fun `enqueueSingle and enqueueBatch re-enqueue completed tasks whose local file was removed externally`() =
+        runTest {
+            val readableUri = "content://media/external/video/media/alive"
+            val missingUri = "content://media/external/video/media/deleted"
+            val harness = createHarness(readableUris = setOf(readableUri))
+
+            harness.dao.upsert(
+                sampleEntity(
+                    contentId = "done-alive",
+                    status = DownloadStatus.COMPLETED,
+                    mediaStoreUri = readableUri,
+                ),
+            )
+            harness.dao.upsert(
+                sampleEntity(
+                    contentId = "done-deleted-single",
+                    status = DownloadStatus.COMPLETED,
+                    mediaStoreUri = missingUri,
+                ),
+            )
+            harness.dao.upsert(
+                sampleEntity(
+                    contentId = "done-deleted-batch",
+                    status = DownloadStatus.COMPLETED,
+                    mediaStoreUri = missingUri,
+                ),
+            )
+
+            // Readable completed file is still skipped.
+            assertFalse(
+                harness.manager.enqueueSingle(
+                    programmeId = "p1",
+                    programmeName = "四川新闻联播",
+                    dateId = "d1",
+                    broadcastDate = "2026-12-25",
+                    content = sampleContent(id = "done-alive", title = "本地完好"),
+                ),
+            )
+            assertEquals(DownloadStatus.COMPLETED.name, harness.dao.getByContentId("done-alive")!!.status)
+
+            // Externally deleted file is re-enqueued cleanly via enqueueSingle.
+            assertTrue(
+                harness.manager.enqueueSingle(
+                    programmeId = "p1",
+                    programmeName = "四川新闻联播",
+                    dateId = "d1",
+                    broadcastDate = "2026-12-25",
+                    content = sampleContent(id = "done-deleted-single", title = "相册已删单集"),
+                ),
+            )
+            val requeuedSingle = harness.dao.getByContentId("done-deleted-single")!!
+            assertEquals(DownloadStatus.QUEUED.name, requeuedSingle.status)
+            assertNull(requeuedSingle.mediaStoreUri)
+
+            // Batch enqueue skips readable completed files but re-enqueues missing ones.
+            val batchAdded = harness.manager.enqueueBatch(
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-25",
+                contents = listOf(
+                    sampleContent(id = "done-alive", title = "本地完好"),
+                    sampleContent(id = "done-deleted-batch", title = "相册已删批量"),
+                ),
+            )
+            assertEquals(1, batchAdded)
+            val requeuedBatch = harness.dao.getByContentId("done-deleted-batch")!!
+            assertEquals(DownloadStatus.QUEUED.name, requeuedBatch.status)
+            assertNull(requeuedBatch.mediaStoreUri)
+        }
+
     private fun createHarness(
         initialPrefs: UserPreferences = UserPreferences(),
+        readableUris: Set<String> = emptySet(),
     ): TestHarness {
         val dao = FakeDownloadTaskDao()
         val prefs = FakePreferencesRepository(initialPrefs)
@@ -343,6 +422,9 @@ class SctvDownloadManagerTest {
             override fun stagingFileFor(contentId: String): File =
                 tempDir.resolve("downloads/$contentId.part").toFile()
         }
+        val uriAvailabilityChecker = object : LocalUriAvailabilityChecker {
+            override fun isReadable(uri: String): Boolean = uri in readableUris
+        }
         val clock = AtomicLong(1_000L)
         val manager = DefaultSctvDownloadManager(
             downloadTaskDao = dao,
@@ -350,6 +432,7 @@ class SctvDownloadManagerTest {
             workScheduler = scheduler,
             videoPublisher = publisher,
             stagingDirectory = stagingDirectory,
+            uriAvailabilityChecker = uriAvailabilityChecker,
             nowMs = { clock.getAndIncrement() },
         )
         return TestHarness(manager, dao, scheduler, publisher, stagingDirectory)

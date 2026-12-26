@@ -90,6 +90,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sctv.dl.core.designsystem.component.SectionHeader
 import com.sctv.dl.core.designsystem.component.ShimmerBox
@@ -151,6 +153,11 @@ fun WatchScreen(
             delay(ENTRY_TRANSITION_SETTLE_MS)
             isEntryTransitionSettled = true
         }
+    }
+
+    // Re-check published MediaStore URIs whenever the user returns from Gallery/Files.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshDownloadAvailability()
     }
 
     // Subscribe before bindArgs so buffered snackbars from synchronous cache hits render immediately.
@@ -284,19 +291,17 @@ fun WatchScreen(
     }
 
     val shareCurrent: () -> Unit = {
-        val title = uiState.activeTitle.ifBlank { uiState.programmeName }
-        val localUri = uiState.currentDownloadTask
-            ?.takeIf { it.status == DownloadStatus.COMPLETED }
-            ?.mediaStoreUri
-        val launched = shareEpisode(
-            context = context,
-            title = title,
-            programmeName = uiState.programmeName,
-            broadcastDate = uiState.activeCalendarDate,
-            localMediaStoreUri = localUri,
-        )
-        if (!launched) {
-            coroutineScope.launch {
+        coroutineScope.launch {
+            val title = uiState.activeTitle.ifBlank { uiState.programmeName }
+            val localUri = viewModel.resolveShareableLocalUri()
+            val launched = shareEpisode(
+                context = context,
+                title = title,
+                programmeName = uiState.programmeName,
+                broadcastDate = uiState.activeCalendarDate,
+                localMediaStoreUri = localUri,
+            )
+            if (!launched) {
                 snackbarHostState.showSnackbar("无法分享该视频")
             }
         }

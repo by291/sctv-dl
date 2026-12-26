@@ -7,6 +7,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.database.dao.DownloadTaskDao
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
@@ -214,6 +215,7 @@ class DefaultSctvDownloadManager internal constructor(
     private val workScheduler: DownloadWorkScheduler,
     private val videoPublisher: VideoPublisher,
     private val stagingDirectory: DownloadStagingDirectory,
+    private val uriAvailabilityChecker: LocalUriAvailabilityChecker,
     private val nowMs: () -> Long,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SctvDownloadManager {
@@ -225,12 +227,14 @@ class DefaultSctvDownloadManager internal constructor(
         workScheduler: DownloadWorkScheduler,
         videoPublisher: VideoPublisher,
         stagingDirectory: DownloadStagingDirectory,
+        uriAvailabilityChecker: LocalUriAvailabilityChecker,
     ) : this(
         downloadTaskDao = downloadTaskDao,
         preferencesRepository = preferencesRepository,
         workScheduler = workScheduler,
         videoPublisher = videoPublisher,
         stagingDirectory = stagingDirectory,
+        uriAvailabilityChecker = uriAvailabilityChecker,
         nowMs = System::currentTimeMillis,
         ioDispatcher = Dispatchers.IO,
     )
@@ -563,7 +567,7 @@ class DefaultSctvDownloadManager internal constructor(
         }
     }
 
-    private fun shouldSkipExisting(existing: DownloadTaskEntity?): Boolean {
+    private suspend fun shouldSkipExisting(existing: DownloadTaskEntity?): Boolean {
         if (existing == null) {
             return false
         }
@@ -572,8 +576,14 @@ class DefaultSctvDownloadManager internal constructor(
             DownloadStatus.QUEUED.name,
             DownloadStatus.DOWNLOADING.name,
             DownloadStatus.PAUSED.name,
-            DownloadStatus.COMPLETED.name,
             -> true
+
+            DownloadStatus.COMPLETED.name -> {
+                val uri = existing.mediaStoreUri?.takeIf { it.isNotBlank() } ?: return false
+                withContext(ioDispatcher) {
+                    uriAvailabilityChecker.isReadable(uri)
+                }
+            }
 
             else -> false
         }

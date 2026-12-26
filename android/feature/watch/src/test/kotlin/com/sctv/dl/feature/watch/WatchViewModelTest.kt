@@ -859,6 +859,153 @@ class WatchViewModelTest {
             assertFalse(unplayableVm.uiState.value.isCurrentSaved)
         }
 
+    @Test
+    fun `externally deleted completed video is hidden on Watch, falls back share URI, and allows re-download`() =
+        runTest(testDispatcher) {
+            val missingUri = "content://media/external/video/media/404"
+            val staleCompleted = completedTask(
+                contentId = "c1",
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-26",
+                title = "相册已删视频",
+                uri = missingUri,
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-26"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(clip("c1", "相册已删视频", playable = true)),
+                ),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(staleCompleted),
+                readableUris = emptySet(),
+            )
+            val downloadManager = FakeSctvDownloadManager()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                downloadManager = downloadManager,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+            advanceUntilIdle()
+
+            // Watch treats the missing Gallery file as not downloaded so UI & share stay accurate.
+            assertNull(viewModel.uiState.value.currentDownloadTask)
+            assertFalse("c1" in viewModel.uiState.value.downloadTasksByContentId)
+            assertNull(viewModel.resolveShareableLocalUri())
+
+            // Tapping Download immediately re-enqueues instead of blocking with "该视频已下载".
+            viewModel.snackbarMessages.test {
+                viewModel.downloadCurrent()
+                advanceUntilIdle()
+                assertEquals("已加入下载队列", awaitItem())
+            }
+            assertEquals(listOf("c1"), downloadManager.singleCalls.map { it.id })
+        }
+
+    @Test
+    fun `refreshDownloadAvailability reflects external deletion and gallery trash restoration`() =
+        runTest(testDispatcher) {
+            val uri = "content://media/external/video/media/505"
+            val task = completedTask(
+                contentId = "c1",
+                programmeId = "p1",
+                programmeName = "四川新闻联播",
+                dateId = "d1",
+                broadcastDate = "2026-12-26",
+                title = "可恢复视频",
+                uri = uri,
+            )
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-26"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(clip("c1", "可恢复视频", playable = true)),
+                ),
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(task),
+                readableUris = setOf(uri),
+            )
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+            advanceUntilIdle()
+            assertEquals("c1", viewModel.uiState.value.currentDownloadTask?.contentId)
+            assertEquals(uri, viewModel.resolveShareableLocalUri())
+
+            // User deletes video in Gallery and returns to Watch (ON_RESUME -> refreshDownloadAvailability).
+            downloadRepo.setReadableUris(emptySet())
+            viewModel.refreshDownloadAvailability()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.currentDownloadTask)
+            assertNull(viewModel.resolveShareableLocalUri())
+
+            // User restores video from Gallery Trash and returns to Watch.
+            downloadRepo.setReadableUris(setOf(uri))
+            viewModel.refreshDownloadAvailability()
+            advanceUntilIdle()
+            assertEquals("c1", viewModel.uiState.value.currentDownloadTask?.contentId)
+            assertEquals(uri, viewModel.resolveShareableLocalUri())
+        }
+
+    @Test
+    fun `offline mode filters externally deleted files from queue and rejects missing target`() =
+        runTest(testDispatcher) {
+            val alive = completedTask(
+                contentId = "off-alive",
+                programmeId = "p1",
+                programmeName = "节目一",
+                dateId = "d1",
+                broadcastDate = "2026-12-25",
+                title = "存在视频",
+                uri = "content://media/external/video/media/1",
+            )
+            val missing = completedTask(
+                contentId = "off-missing",
+                programmeId = "p2",
+                programmeName = "节目二",
+                dateId = "d2",
+                broadcastDate = "2026-12-24",
+                title = "相册已删视频",
+                uri = "content://media/external/video/media/2",
+            )
+            val downloadRepo = FakeDownloadRepository(
+                tasks = listOf(alive, missing),
+                readableUris = setOf(alive.mediaStoreUri!!),
+            )
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", offlineContentId = "off-alive"))
+            advanceUntilIdle()
+
+            assertEquals(listOf("off-alive"), viewModel.uiState.value.offlineTasks.map { it.contentId })
+            assertEquals(listOf("off-alive"), playback.loadQueueCalls.single().items.map { it.content.id })
+
+            // Trying to open the missing offline target directly surfaces a clean error state.
+            val missingPlayback = FakeWatchPlaybackController()
+            val missingVm = createViewModel(
+                downloadRepository = downloadRepo,
+                playbackController = missingPlayback,
+            )
+            missingVm.bindArgs(WatchRouteArgs(programmeId = "p2", offlineContentId = "off-missing"))
+            advanceUntilIdle()
+
+            assertEquals("该离线视频不存在或已被移除", missingVm.uiState.value.contentsError)
+            assertTrue(missingPlayback.loadQueueCalls.isEmpty())
+        }
+
     private fun createViewModel(
         programmeRepository: ProgrammeRepository = FakeProgrammeRepository(),
         watchHistoryRepository: WatchHistoryRepository = FakeWatchHistoryRepository(),
@@ -1062,14 +1209,19 @@ class WatchViewModelTest {
 
     private class FakeDownloadRepository(
         tasks: List<DownloadTask> = emptyList(),
-        private val readableUris: Set<String> = emptySet(),
+        readableUris: Set<String> = emptySet(),
     ) : DownloadRepository {
         private val state = MutableStateFlow(tasks)
         private val completedState = MutableStateFlow(tasks.filter { it.status == DownloadStatus.COMPLETED })
+        private var currentReadableUris: Set<String> = readableUris
 
         fun setCompletedOrder(tasks: List<DownloadTask>) {
             state.value = tasks
             completedState.value = tasks.filter { it.status == DownloadStatus.COMPLETED }
+        }
+
+        fun setReadableUris(uris: Set<String>) {
+            currentReadableUris = uris
         }
 
         override fun observeAllTasks(): Flow<List<DownloadTask>> = state
@@ -1087,7 +1239,7 @@ class WatchViewModelTest {
             state.value.firstOrNull { it.contentId == contentId }
 
         override suspend fun isLocalFileReadable(uri: String?): Boolean =
-            uri != null && uri in readableUris
+            uri != null && uri in currentReadableUris
     }
 
     private class FakeMediaSourceResolver(
