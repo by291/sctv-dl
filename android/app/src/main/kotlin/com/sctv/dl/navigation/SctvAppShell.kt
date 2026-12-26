@@ -20,11 +20,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -65,6 +65,7 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.feature.bookmarks.BookmarksScreen
 import com.sctv.dl.feature.downloads.DownloadsScreen
 import com.sctv.dl.feature.history.HistoryScreen
 import com.sctv.dl.feature.home.HomeScreen
@@ -106,16 +107,16 @@ private val TopLevelDestinations: List<TopLevelDestinationMeta> = listOf(
         selectedIcon = Icons.Rounded.Home,
     ),
     TopLevelDestinationMeta(
+        key = BookmarksKey,
+        label = "收藏",
+        unselectedIcon = Icons.Outlined.BookmarkBorder,
+        selectedIcon = Icons.Rounded.Bookmark,
+    ),
+    TopLevelDestinationMeta(
         key = DownloadsKey,
         label = "下载",
         unselectedIcon = Icons.Outlined.Download,
         selectedIcon = Icons.Rounded.Download,
-    ),
-    TopLevelDestinationMeta(
-        key = HistoryKey,
-        label = "历史",
-        unselectedIcon = Icons.Outlined.History,
-        selectedIcon = Icons.Rounded.History,
     ),
 )
 
@@ -127,7 +128,7 @@ private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
     save = { state -> BackStackJson.encodeToString(SctvBackStackState.serializer(), state) },
     restore = { raw ->
         runCatching {
-            BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw)
+            BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw).normalized()
         }.getOrDefault(SctvBackStackState())
     },
 )
@@ -226,7 +227,7 @@ fun SctvAppShell(
     // roots back to Home before letting the Activity finish.
     BackHandler(
         enabled = !isInPipMode &&
-            savedState.currentTab != HomeKey &&
+            savedState.activeTab != HomeKey &&
             savedState.currentStack.size == 1,
     ) {
         handleBack()
@@ -264,13 +265,29 @@ fun SctvAppShell(
                         )
                     },
                     onOpenAllHistory = {
-                        navigateByUser(controller.selectTab(HistoryKey))
+                        navigateByUser(controller.push(HistoryKey))
                     },
                     onOpenSearch = {
                         navigateByUser(controller.push(SearchKey))
                     },
                     onOpenSettings = {
                         navigateByUser(controller.push(SettingsKey))
+                    },
+                )
+            }
+
+            entry<BookmarksKey> {
+                BookmarksScreen(
+                    onOpenBookmark = { entry ->
+                        navigateByUser(
+                            controller.push(
+                                WatchKey(
+                                    programmeId = entry.programmeId,
+                                    dateId = entry.dateId,
+                                    videoId = entry.contentId,
+                                ),
+                            ),
+                        )
                     },
                 )
             }
@@ -289,22 +306,6 @@ fun SctvAppShell(
                         )
                     },
                     onEnsureNotificationPermission = onEnsureNotificationPermission,
-                )
-            }
-
-            entry<HistoryKey> {
-                HistoryScreen(
-                    onResumeEntry = { entry ->
-                        navigateByUser(
-                            controller.push(
-                                WatchKey(
-                                    programmeId = entry.programmeId,
-                                    dateId = entry.dateId,
-                                    videoId = entry.contentId,
-                                ),
-                            ),
-                        )
-                    },
                 )
             }
         }
@@ -387,6 +388,29 @@ fun SctvAppShell(
                 )
             }
 
+            entry<HistoryKey> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
+                ) {
+                    HistoryScreen(
+                        onResumeEntry = { entry ->
+                            navigateByUser(
+                                controller.push(
+                                    WatchKey(
+                                        programmeId = entry.programmeId,
+                                        dateId = entry.dateId,
+                                        videoId = entry.contentId,
+                                    ),
+                                ),
+                            )
+                        },
+                        onBack = handleBack,
+                    )
+                }
+            }
+
             entry<SettingsKey> {
                 Box(
                     modifier = Modifier
@@ -458,7 +482,7 @@ fun SctvAppShell(
             layoutType = adaptiveLayoutType,
             navigationSuiteItems = {
                 TopLevelDestinations.forEach { destination ->
-                    val selected = savedState.currentTab == destination.key
+                    val selected = savedState.activeTab == destination.key
                     item(
                         selected = selected,
                         onClick = { navigateByUser(controller.selectTab(destination.key)) },
@@ -502,7 +526,7 @@ fun SctvAppShell(
             // Peer top-level tabs switch using Material 3 Fade Through (quick exit followed by
             // clean delayed enter) so text never double-exposes while keeping the nav bar still.
             AnimatedContent(
-                targetState = savedState.currentTab,
+                targetState = savedState.activeTab,
                 transitionSpec = { sctvTopLevelFadeThrough() },
                 label = "sctv_top_level_tab_fade_through",
             ) { tab ->

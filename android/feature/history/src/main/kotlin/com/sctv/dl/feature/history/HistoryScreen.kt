@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -61,13 +63,15 @@ import com.sctv.dl.core.model.WatchHistoryEntry
 import kotlinx.coroutines.flow.collectLatest
 
 /**
- * Reverse-chronological watch history screen with crimson resume progress bars, swipe-to-dismiss
- * deletion with `撤销` snackbar restoration, and confirmed bulk clearing.
+ * Secondary detail watch-history screen reached from Home's "继续观看 → 查看全部", with crimson
+ * resume progress bars, swipe-to-dismiss deletion with `撤销` snackbar restoration, and confirmed
+ * bulk clearing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     onResumeEntry: (WatchHistoryEntry) -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
@@ -108,6 +112,14 @@ fun HistoryScreen(
         topBar = {
             TopAppBar(
                 title = { Text(text = "观看历史") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),

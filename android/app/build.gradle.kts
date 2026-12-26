@@ -32,6 +32,7 @@ dependencies {
     implementation(projects.core.designsystem)
 
     implementation(projects.feature.home)
+    implementation(projects.feature.bookmarks)
     implementation(projects.feature.watch)
     implementation(projects.feature.search)
     implementation(projects.feature.downloads)

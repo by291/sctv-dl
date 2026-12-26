@@ -45,10 +45,15 @@ class SctvBackStackTest {
         assertEquals(listOf(HomeKey), controller.state.currentStack)
         assertTrue(controller.state.showTopLevelNav)
 
-        // Push Settings inside Home tab, then switch to Downloads and History.
+        // Push Settings inside Home tab, then switch to Bookmarks and Downloads.
         controller.push(SettingsKey)
         assertEquals(listOf(HomeKey, SettingsKey), controller.state.currentStack)
         assertFalse(controller.state.showTopLevelNav)
+
+        controller.selectTab(BookmarksKey)
+        assertEquals(BookmarksKey, controller.state.currentTab)
+        assertEquals(listOf(BookmarksKey), controller.state.currentStack)
+        assertTrue(controller.state.showTopLevelNav)
 
         controller.selectTab(DownloadsKey)
         assertEquals(DownloadsKey, controller.state.currentTab)
@@ -58,11 +63,6 @@ class SctvBackStackTest {
         controller.push(WatchKey(programmeId = "prog-dl", dateId = "date-dl", offlineContentId = "off-1"))
         assertEquals(2, controller.state.currentStack.size)
         assertFalse(controller.state.showTopLevelNav)
-
-        controller.selectTab(HistoryKey)
-        assertEquals(HistoryKey, controller.state.currentTab)
-        assertEquals(listOf(HistoryKey), controller.state.currentStack)
-        assertTrue(controller.state.showTopLevelNav)
 
         // Returning to Home and Downloads restores each tab's preserved stack.
         controller.selectTab(HomeKey)
@@ -85,17 +85,42 @@ class SctvBackStackTest {
         val controller = SctvBackStackController()
         val watchKey = WatchKey(programmeId = "prog-9", dateId = "date-9", videoId = "vid-9")
 
-        controller.selectTab(HistoryKey)
+        controller.selectTab(BookmarksKey)
         assertTrue(controller.state.showTopLevelNav)
 
         controller.push(watchKey)
-        assertEquals(listOf(HistoryKey, watchKey), controller.state.currentStack)
+        assertEquals(listOf(BookmarksKey, watchKey), controller.state.currentStack)
         assertFalse(controller.state.showTopLevelNav)
 
         val popped = controller.pop()
         assertTrue(popped)
-        assertEquals(HistoryKey, controller.state.currentTab)
-        assertEquals(listOf(HistoryKey), controller.state.currentStack)
+        assertEquals(BookmarksKey, controller.state.currentTab)
+        assertEquals(listOf(BookmarksKey), controller.state.currentStack)
+        assertTrue(controller.state.showTopLevelNav)
+    }
+
+    @Test
+    fun historyRouteOperatesAsDetailScreenOnTopOfHomeAndSupportsNestedWatch() {
+        val controller = SctvBackStackController()
+        val watchKey = WatchKey(programmeId = "prog-7", dateId = "date-7", videoId = "vid-7")
+
+        controller.push(HistoryKey)
+        assertEquals(listOf(HomeKey, HistoryKey), controller.state.currentStack)
+        assertEquals(listOf(EmptyDetailKey, HistoryKey), controller.state.toDetailOverlayStack())
+        assertFalse(controller.state.showTopLevelNav)
+
+        controller.push(watchKey)
+        assertEquals(listOf(HomeKey, HistoryKey, watchKey), controller.state.currentStack)
+        assertEquals(
+            listOf(EmptyDetailKey, HistoryKey, watchKey),
+            controller.state.toDetailOverlayStack(),
+        )
+
+        assertTrue(controller.pop())
+        assertEquals(listOf(HomeKey, HistoryKey), controller.state.currentStack)
+
+        assertTrue(controller.pop())
+        assertEquals(listOf(HomeKey), controller.state.currentStack)
         assertTrue(controller.state.showTopLevelNav)
     }
 
@@ -199,10 +224,11 @@ class SctvBackStackTest {
     }
 
     @Test
-    fun backStackStateRoundTripsThroughJsonSerialization() {
+    fun backStackStateRoundTripsThroughJsonSerializationAndNormalizesLegacyHistoryTab() {
         val original = SctvBackStackState(
             currentTab = DownloadsKey,
             homeStack = listOf(HomeKey, SettingsKey),
+            bookmarksStack = listOf(BookmarksKey),
             downloadsStack = listOf(
                 DownloadsKey,
                 WatchKey(
@@ -213,7 +239,6 @@ class SctvBackStackTest {
                     offlineContentId = null,
                 ),
             ),
-            historyStack = listOf(HistoryKey),
         )
 
         val json = Json { ignoreUnknownKeys = true }
@@ -221,6 +246,11 @@ class SctvBackStackTest {
         val decoded = json.decodeFromString(SctvBackStackState.serializer(), encoded)
 
         assertEquals(original, decoded)
+
+        // Legacy saved state referencing removed HistoryKey top-level tab safely falls back to HomeKey.
+        val legacyRestored = SctvBackStackState(currentTab = HistoryKey).normalized()
+        assertEquals(HomeKey, legacyRestored.currentTab)
+        assertEquals(listOf(HomeKey), legacyRestored.currentStack)
     }
 
     @Test
@@ -255,7 +285,7 @@ class SctvBackStackTest {
         assertEquals(listOf(HomeKey, SettingsKey), controller.state.stackFor(HomeKey))
 
         // Also verify null activeItem still activates an existing cross-tab WatchKey cleanly.
-        controller.selectTab(HistoryKey)
+        controller.selectTab(BookmarksKey)
         controller.openActivePlayback(null)
         assertEquals(DownloadsKey, controller.state.currentTab)
         assertEquals(listOf(DownloadsKey, offlineWatch), controller.state.currentStack)
@@ -314,10 +344,10 @@ class SctvBackStackTest {
         // All three top-level tabs leave the overlay stack at the transparent EmptyDetailKey.
         assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
 
-        controller.selectTab(DownloadsKey)
+        controller.selectTab(BookmarksKey)
         assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
 
-        controller.selectTab(HistoryKey)
+        controller.selectTab(DownloadsKey)
         assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
 
         // Pushing detail routes places them directly on top of EmptyDetailKey for full-screen
