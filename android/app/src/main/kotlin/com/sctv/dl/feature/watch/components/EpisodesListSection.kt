@@ -9,7 +9,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +26,6 @@ import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,21 +35,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.ui.component.PosterImage
-import com.sctv.dl.core.ui.component.SectionHeader
-import com.sctv.dl.core.ui.motion.SctvMotion
-import com.sctv.dl.core.ui.theme.SctvTheme
-import com.sctv.dl.core.ui.util.formatBytes
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.ui.component.PosterImage
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.component.StatusBadge
+import com.sctv.dl.core.ui.component.toBadgeStyle
+import com.sctv.dl.core.ui.motion.SctvMotion
+import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.ui.util.formatBytes
+
+private val BadgeShape = RoundedCornerShape(6.dp)
 
 /**
  * Header row for the `本期节目` list exposing batch-download entry (`批量下载`) in normal mode
@@ -109,8 +108,8 @@ fun EpisodesSectionHeader(
 }
 
 /**
- * Single episode row supporting playback selection, live download status badges, disabled styling
- * for unplayable historical entries, and haptic long-press entry into contextual batch selection.
+ * Single episode row supporting playback selection, shared [StatusBadge] download indicators,
+ * disabled styling for unplayable historical entries, and haptic long-press entry into batch mode.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,13 +161,7 @@ fun EpisodeListRow(
                 .fillMaxWidth()
                 .combinedClickable(
                     enabled = if (isBatchMode) canSelectForBatch else canPlay,
-                    onClick = {
-                        if (isBatchMode) {
-                            onToggleSelect()
-                        } else {
-                            onPlay()
-                        }
-                    },
+                    onClick = { if (isBatchMode) onToggleSelect() else onPlay() },
                     onLongClick = {
                         if (canSelectForBatch && !isBatchMode) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -196,17 +189,15 @@ fun EpisodeListRow(
                 }
             }
 
-            Box {
-                PosterImage(
-                    url = content.coverUrl,
-                    title = content.title,
-                    seedKey = content.id,
-                    cornerRadius = 8.dp,
-                    aspectRatio = 16f / 9f,
-                    compact = true,
-                    modifier = Modifier.width(104.dp),
-                )
-            }
+            PosterImage(
+                url = content.coverUrl,
+                title = content.title,
+                seedKey = content.id,
+                cornerRadius = 8.dp,
+                aspectRatio = 16f / 9f,
+                compact = true,
+                modifier = Modifier.width(104.dp),
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -228,60 +219,26 @@ fun EpisodeListRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (isActive) {
-                        StatusChip(
+                        StatusBadge(
                             label = "播放中",
                             icon = Icons.Rounded.GraphicEq,
-                            tint = MaterialTheme.colorScheme.primary,
-                            container = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            shape = BadgeShape,
                         )
                     }
 
-                    when {
-                        !content.playable && !isLocallyCompleted -> StatusChip(
-                            label = "不可播放",
-                            icon = Icons.Rounded.Block,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        )
-
-                        downloadTask?.status == DownloadStatus.COMPLETED -> StatusChip(
-                            label = "已下载",
-                            icon = Icons.Rounded.CheckCircle,
-                            tint = extraColors.statusSuccess,
-                            container = extraColors.statusSuccessContainer,
-                        )
-
-                        downloadTask?.status == DownloadStatus.DOWNLOADING -> {
-                            val pct = downloadProgressPercent(downloadTask)
-                            StatusChip(
-                                label = if (pct != null) "下载中 $pct%" else "下载中",
-                                icon = Icons.Rounded.Downloading,
-                                tint = extraColors.statusInfo,
-                                container = extraColors.statusInfoContainer,
-                            )
-                        }
-
-                        downloadTask?.status == DownloadStatus.QUEUED -> StatusChip(
-                            label = "等待中",
-                            icon = Icons.Rounded.Downloading,
-                            tint = extraColors.statusInfo,
-                            container = extraColors.statusInfoContainer,
-                        )
-
-                        downloadTask?.status == DownloadStatus.PAUSED -> StatusChip(
-                            label = "已暂停",
-                            icon = Icons.Rounded.PauseCircleOutline,
-                            tint = extraColors.statusWarning,
-                            container = extraColors.statusWarningContainer,
-                        )
-                    }
+                    EpisodeStatusBadge(
+                        content = content,
+                        isLocallyCompleted = isLocallyCompleted,
+                        downloadTask = downloadTask,
+                        extraColors = extraColors,
+                    )
 
                     content.pubTime?.takeIf { it.isNotBlank() }?.let { pubTime ->
                         Text(
                             text = pubTime,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum",
-                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -291,6 +248,58 @@ fun EpisodeListRow(
             }
         }
     }
+}
+
+@Composable
+private fun EpisodeStatusBadge(
+    content: ProgrammeContent,
+    isLocallyCompleted: Boolean,
+    downloadTask: DownloadTask?,
+    extraColors: com.sctv.dl.core.ui.theme.SctvExtraColors,
+) {
+    if (!content.playable && !isLocallyCompleted) {
+        StatusBadge(
+            label = "不可播放",
+            icon = Icons.Rounded.Block,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = BadgeShape,
+        )
+        return
+    }
+
+    val status = downloadTask?.status ?: return
+    if (status == DownloadStatus.FAILED || status == DownloadStatus.CANCELED) {
+        return
+    }
+
+    val style = status.toBadgeStyle(
+        extraColors = extraColors,
+        neutralContent = MaterialTheme.colorScheme.onSurfaceVariant,
+        neutralContainer = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
+    val label = when (status) {
+        DownloadStatus.DOWNLOADING -> {
+            val pct = downloadProgressPercent(downloadTask)
+            if (pct != null) "下载中 $pct%" else style.label
+        }
+
+        DownloadStatus.QUEUED -> "等待中"
+        else -> style.label
+    }
+    val icon = when (status) {
+        DownloadStatus.COMPLETED -> Icons.Rounded.CheckCircle
+        DownloadStatus.PAUSED -> Icons.Rounded.PauseCircleOutline
+        else -> Icons.Rounded.Downloading
+    }
+
+    StatusBadge(
+        label = label,
+        icon = icon,
+        contentColor = style.contentColor,
+        containerColor = style.containerColor,
+        shape = BadgeShape,
+    )
 }
 
 /**
@@ -369,55 +378,23 @@ fun OfflineQueueRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (isActive) {
-                        StatusChip(
+                        StatusBadge(
                             label = "播放中",
                             icon = Icons.Rounded.GraphicEq,
-                            tint = MaterialTheme.colorScheme.primary,
-                            container = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            shape = BadgeShape,
                         )
                     }
-                    StatusChip(
+                    StatusBadge(
                         label = "已离线 · ${formatBytes(displayBytes)}",
                         icon = Icons.Rounded.DownloadDone,
-                        tint = extraColors.statusSuccess,
-                        container = extraColors.statusSuccessContainer,
+                        contentColor = extraColors.statusSuccess,
+                        containerColor = extraColors.statusSuccessContainer,
+                        shape = BadgeShape,
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StatusChip(
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    container: Color,
-) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = container,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(12.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum",
-                ),
-                color = tint,
-                maxLines = 1,
-            )
         }
     }
 }

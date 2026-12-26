@@ -43,20 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.ui.util.formatBytes
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent
-
-private val DrawerBackdrop = Color(0xEB101218)
+import com.sctv.dl.core.model.ThemeMode
+import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.ui.util.formatBytes
 
 /**
  * Right-side overlay drawer displayed during landscape fullscreen playback so users can switch
  * clips within the current edition or offline queue without leaving fullscreen.
+ *
+ * Uses [SctvTheme] in dark mode (`ThemeMode.DARK`) so surface, text, divider, and accent colors
+ * always come from the Material 3 design tokens rather than hardcoded hex colors.
  */
 @Composable
 fun LandscapeEpisodesDrawer(
@@ -85,116 +87,121 @@ fun LandscapeEpisodesDrawer(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
+    SctvTheme(themeMode = ThemeMode.DARK, useDynamicColor = false) {
+        val colorScheme = MaterialTheme.colorScheme
+        val cinemaStage = SctvTheme.extraColors.cinemaStage
 
-        AnimatedVisibility(
-            visible = visible,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.42f)
-                    .widthIn(min = 260.dp, max = 380.dp)
-                    .background(DrawerBackdrop)
-                    .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+        Box(modifier = modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(),
+                exit = fadeOut(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val title = if (isOfflineMode) "已下载视频" else "选集"
-                    val count = if (isOfflineMode) offlineTasks.size else contents.size
-                    Text(
-                        text = "$title ($count)",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(cinemaStage.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
                         ),
-                        color = Color.White,
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "关闭选集",
-                            tint = Color.White,
-                        )
-                    }
-                }
+                )
+            }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize(),
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.42f)
+                        .widthIn(min = 260.dp, max = 380.dp)
+                        .background(colorScheme.surfaceContainerLow.copy(alpha = 0.94f))
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
-                    if (isOfflineMode) {
-                        itemsIndexed(
-                            items = offlineTasks,
-                            key = { _, task -> task.contentId },
-                        ) { index, task ->
-                            val isActive = task.contentId == activeContentId
-                            val bytes = task.totalBytes.takeIf { it > 0L } ?: task.downloadedBytes
-                            DrawerItemCard(
-                                index = index + 1,
-                                title = task.title,
-                                subtitle = listOfNotNull(
-                                    task.programmeName.takeIf { it.isNotBlank() },
-                                    formatBytes(bytes),
-                                ).joinToString(" · "),
-                                isActive = isActive,
-                                enabled = true,
-                                onClick = {
-                                    onSelectOfflineContent(task.contentId)
-                                    onDismiss()
-                                },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val title = if (isOfflineMode) "已下载视频" else "选集"
+                        val count = if (isOfflineMode) offlineTasks.size else contents.size
+                        Text(
+                            text = "$title ($count)",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colorScheme.onSurface,
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "关闭选集",
+                                tint = colorScheme.onSurface,
                             )
                         }
-                    } else {
-                        itemsIndexed(
-                            items = contents,
-                            key = { _, content -> content.id },
-                        ) { index, content ->
-                            val isActive = content.id == activeContentId
-                            val isDownloaded =
-                                downloadTasksByContentId[content.id]?.status == DownloadStatus.COMPLETED
-                            val enabled = content.playable || isDownloaded
-                            DrawerItemCard(
-                                index = index + 1,
-                                title = content.title,
-                                subtitle = when {
-                                    isDownloaded -> "已下载"
-                                    !content.playable -> "暂不可播放"
-                                    else -> content.pubTime
-                                },
-                                isActive = isActive,
-                                enabled = enabled,
-                                onClick = {
-                                    onSelectOnlineEpisode(content)
-                                    onDismiss()
-                                },
-                            )
+                    }
+
+                    HorizontalDivider(color = colorScheme.outlineVariant)
+
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (isOfflineMode) {
+                            itemsIndexed(
+                                items = offlineTasks,
+                                key = { _, task -> task.contentId },
+                            ) { index, task ->
+                                val isActive = task.contentId == activeContentId
+                                val bytes = task.totalBytes.takeIf { it > 0L } ?: task.downloadedBytes
+                                DrawerItemCard(
+                                    index = index + 1,
+                                    title = task.title,
+                                    subtitle = listOfNotNull(
+                                        task.programmeName.takeIf { it.isNotBlank() },
+                                        formatBytes(bytes),
+                                    ).joinToString(" · "),
+                                    isActive = isActive,
+                                    enabled = true,
+                                    onClick = {
+                                        onSelectOfflineContent(task.contentId)
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = contents,
+                                key = { _, content -> content.id },
+                            ) { index, content ->
+                                val isActive = content.id == activeContentId
+                                val isDownloaded =
+                                    downloadTasksByContentId[content.id]?.status == DownloadStatus.COMPLETED
+                                val enabled = content.playable || isDownloaded
+                                DrawerItemCard(
+                                    index = index + 1,
+                                    title = content.title,
+                                    subtitle = when {
+                                        isDownloaded -> "已下载"
+                                        !content.playable -> "暂不可播放"
+                                        else -> content.pubTime
+                                    },
+                                    isActive = isActive,
+                                    enabled = enabled,
+                                    onClick = {
+                                        onSelectOnlineEpisode(content)
+                                        onDismiss()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -212,14 +219,15 @@ private fun DrawerItemCard(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(10.dp),
         color = if (isActive) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+            colorScheme.primaryContainer.copy(alpha = 0.45f)
         } else {
-            Color.White.copy(alpha = 0.08f)
+            colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -236,16 +244,14 @@ private fun DrawerItemCard(
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = "播放中",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = colorScheme.primary,
                     modifier = Modifier.size(16.dp),
                 )
             } else {
                 Text(
                     text = index.toString().padStart(2, '0'),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -255,7 +261,7 @@ private fun DrawerItemCard(
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (isActive) MaterialTheme.colorScheme.primary else Color.White,
+                    color = if (isActive) colorScheme.primary else colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -264,7 +270,7 @@ private fun DrawerItemCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

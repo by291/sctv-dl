@@ -4,6 +4,7 @@ import androidx.media3.common.Player
 import com.sctv.dl.core.data.media.ResolvedPlaybackSource
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.ProgrammeContent
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -72,6 +73,40 @@ data class ActivePlaybackState(
     val hasNext: Boolean = false,
     val errorMessage: String? = null,
 )
+
+/**
+ * Public playback command and state contract implemented directly by [PlaybackCoordinator].
+ *
+ * Allows feature ViewModels (such as `WatchViewModel`) to depend on [PlaybackController] for
+ * clean JVM unit testing without maintaining a manual forwarding proxy wrapper.
+ */
+interface PlaybackController {
+    val playbackState: StateFlow<ActivePlaybackState>
+    val playbackProgress: StateFlow<PlaybackProgress>
+    val playbackEvents: Flow<PlaybackEvent>
+    val playerFlow: StateFlow<Player?>
+
+    suspend fun loadQueue(
+        items: List<PlaybackQueueItem>,
+        startIndex: Int,
+        resumePositionMs: Long? = null,
+    )
+
+    suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean
+    suspend fun switchQuality(quality: DownloadQuality)
+    suspend fun setSpeed(speed: Float)
+    fun setTemporarySpeed(speed: Float?)
+    suspend fun setAutoPlay(enabled: Boolean)
+    suspend fun setAutoPlayNext(enabled: Boolean)
+    fun togglePlayPause()
+    fun seekTo(positionMs: Long)
+    fun seekBy(deltaMs: Long)
+    suspend fun playIndex(index: Int)
+    suspend fun playNext()
+    suspend fun retryCurrent()
+    fun pauseAndPersist()
+    fun restartFromBeginning()
+}
 
 /**
  * Listener invoked by [PlaybackEngine] implementations whenever player state changes (including

@@ -41,7 +41,7 @@ class PlaybackCoordinator internal constructor(
     private val serviceBridge: PlaybackServiceBridge,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
-) {
+) : PlaybackController {
     @Inject
     constructor(
         mediaSourceResolver: MediaSourceResolver,
@@ -65,20 +65,20 @@ class PlaybackCoordinator internal constructor(
     private val _playbackState = MutableStateFlow(ActivePlaybackState())
 
     /** Low-frequency playback metadata and control state observed by Watch, PiP, and MediaSession. */
-    val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
+    override val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
 
     private val _playbackProgress = MutableStateFlow(PlaybackProgress())
 
     /** High-frequency timeline progress (`positionMs`, `durationMs`, `bufferedPositionMs`). */
-    val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
+    override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
 
     private val _playbackEvents = Channel<PlaybackEvent>(capacity = Channel.BUFFERED)
 
     /** One-shot events (`ResumedFrom`, `TransientMessage`) consumed by the active Watch UI. */
-    val playbackEvents: Flow<PlaybackEvent> = _playbackEvents.receiveAsFlow()
+    override val playbackEvents: Flow<PlaybackEvent> = _playbackEvents.receiveAsFlow()
 
     /** Live in-process [Player] hosted by [SctvPlaybackService], or `null` before first load. */
-    val playerFlow: StateFlow<Player?> = serviceBridge.playerFlow
+    override val playerFlow: StateFlow<Player?> = serviceBridge.playerFlow
 
     /** Current in-process [Player] snapshot matching [playerFlow], or `null` before first load. */
     val player: Player?
@@ -241,10 +241,10 @@ class PlaybackCoordinator internal constructor(
      * Loads [items] and starts playback at [startIndex], applying saved speed/auto-next
      * preferences and auto-resuming when progress sits between 5 seconds and 95% of duration.
      */
-    suspend fun loadQueue(
+    override suspend fun loadQueue(
         items: List<PlaybackQueueItem>,
         startIndex: Int,
-        resumePositionMs: Long? = null,
+        resumePositionMs: Long?,
     ) = commandMutex.withLock {
         playbackGeneration += 1L
         temporarySpeedOverride = null
@@ -293,7 +293,7 @@ class PlaybackCoordinator internal constructor(
      *
      * Returns `true` when upgraded in place, or `false` if the current item is not in [items].
      */
-    suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean =
+    override suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean =
         commandMutex.withLock {
             val upgraded = PlaybackQueueManager.upgradeKeepingCurrent(_playbackState.value, items)
                 ?: return@withLock false
@@ -302,14 +302,14 @@ class PlaybackCoordinator internal constructor(
         }
 
     /** Seeks the current episode back to `00:00`. */
-    fun restartFromBeginning() {
+    override fun restartFromBeginning() {
         pendingResumeCheckMs = null
         activeEngine?.seekTo(0L)
         _playbackProgress.update { it.copy(positionMs = 0L) }
     }
 
     /** Switches the active stream to [quality] while preserving position and `playWhenReady`. */
-    suspend fun switchQuality(quality: DownloadQuality) = commandMutex.withLock {
+    override suspend fun switchQuality(quality: DownloadQuality) = commandMutex.withLock {
         val state = _playbackState.value
         val item = state.currentItem ?: return@withLock
 
@@ -357,7 +357,7 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Updates active playback speed and persists it as the default preference. */
-    suspend fun setSpeed(speed: Float) {
+    override suspend fun setSpeed(speed: Float) {
         temporarySpeedOverride = null
         activeEngine?.setPlaybackSpeed(speed)
         _playbackState.update { it.copy(speed = speed) }
@@ -365,26 +365,26 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Temporarily overrides playback speed without mutating persisted preferences. */
-    fun setTemporarySpeed(speed: Float?) {
+    override fun setTemporarySpeed(speed: Float?) {
         temporarySpeedOverride = speed
         val targetSpeed = speed ?: _playbackState.value.speed
         activeEngine?.setPlaybackSpeed(targetSpeed)
     }
 
     /** Persists whether opening or switching episodes starts playback automatically. */
-    suspend fun setAutoPlay(enabled: Boolean) {
+    override suspend fun setAutoPlay(enabled: Boolean) {
         _playbackState.update { it.copy(autoPlay = enabled) }
         preferencesRepository.setAutoPlay(enabled)
     }
 
     /** Persists whether playback automatically advances to the next episode on completion. */
-    suspend fun setAutoPlayNext(enabled: Boolean) {
+    override suspend fun setAutoPlayNext(enabled: Boolean) {
         _playbackState.update { it.copy(autoPlayNext = enabled) }
         preferencesRepository.setAutoPlayNext(enabled)
     }
 
     /** Toggles between playing and paused states. */
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         val engine = activeEngine ?: return
         if (engine.isPlaying || _playbackState.value.isPlaying) {
             engine.pause()
@@ -394,7 +394,7 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Seeks to an absolute timestamp clamped to the known duration when available. */
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         val duration = _playbackProgress.value.durationMs
         val clamped = if (duration > 0L) {
             positionMs.coerceIn(0L, duration)
@@ -406,13 +406,13 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Seeks relative to the current playback position by [deltaMs]. */
-    fun seekBy(deltaMs: Long) {
+    override fun seekBy(deltaMs: Long) {
         val base = activeEngine?.currentPositionMs ?: _playbackProgress.value.positionMs
         seekTo(base + deltaMs)
     }
 
     /** Persists progress for the active item and switches to queue entry [index]. */
-    suspend fun playIndex(index: Int) = commandMutex.withLock {
+    override suspend fun playIndex(index: Int) = commandMutex.withLock {
         val state = _playbackState.value
         if (index !in state.queue.indices) {
             return@withLock
@@ -436,7 +436,7 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Advances to the next playable item in the queue, skipping unplayable entries. */
-    suspend fun playNext() = commandMutex.withLock {
+    override suspend fun playNext() = commandMutex.withLock {
         val state = _playbackState.value
         val advanced = playNextPlayableLocked(
             queue = state.queue,
@@ -450,7 +450,7 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Re-resolves the current item's source and restarts playback after an error. */
-    suspend fun retryCurrent() = commandMutex.withLock {
+    override suspend fun retryCurrent() = commandMutex.withLock {
         val state = _playbackState.value
         val item = state.currentItem ?: return@withLock
         val retryPositionMs = _playbackProgress.value.positionMs.coerceAtLeast(0L)
@@ -492,7 +492,7 @@ class PlaybackCoordinator internal constructor(
     }
 
     /** Pauses playback cleanly and immediately persists the latest watch-history position. */
-    fun pauseAndPersist() {
+    override fun pauseAndPersist() {
         stopTickers()
         val engine = activeEngine
         val snapshotPosition = engine?.currentPositionMs ?: _playbackProgress.value.positionMs

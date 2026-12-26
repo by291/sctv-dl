@@ -18,15 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,13 +34,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.ui.component.EditionChipsRow
+import com.sctv.dl.core.ui.motion.SctvMotion
 
 /**
  * Compact broadcast-date stepper pairing adjacent previous/next day buttons with a central pill
- * that opens the 10-year [HistoricalCalendarSheet]. When the active day carries multiple editions,
- * inline `第 1 档 / 第 2 档` pills appear directly beneath the stepper.
+ * that opens the swipeable [HistoricalCalendarSheet]. When the active day carries multiple
+ * editions, shared [EditionChipsRow] pills appear directly beneath the stepper.
  */
 @Composable
 fun DateNavigatorBar(
@@ -155,31 +152,12 @@ fun DateNavigatorBar(
         ) {
             Column {
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) {
-                    itemsIndexed(
-                        items = editionsForActiveDay,
-                        key = { _, edition -> edition.id },
-                    ) { index, edition ->
-                        val isSelected = edition.id == activeDateId
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectEdition(edition.id) },
-                            label = {
-                                Text(
-                                    text = "第 ${index + 1} 档",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        )
-                    }
-                }
+                EditionChipsRow(
+                    editions = editionsForActiveDay,
+                    activeDateId = activeDateId,
+                    onSelectEdition = onSelectEdition,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
     }
