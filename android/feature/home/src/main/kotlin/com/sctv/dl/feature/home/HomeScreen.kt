@@ -1,6 +1,5 @@
 package com.sctv.dl.feature.home
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,10 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -227,18 +223,16 @@ private fun HomeSearchTriggerBar(
     ) {
         // Non-editable docked trigger pill avoids an IME focus flash before QuickJumpSearchView opens.
         Surface(
+            onClick = onOpenSearch,
             shape = CircleShape,
             color = SearchBarDefaults.colors().containerColor,
             tonalElevation = SearchBarDefaults.TonalElevation,
             modifier = Modifier
                 .weight(1f)
                 .height(SearchBarDefaults.InputFieldHeight)
-                .clip(CircleShape)
                 .semantics {
-                    role = Role.Button
                     contentDescription = "打开快速跳转搜索"
-                }
-                .clickable(onClick = onOpenSearch),
+                },
         ) {
             Row(
                 modifier = Modifier

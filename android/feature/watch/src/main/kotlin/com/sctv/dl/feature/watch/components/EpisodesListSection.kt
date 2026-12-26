@@ -153,27 +153,27 @@ fun EpisodeListRow(
         color = containerColor,
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (canPlay) 1f else 0.52f)
-            .combinedClickable(
-                enabled = if (isBatchMode) canSelectForBatch else canPlay,
-                onClick = {
-                    if (isBatchMode) {
-                        onToggleSelect()
-                    } else {
-                        onPlay()
-                    }
-                },
-                onLongClick = {
-                    if (canSelectForBatch && !isBatchMode) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPressBatch()
-                    }
-                },
-            ),
+            .alpha(if (canPlay) 1f else 0.52f),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .combinedClickable(
+                    enabled = if (isBatchMode) canSelectForBatch else canPlay,
+                    onClick = {
+                        if (isBatchMode) {
+                            onToggleSelect()
+                        } else {
+                            onPlay()
+                        }
+                    },
+                    onLongClick = {
+                        if (canSelectForBatch && !isBatchMode) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPressBatch()
+                        }
+                    },
+                )
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
