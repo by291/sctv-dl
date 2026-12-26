@@ -1,0 +1,1055 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:sctv_domain/sctv_domain.dart';
+import 'package:sctv_ui/sctv_ui.dart';
+
+import '../../app/routes.dart';
+import '../../player/sctv_playback_controller.dart';
+import '../../player/sctv_playback_state.dart';
+import '../../player/sctv_video_player_surface.dart';
+import 'watch_controller.dart';
+import 'widgets/date_navigator_strip.dart';
+import 'widgets/episodes_list_section.dart';
+import 'widgets/historical_calendar_sheet.dart';
+import 'widgets/offline_watch_body.dart';
+import 'widgets/watch_action_bar.dart';
+
+/// Adaptive online/offline video watch experience featuring a sticky 16:9
+/// player, equal-width 3-button action bar, 10-year historical calendar,
+/// contextual batch downloads, landscape episode drawer, and tablet 2-pane mode.
+class WatchScreen extends ConsumerStatefulWidget {
+  /// Creates a [WatchScreen].
+  const WatchScreen({
+    super.key,
+    required this.programmeId,
+    this.dateId,
+    this.dateFallback,
+    this.videoId,
+    this.offlineContentId,
+  });
+
+  /// Target programme identifier (may be empty in pure offline routes).
+  final String programmeId;
+
+  /// Optional specific broadcast edition identifier.
+  final String? dateId;
+
+  /// Optional requested calendar date (`YYYY-MM-DD`) supporting closest-date fallback.
+  final String? dateFallback;
+
+  /// Optional specific video/clip identifier to open.
+  final String? videoId;
+
+  /// Optional completed download `contentId` activating Offline Watch Mode.
+  final String? offlineContentId;
+
+  @override
+  ConsumerState<WatchScreen> createState() => _WatchScreenState();
+}
+
+class _WatchScreenState extends ConsumerState<WatchScreen> {
+  static const double _tabletBreakpoint = 600.0;
+
+  late final SctvPlaybackController _playbackController;
+  bool _isFullscreen = false;
+  bool _isTitleExpanded = false;
+  bool _sessionStopped = false;
+  bool _replacedWithOnline = false;
+
+  WatchRouteParams get _params => WatchRouteParams(
+        programmeId: widget.programmeId,
+        dateId: widget.dateId,
+        dateFallback: widget.dateFallback,
+        videoId: widget.videoId,
+        offlineContentId: widget.offlineContentId,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    // Cache controller reference so dispose() can safely stop playback after
+    // Riverpod marks the widget element unmounted.
+    _playbackController = ref.read(sctvPlaybackControllerProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    if (!_replacedWithOnline) {
+      _stopSessionOnce();
+    }
+    super.dispose();
+  }
+
+  void _stopSessionOnce() {
+    if (_sessionStopped) {
+      return;
+    }
+    _sessionStopped = true;
+    unawaited(_playbackController.stopAndClearSession());
+  }
+
+  void _handleBack() {
+    if (_isFullscreen) {
+      setState(() => _isFullscreen = false);
+      return;
+    }
+    _stopSessionOnce();
+    if (context.canPop()) {
+      context.pop();
+    }
+  }
+
+  void _toggleFullscreen() {
+    setState(() => _isFullscreen = !_isFullscreen);
+  }
+
+  Future<void> _openCalendarSheet(WatchState state) async {
+    final index = state.dateIndex;
+    if (index == null) {
+      return;
+    }
+    final selection = await showHistoricalCalendarSheet(
+      context,
+      dateIndex: index,
+      selectedDate: state.selectedDate,
+      selectedEditionId: state.selectedEditionId,
+    );
+    if (selection == null || !mounted) {
+      return;
+    }
+    await ref
+        .read(watchControllerProvider(_params).notifier)
+        .selectEdition(selection.editionId, explicitDate: selection.date);
+  }
+
+  Future<void> _openFullscreenEpisodesDrawer(
+    WatchState state,
+    SctvPlaybackState playback,
+  ) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭选集',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, _, _) {
+        final items = playback.queue;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: const Color(0xEE12151E),
+            child: SafeArea(
+              left: false,
+              child: SizedBox(
+                width: 300,
+                height: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                      child: Row(
+                        children: <Widget>[
+                          Text(
+                            state.isOfflineMode ? '已下载视频' : '选集',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            color: Colors.white70,
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: Colors.white12),
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final isActive = index == playback.currentIndex;
+                          return ListTile(
+                            dense: true,
+                            selected: isActive,
+                            selectedTileColor:
+                                SctvColors.darkPrimary.withValues(alpha: 0.16),
+                            title: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isActive
+                                    ? SctvColors.darkPrimary
+                                    : item.playable
+                                        ? Colors.white
+                                        : Colors.white38,
+                                fontSize: 13,
+                                fontWeight: isActive
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            onTap: item.playable
+                                ? () {
+                                    Navigator.of(dialogContext).pop();
+                                    unawaited(
+                                      _playbackController.playIndex(index),
+                                    );
+                                  }
+                                : null,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (_, animation, _, child) {
+        final offset = Tween<Offset>(
+          begin: const Offset(1.0, 0.0),
+          end: Offset.zero,
+        ).animate(
+          CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+        );
+        return SlideTransition(position: offset, child: child);
+      },
+    );
+  }
+
+  Future<void> _handleBookmarkTap(SctvPlaybackItem item) async {
+    unawaited(HapticFeedback.selectionClick());
+    final saved = await ref
+        .read(watchControllerProvider(_params).notifier)
+        .toggleBookmark(item);
+    if (!mounted) {
+      return;
+    }
+    showAdaptiveFeedback(
+      context,
+      message: saved ? '已收藏' : '已取消收藏',
+    );
+  }
+
+  Future<void> _handleDownloadTap(
+    SctvPlaybackItem item,
+    DownloadTaskRecord? existingTask,
+  ) async {
+    final feedback = await ref
+        .read(watchControllerProvider(_params).notifier)
+        .handleDownloadAction(item: item, existingTask: existingTask);
+    if (feedback != null && mounted) {
+      showAdaptiveFeedback(context, message: feedback);
+    }
+  }
+
+  Future<void> _handleShareTap(
+    SctvPlaybackItem item,
+    DownloadTaskRecord? existingTask,
+  ) async {
+    await ref
+        .read(watchControllerProvider(_params).notifier)
+        .shareItem(item: item, existingTask: existingTask);
+  }
+
+  Future<void> _handleEnqueueBatch() async {
+    final count = await ref
+        .read(watchControllerProvider(_params).notifier)
+        .enqueueSelectedBatch();
+    if (!mounted) {
+      return;
+    }
+    showAdaptiveFeedback(
+      context,
+      message: count > 0 ? '已加入 $count 个下载任务' : '未选择可下载的视频',
+    );
+  }
+
+  void _openOnlineFromOffline(DownloadTaskRecord activeTask) {
+    if (activeTask.programmeId.trim().isEmpty) {
+      return;
+    }
+    _replacedWithOnline = true;
+    context.pushReplacement(
+      SctvRoutes.watch(
+        programmeId: activeTask.programmeId,
+        dateId: activeTask.dateId.isNotEmpty ? activeTask.dateId : null,
+        videoId: activeTask.contentId,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final watchState = ref.watch(watchControllerProvider(_params));
+    final playback = ref.watch(sctvPlaybackControllerProvider);
+    final downloadTasks =
+        ref.watch(watchDownloadTasksProvider).value ??
+            const <DownloadTaskRecord>[];
+    final historyMap =
+        ref.watch(watchHistoryMapProvider).value ??
+            const <String, WatchHistoryEntry>{};
+
+    final tasksById = <String, DownloadTaskRecord>{
+      for (final task in downloadTasks) task.contentId: task,
+    };
+
+    final activeItem = playback.currentItem ??
+        (watchState.activeOfflineFallback != null
+            ? SctvPlaybackItem.fromDownload(watchState.activeOfflineFallback!)
+            : null);
+    final activeContentId = activeItem?.contentId ?? '';
+    final isSaved =
+        ref.watch(watchIsSavedProvider(activeContentId)).value ?? false;
+    final activeTask = tasksById[activeContentId] ??
+        watchState.activeOfflineFallback;
+
+    final isTablet =
+        !_isFullscreen && MediaQuery.sizeOf(context).width >= _tabletBreakpoint;
+
+    return PopScope(
+      canPop: !_isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          if (!_replacedWithOnline) {
+            _stopSessionOnce();
+          }
+          return;
+        }
+        if (_isFullscreen) {
+          setState(() => _isFullscreen = false);
+        }
+      },
+      child: Scaffold(
+        body: _isFullscreen
+            ? SctvVideoPlayerSurface(
+                isFullscreen: true,
+                onBack: _handleBack,
+                onToggleFullscreen: _toggleFullscreen,
+                onDownloadCurrent: activeItem != null && !watchState.isOfflineMode
+                    ? () => unawaited(_handleDownloadTap(activeItem, activeTask))
+                    : null,
+                onOpenEpisodesDrawer: playback.queue.isNotEmpty
+                    ? () => unawaited(
+                          _openFullscreenEpisodesDrawer(watchState, playback),
+                        )
+                    : null,
+              )
+            : isTablet
+                ? _buildTabletLayout(
+                    context,
+                    watchState: watchState,
+                    playback: playback,
+                    activeItem: activeItem,
+                    activeTask: activeTask,
+                    isSaved: isSaved,
+                    tasksById: tasksById,
+                    historyMap: historyMap,
+                  )
+                : _buildPortraitPhoneLayout(
+                    context,
+                    watchState: watchState,
+                    playback: playback,
+                    activeItem: activeItem,
+                    activeTask: activeTask,
+                    isSaved: isSaved,
+                    tasksById: tasksById,
+                    historyMap: historyMap,
+                  ),
+        // Placing the batch bar in bottomNavigationBar lets Material 3
+        // automatically float SnackBars above it instead of obscuring it.
+        bottomNavigationBar: !_isFullscreen && watchState.isBatchSelecting
+            ? _BatchDownloadBottomBar(
+                selectedCount: watchState.selectedBatchCount,
+                onEnqueue: () => unawaited(_handleEnqueueBatch()),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildStickyPlayerBox(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackState playback,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeTask,
+  }) {
+    final extraColors = SctvExtraColors.of(context);
+
+    return ColoredBox(
+      key: const ValueKey<String>('watch-player-safe-box'),
+      color: extraColors.cinemaSurface,
+      child: SafeArea(
+        bottom: false,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: SctvVideoPlayerSurface(
+            isFullscreen: false,
+            onBack: _handleBack,
+            onToggleFullscreen: _toggleFullscreen,
+            onDownloadCurrent: activeItem != null && !watchState.isOfflineMode
+                ? () => unawaited(_handleDownloadTap(activeItem, activeTask))
+                : null,
+            onOpenEpisodesDrawer: playback.queue.isNotEmpty
+                ? () => unawaited(
+                      _openFullscreenEpisodesDrawer(watchState, playback),
+                    )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPortraitPhoneLayout(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackState playback,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeTask,
+    required bool isSaved,
+    required Map<String, DownloadTaskRecord> tasksById,
+    required Map<String, WatchHistoryEntry> historyMap,
+  }) {
+    final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
+
+    return Column(
+      children: <Widget>[
+        _buildStickyPlayerBox(
+          context,
+          watchState: watchState,
+          playback: playback,
+          activeItem: activeItem,
+          activeTask: activeTask,
+        ),
+        Expanded(
+          child: _buildBodyContent(
+            context,
+            watchState: watchState,
+            playback: playback,
+            activeItem: activeItem,
+            activeTask: activeTask,
+            isSaved: isSaved,
+            tasksById: tasksById,
+            historyMap: historyMap,
+            bottomClearance:
+                watchState.isBatchSelecting ? 16 : bottomClearance,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTabletLayout(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackState playback,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeTask,
+    required bool isSaved,
+    required Map<String, DownloadTaskRecord> tasksById,
+    required Map<String, WatchHistoryEntry> historyMap,
+  }) {
+    final extraColors = SctvExtraColors.of(context);
+    final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
+    final activeOfflineTask = _resolveActiveOfflineTask(watchState, activeItem);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(
+          key: const ValueKey<String>('watch-tablet-left'),
+          flex: 5,
+          child: Column(
+            children: <Widget>[
+              _buildStickyPlayerBox(
+                context,
+                watchState: watchState,
+                playback: playback,
+                activeItem: activeItem,
+                activeTask: activeTask,
+              ),
+              Expanded(
+                child: ListView(
+                  physics: adaptiveScrollPhysics(context),
+                  padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+                  children: _buildMetadataWidgets(
+                    context,
+                    watchState: watchState,
+                    activeItem: activeItem,
+                    activeTask: activeTask,
+                    activeOfflineTask: activeOfflineTask,
+                    isSaved: isSaved,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        VerticalDivider(width: 1, color: extraColors.dividerHairline),
+        Expanded(
+          key: const ValueKey<String>('watch-tablet-right'),
+          flex: 4,
+          child: SafeArea(
+            left: false,
+            bottom: false,
+            child: Column(
+              children: <Widget>[
+                Expanded(
+                  child: _buildArchiveOrQueuePane(
+                    context,
+                    watchState: watchState,
+                    activeItem: activeItem,
+                    activeOfflineTask: activeOfflineTask,
+                    tasksById: tasksById,
+                    historyMap: historyMap,
+                    bottomClearance:
+                        watchState.isBatchSelecting ? 16 : bottomClearance,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBodyContent(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackState playback,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeTask,
+    required bool isSaved,
+    required Map<String, DownloadTaskRecord> tasksById,
+    required Map<String, WatchHistoryEntry> historyMap,
+    required double bottomClearance,
+  }) {
+    final extraColors = SctvExtraColors.of(context);
+    final activeOfflineTask = _resolveActiveOfflineTask(watchState, activeItem);
+
+    if (watchState.isLoading) {
+      return const _WatchBodySkeleton();
+    }
+
+    if (watchState.errorMessage != null &&
+        watchState.activeOfflineFallback == null &&
+        watchState.contents.isEmpty &&
+        watchState.offlineQueue.isEmpty) {
+      return StateMessageView(
+        icon: Icons.error_outline_rounded,
+        title: watchState.errorMessage!,
+        actionLabel: '重试',
+        onAction: () => unawaited(
+          ref
+              .read(watchControllerProvider(_params).notifier)
+              .load(forceRefresh: true),
+        ),
+      );
+    }
+
+    if (watchState.isOfflineMode && activeOfflineTask != null) {
+      return ListView(
+        physics: adaptiveScrollPhysics(context),
+        padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+        children: <Widget>[
+          OfflineWatchBody(
+            activeTask: activeOfflineTask,
+            queue: watchState.offlineQueue,
+            isTitleExpanded: _isTitleExpanded,
+            onToggleTitleExpanded: () =>
+                setState(() => _isTitleExpanded = !_isTitleExpanded),
+            onShare: () => unawaited(
+              _handleShareTap(
+                activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
+                activeOfflineTask,
+              ),
+            ),
+            onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
+                ? () => _openOnlineFromOffline(activeOfflineTask)
+                : null,
+            onTapQueueIndex: (index) =>
+                unawaited(_playbackController.playIndex(index)),
+          ),
+        ],
+      );
+    }
+
+    return ListView(
+      physics: adaptiveScrollPhysics(context),
+      padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+      children: <Widget>[
+        ..._buildMetadataWidgets(
+          context,
+          watchState: watchState,
+          activeItem: activeItem,
+          activeTask: activeTask,
+          activeOfflineTask: activeOfflineTask,
+          isSaved: isSaved,
+        ),
+        if (watchState.dateIndex != null) ...<Widget>[
+          const SizedBox(height: 16),
+          Divider(height: 1, color: extraColors.dividerHairline),
+          const SizedBox(height: 14),
+          DateNavigatorStrip(
+            dateIndex: watchState.dateIndex!,
+            selectedDate: watchState.selectedDate,
+            selectedEditionId: watchState.selectedEditionId,
+            onSelectDate: (isoDate) => unawaited(
+              ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .selectDate(isoDate),
+            ),
+            onSelectEdition: (editionId) => unawaited(
+              ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .selectEdition(editionId),
+            ),
+            onOpenCalendar: () => unawaited(_openCalendarSheet(watchState)),
+          ),
+        ],
+        if (watchState.activeOfflineFallback == null) ...<Widget>[
+          const SizedBox(height: 16),
+          if (watchState.isLoadingEdition)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(child: CircularProgressIndicator.adaptive()),
+            )
+          else
+            EpisodesListSection(
+              contents: watchState.contents,
+              activeContentId: activeItem?.contentId,
+              historyByContentId: historyMap,
+              downloadTasksByContentId: tasksById,
+              isBatchSelecting: watchState.isBatchSelecting,
+              selectedBatchIds: watchState.selectedBatchContentIds,
+              allPlayableSelected: watchState.allPlayableSelected,
+              hasPlayableItems: watchState.playableContents.isNotEmpty,
+              onTapEpisode: (index) =>
+                  _onTapEpisodeRow(watchState, index),
+              onLongPressPlayable: (contentId) => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .enterBatchSelect(contentId),
+              onEnterBatchSelect: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .enterBatchSelect(),
+              onExitBatchSelect: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .exitBatchSelect(),
+              onToggleSelectAll: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .toggleSelectAllPlayable(),
+              onTapRowDownload: (index) {
+                final content = watchState.contents[index];
+                final item = SctvPlaybackItem.fromContent(
+                  programmeId: watchState.programmeId,
+                  programmeName: watchState.programmeName,
+                  dateId: watchState.selectedEditionId ?? '',
+                  broadcastDate: watchState.selectedDate,
+                  content: content,
+                );
+                unawaited(_handleDownloadTap(item, tasksById[content.id]));
+              },
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildArchiveOrQueuePane(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeOfflineTask,
+    required Map<String, DownloadTaskRecord> tasksById,
+    required Map<String, WatchHistoryEntry> historyMap,
+    required double bottomClearance,
+  }) {
+    if (watchState.isLoading) {
+      return const _WatchBodySkeleton();
+    }
+
+    if (watchState.isOfflineMode && activeOfflineTask != null) {
+      return ListView(
+        physics: adaptiveScrollPhysics(context),
+        padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+        children: <Widget>[
+          OfflineQueueListSection(
+            queue: watchState.offlineQueue,
+            activeContentId: activeOfflineTask.contentId,
+            onTapIndex: (index) =>
+                unawaited(_playbackController.playIndex(index)),
+          ),
+        ],
+      );
+    }
+
+    if (watchState.activeOfflineFallback != null) {
+      return const Center(
+        child: StateMessageView(
+          icon: Icons.cloud_off_rounded,
+          title: '离线播放中',
+          message: '网络恢复后可浏览完整节目期数',
+        ),
+      );
+    }
+
+    return ListView(
+      physics: adaptiveScrollPhysics(context),
+      padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+      children: <Widget>[
+        if (watchState.dateIndex != null) ...<Widget>[
+          DateNavigatorStrip(
+            dateIndex: watchState.dateIndex!,
+            selectedDate: watchState.selectedDate,
+            selectedEditionId: watchState.selectedEditionId,
+            onSelectDate: (isoDate) => unawaited(
+              ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .selectDate(isoDate),
+            ),
+            onSelectEdition: (editionId) => unawaited(
+              ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .selectEdition(editionId),
+            ),
+            onOpenCalendar: () => unawaited(_openCalendarSheet(watchState)),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (watchState.isLoadingEdition)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(child: CircularProgressIndicator.adaptive()),
+          )
+        else
+          EpisodesListSection(
+            contents: watchState.contents,
+            activeContentId: activeItem?.contentId,
+            historyByContentId: historyMap,
+            downloadTasksByContentId: tasksById,
+            isBatchSelecting: watchState.isBatchSelecting,
+            selectedBatchIds: watchState.selectedBatchContentIds,
+            allPlayableSelected: watchState.allPlayableSelected,
+            hasPlayableItems: watchState.playableContents.isNotEmpty,
+            onTapEpisode: (index) => _onTapEpisodeRow(watchState, index),
+            onLongPressPlayable: (contentId) => ref
+                .read(watchControllerProvider(_params).notifier)
+                .enterBatchSelect(contentId),
+            onEnterBatchSelect: () => ref
+                .read(watchControllerProvider(_params).notifier)
+                .enterBatchSelect(),
+            onExitBatchSelect: () => ref
+                .read(watchControllerProvider(_params).notifier)
+                .exitBatchSelect(),
+            onToggleSelectAll: () => ref
+                .read(watchControllerProvider(_params).notifier)
+                .toggleSelectAllPlayable(),
+            onTapRowDownload: (index) {
+              final content = watchState.contents[index];
+              final item = SctvPlaybackItem.fromContent(
+                programmeId: watchState.programmeId,
+                programmeName: watchState.programmeName,
+                dateId: watchState.selectedEditionId ?? '',
+                broadcastDate: watchState.selectedDate,
+                content: content,
+              );
+              unawaited(_handleDownloadTap(item, tasksById[content.id]));
+            },
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildMetadataWidgets(
+    BuildContext context, {
+    required WatchState watchState,
+    required SctvPlaybackItem? activeItem,
+    required DownloadTaskRecord? activeTask,
+    required DownloadTaskRecord? activeOfflineTask,
+    required bool isSaved,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    if (watchState.isOfflineMode && activeOfflineTask != null) {
+      return <Widget>[
+        OfflineClipMetadataSection(
+          task: activeOfflineTask,
+          isExpanded: _isTitleExpanded,
+          onToggleExpanded: () =>
+              setState(() => _isTitleExpanded = !_isTitleExpanded),
+          onShare: () => unawaited(
+            _handleShareTap(
+              activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
+              activeOfflineTask,
+            ),
+          ),
+          onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
+              ? () => _openOnlineFromOffline(activeOfflineTask)
+              : null,
+        ),
+      ];
+    }
+
+    final widgets = <Widget>[];
+    final notice =
+        watchState.offlineFallbackNotice ?? watchState.dateFallbackNotice;
+    if (notice != null) {
+      widgets
+        ..add(_NoticeBanner(message: notice))
+        ..add(const SizedBox(height: 12));
+    }
+
+    if (activeItem != null) {
+      final metaParts = <String>[
+        if (activeItem.programmeName.trim().isNotEmpty)
+          activeItem.programmeName.trim(),
+        if (activeItem.pubTime != null && activeItem.pubTime!.trim().isNotEmpty)
+          activeItem.pubTime!.trim()
+        else if (activeItem.broadcastDate != null &&
+            activeItem.broadcastDate!.trim().isNotEmpty)
+          activeItem.broadcastDate!.trim(),
+      ];
+
+      widgets.addAll(<Widget>[
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _isTitleExpanded = !_isTitleExpanded),
+          child: Text(
+            activeItem.title,
+            maxLines: _isTitleExpanded ? 8 : 2,
+            overflow:
+                _isTitleExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              height: 1.32,
+            ),
+          ),
+        ),
+        if (metaParts.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 6),
+          Text(
+            metaParts.join(' · '),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        WatchActionBar(
+          isSaved: isSaved,
+          downloadTask: activeTask,
+          downloadEnabled: activeItem.playable,
+          onDownloadTap: () =>
+              unawaited(_handleDownloadTap(activeItem, activeTask)),
+          onBookmarkTap: () => unawaited(_handleBookmarkTap(activeItem)),
+          onShareTap: () => unawaited(_handleShareTap(activeItem, activeTask)),
+        ),
+      ]);
+    } else if (watchState.programmeName.isNotEmpty) {
+      widgets.add(
+        Text(
+          watchState.programmeName,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
+
+    return widgets;
+  }
+
+  DownloadTaskRecord? _resolveActiveOfflineTask(
+    WatchState watchState,
+    SctvPlaybackItem? activeItem,
+  ) {
+    if (!watchState.isOfflineMode) {
+      return watchState.activeOfflineFallback;
+    }
+    if (watchState.offlineQueue.isEmpty) {
+      return null;
+    }
+    if (activeItem != null) {
+      for (final task in watchState.offlineQueue) {
+        if (task.contentId == activeItem.contentId) {
+          return task;
+        }
+      }
+    }
+    return watchState.offlineQueue.first;
+  }
+
+  void _onTapEpisodeRow(WatchState watchState, int index) {
+    final content = watchState.contents[index];
+    if (watchState.isBatchSelecting) {
+      if (!content.playable) {
+        showAdaptiveFeedback(context, message: '该条内容暂无可用视频');
+        return;
+      }
+      ref
+          .read(watchControllerProvider(_params).notifier)
+          .toggleBatchItem(content.id);
+      return;
+    }
+
+    if (!content.playable) {
+      showAdaptiveFeedback(context, message: '该条内容暂无可用视频');
+      return;
+    }
+    unawaited(_playbackController.playIndex(index));
+  }
+}
+
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.info_outline_rounded,
+            size: 16,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onPrimaryContainer,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BatchDownloadBottomBar extends StatelessWidget {
+  const _BatchDownloadBottomBar({
+    required this.selectedCount,
+    required this.onEnqueue,
+  });
+
+  final int selectedCount;
+  final VoidCallback onEnqueue;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final extraColors = SctvExtraColors.of(context);
+    final isCupertino = isCupertinoPlatform(context);
+    final enabled = selectedCount > 0;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        border: Border(top: BorderSide(color: extraColors.dividerHairline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: isCupertino
+                ? CupertinoButton.filled(
+                    padding: EdgeInsets.zero,
+                    onPressed: enabled ? onEnqueue : null,
+                    child: Text('加入下载队列 ($selectedCount)'),
+                  )
+                : FilledButton(
+                    onPressed: enabled ? onEnqueue : null,
+                    child: Text('加入下载队列 ($selectedCount)'),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WatchBodySkeleton extends StatelessWidget {
+  const _WatchBodySkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: const <Widget>[
+        ShimmerSkeleton(height: 20, borderRadius: BorderRadius.all(Radius.circular(6))),
+        SizedBox(height: 8),
+        ShimmerSkeleton(
+          width: 220,
+          height: 14,
+          borderRadius: BorderRadius.all(Radius.circular(5)),
+        ),
+        SizedBox(height: 16),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: ShimmerSkeleton(
+                height: 44,
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+              ),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: ShimmerSkeleton(
+                height: 44,
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+              ),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: ShimmerSkeleton(
+                height: 44,
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: 20),
+        ShimmerSkeleton(height: 34, borderRadius: BorderRadius.all(Radius.circular(17))),
+        SizedBox(height: 20),
+        ShimmerSkeleton(height: 68, borderRadius: BorderRadius.all(Radius.circular(10))),
+        SizedBox(height: 12),
+        ShimmerSkeleton(height: 68, borderRadius: BorderRadius.all(Radius.circular(10))),
+      ],
+    );
+  }
+}

@@ -6,6 +6,7 @@ import 'package:sctv_ui/sctv_ui.dart';
 
 import '../features/home/home_screen.dart';
 import '../features/search/search_screen.dart';
+import '../features/watch/watch_screen.dart';
 import 'adaptive_app_shell.dart';
 
 /// Builder signature for top-level tab and root-navigator screens.
@@ -232,9 +233,12 @@ GoRouter createSctvRouter({
             state: state,
             path: SctvRoutes.watchPath,
             child: watchBuilder?.call(context, state, args) ??
-                const _PlaceholderDestinationScreen(
-                  title: '播放',
-                  isRootDetail: true,
+                WatchScreen(
+                  programmeId: args.programmeId ?? '',
+                  dateId: args.dateId,
+                  dateFallback: args.dateFallback,
+                  videoId: args.videoId,
+                  offlineContentId: args.offlineContentId,
                 ),
           );
         },
