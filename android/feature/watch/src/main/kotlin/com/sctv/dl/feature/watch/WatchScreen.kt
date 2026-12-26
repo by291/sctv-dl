@@ -602,8 +602,9 @@ private fun CompactWatchContent(
                         episodeCount = uiState.contents.size,
                         hasPlayableEpisodes = uiState.hasPlayableEpisodes,
                         isBatchMode = uiState.isBatchMode,
+                        isAllPlayableSelected = uiState.isAllPlayableSelected,
                         onEnterBatchMode = { viewModel.enterBatchMode() },
-                        onSelectAllPlayable = viewModel::selectAllPlayable,
+                        onToggleSelectAllPlayable = viewModel::toggleSelectAllPlayable,
                         onExitBatchMode = viewModel::exitBatchMode,
                     )
                 }
@@ -732,8 +733,9 @@ private fun ExpandedWatchContent(
                         episodeCount = uiState.contents.size,
                         hasPlayableEpisodes = uiState.hasPlayableEpisodes,
                         isBatchMode = uiState.isBatchMode,
+                        isAllPlayableSelected = uiState.isAllPlayableSelected,
                         onEnterBatchMode = { viewModel.enterBatchMode() },
-                        onSelectAllPlayable = viewModel::selectAllPlayable,
+                        onToggleSelectAllPlayable = viewModel::toggleSelectAllPlayable,
                         onExitBatchMode = viewModel::exitBatchMode,
                     )
                 }

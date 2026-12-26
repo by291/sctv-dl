@@ -249,6 +249,21 @@ data class WatchUiState(
     val hasPlayableEpisodes: Boolean
         get() = contents.any { it.playable }
 
+    /** True when at least one playable episode exists and every playable episode is selected. */
+    val isAllPlayableSelected: Boolean
+        get() {
+            var hasPlayable = false
+            for (content in contents) {
+                if (content.playable) {
+                    hasPlayable = true
+                    if (content.id !in selectedContentIds) {
+                        return false
+                    }
+                }
+            }
+            return hasPlayable
+        }
+
     /** Count of selected playable clips in batch download mode. */
     val batchSelectedCount: Int
         get() = selectedContentIds.size
@@ -746,6 +761,24 @@ class WatchViewModel internal constructor(
                 .map { it.id }
                 .toSet()
             state.copy(selectedContentIds = playableIds)
+        }
+    }
+
+    /**
+     * Toggles batch selection between selecting all playable episodes and clearing all selections
+     * while remaining in batch selection mode.
+     */
+    fun toggleSelectAllPlayable() {
+        localState.update { state ->
+            val playableIds = state.contents
+                .filter { it.playable }
+                .map { it.id }
+                .toSet()
+            val allSelected = playableIds.isNotEmpty() &&
+                playableIds.all { it in state.selectedContentIds }
+            state.copy(
+                selectedContentIds = if (allSelected) emptySet() else playableIds,
+            )
         }
     }
 

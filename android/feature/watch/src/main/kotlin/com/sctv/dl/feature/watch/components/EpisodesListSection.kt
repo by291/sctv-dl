@@ -56,15 +56,16 @@ import com.sctv.dl.core.model.ProgrammeContent
 
 /**
  * Header row for the `本期节目` list exposing batch-download entry (`批量下载`) in normal mode
- * and `全选` / `取消` actions while contextual multi-select is active.
+ * and `全选` / `取消全选` + `取消` actions while contextual multi-select is active.
  */
 @Composable
 fun EpisodesSectionHeader(
     episodeCount: Int,
     hasPlayableEpisodes: Boolean,
     isBatchMode: Boolean,
+    isAllPlayableSelected: Boolean,
     onEnterBatchMode: () -> Unit,
-    onSelectAllPlayable: () -> Unit,
+    onToggleSelectAllPlayable: () -> Unit,
     onExitBatchMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,11 +81,12 @@ fun EpisodesSectionHeader(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     TextButton(
-                        onClick = onSelectAllPlayable,
+                        onClick = onToggleSelectAllPlayable,
+                        enabled = hasPlayableEpisodes,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = "全选",
+                            text = if (isAllPlayableSelected) "取消全选" else "全选",
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }

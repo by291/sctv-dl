@@ -320,6 +320,50 @@ class WatchViewModelTest {
         }
 
     @Test
+    fun `toggleSelectAllPlayable switches cleanly between selecting all playable items and clearing selection`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(
+                        clip("c-ok-1", "可播片段一", playable = true),
+                        clip("c-bad", "历史失效片段", playable = false),
+                        clip("c-ok-2", "可播片段二", playable = true),
+                    ),
+                ),
+            )
+            val viewModel = createViewModel(programmeRepository = programmeRepo)
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+            advanceUntilIdle()
+
+            viewModel.enterBatchMode("c-ok-1")
+            runCurrent()
+            assertFalse(viewModel.uiState.value.isAllPlayableSelected)
+
+            // Partial selection -> toggle selects all playable items (excluding unplayable).
+            viewModel.toggleSelectAllPlayable()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isBatchMode)
+            assertTrue(viewModel.uiState.value.isAllPlayableSelected)
+            assertEquals(setOf("c-ok-1", "c-ok-2"), viewModel.uiState.value.selectedContentIds)
+
+            // All playable selected -> toggle clears selection while staying in batch mode.
+            viewModel.toggleSelectAllPlayable()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isBatchMode)
+            assertFalse(viewModel.uiState.value.isAllPlayableSelected)
+            assertTrue(viewModel.uiState.value.selectedContentIds.isEmpty())
+
+            // Empty selection -> toggle selects all playable items again.
+            viewModel.toggleSelectAllPlayable()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isAllPlayableSelected)
+            assertEquals(setOf("c-ok-1", "c-ok-2"), viewModel.uiState.value.selectedContentIds)
+        }
+
+    @Test
     fun `onNavigateBack invokes pauseAndPersist on playback controller`() =
         runTest(testDispatcher) {
             val playback = FakeWatchPlaybackController()
