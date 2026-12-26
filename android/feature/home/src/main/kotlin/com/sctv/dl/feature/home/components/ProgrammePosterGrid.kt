@@ -1,12 +1,9 @@
 package com.sctv.dl.feature.home.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -132,11 +128,6 @@ fun ProgrammePosterCard(
         animationSpec = SctvMotion.effectsSpring(),
         label = "pin_icon_tint",
     )
-    val pinRotation by animateFloatAsState(
-        targetValue = if (isPinned) 0f else -24f,
-        animationSpec = SctvMotion.bouncySpatialSpring(visibilityThreshold = 0.5f),
-        label = "pin_icon_rotation",
-    )
 
     Column(
         modifier = modifier
@@ -169,14 +160,8 @@ fun ProgrammePosterCard(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = isPinned,
-                enter = scaleIn(
-                    initialScale = 0.72f,
-                    animationSpec = SctvMotion.bouncySpatialSpring(visibilityThreshold = 0.01f),
-                ) + fadeIn(animationSpec = SctvMotion.effectsSpring()),
-                exit = scaleOut(
-                    targetScale = 0.72f,
-                    animationSpec = SctvMotion.effectsSpring(),
-                ) + fadeOut(animationSpec = SctvMotion.effectsSpring()),
+                enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 120)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp),
@@ -225,9 +210,7 @@ fun ProgrammePosterCard(
                                 "置顶「${programme.name}」"
                             },
                             tint = pinIconTint,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .graphicsLayer { rotationZ = pinRotation },
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }

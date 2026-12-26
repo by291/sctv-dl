@@ -3,6 +3,7 @@ package com.sctv.dl.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,7 +48,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
-import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.player.PlaybackQueueItem
 import com.sctv.dl.feature.downloads.DownloadsScreen
 import com.sctv.dl.feature.history.HistoryScreen
@@ -402,8 +402,9 @@ fun SctvAppShell(
 }
 
 /**
- * Distinguishes top-level tab switches (crisp Shared Axis Z fade + micro-scale) from
- * forward detail pushes (`WatchKey`, `SettingsKey`, Material 3 Expressive Shared Axis X slide).
+ * Restrained, zero-bounce navigation transitions:
+ * - Top-level tab switches use a clean `150ms` crossfade with no scaling.
+ * - Detail pushes (`WatchKey`, `SettingsKey`) use a subtle `8%` horizontal glide + fade.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
     val fromKey = initialState.entries.lastOrNull()?.contentKey
@@ -411,55 +412,42 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransit
     val isTopLevelSwitch = fromKey in SCTV_TOP_LEVEL_KEYS && toKey in SCTV_TOP_LEVEL_KEYS
 
     if (isTopLevelSwitch) {
-        return (fadeIn(animationSpec = tween(durationMillis = 190)) +
-            scaleIn(
-                initialScale = 0.97f,
-                animationSpec = SctvMotion.spatialSpring(visibilityThreshold = 0.001f),
-            )) togetherWith fadeOut(animationSpec = tween(durationMillis = 130))
+        return fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
+            fadeOut(animationSpec = tween(durationMillis = 120))
     }
 
-    val slideSpec = SctvMotion.spatialSpring(visibilityThreshold = IntOffset(1, 1))
-    return (slideInHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.14f).toInt() } +
-        fadeIn(animationSpec = tween(durationMillis = 220))) togetherWith
-        (slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> -(fullWidth * 0.06f).toInt() } +
-            scaleOut(
-                targetScale = 0.96f,
-                animationSpec = SctvMotion.spatialSpring(visibilityThreshold = 0.001f),
-            ) +
+    val slideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
+    return (slideInHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.08f).toInt() } +
+        fadeIn(animationSpec = tween(durationMillis = 180))) togetherWith
+        fadeOut(animationSpec = tween(durationMillis = 150))
+}
+
+/**
+ * Crisp reverse pop transition returning smoothly from detail screens back to the originating tab.
+ */
+private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
+    val slideSpec = tween<IntOffset>(durationMillis = 190, easing = FastOutSlowInEasing)
+    return fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+        (slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.08f).toInt() } +
             fadeOut(animationSpec = tween(durationMillis = 160)))
 }
 
 /**
- * Reverse Shared Axis X pop transition returning cleanly from detail screens back to a top-level tab.
- */
-private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
-    val slideSpec = SctvMotion.spatialSpring(visibilityThreshold = IntOffset(1, 1))
-    return (slideInHorizontally(animationSpec = slideSpec) { fullWidth -> -(fullWidth * 0.06f).toInt() } +
-        scaleIn(
-            initialScale = 0.96f,
-            animationSpec = SctvMotion.spatialSpring(visibilityThreshold = 0.001f),
-        ) +
-        fadeIn(animationSpec = tween(durationMillis = 210))) togetherWith
-        (slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.18f).toInt() } +
-            fadeOut(animationSpec = tween(durationMillis = 170)))
-}
-
-/**
- * Finger-tracking Android Predictive Back transition scaling and nudging the departing screen
- * away from [swipeEdge] while revealing the underlying destination smoothly.
+ * Subtle finger-tracking Predictive Back transition matching Android system apps without
+ * aggressive zoom or overshoot.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopTransition(
     swipeEdge: Int,
 ): ContentTransform {
     val directionSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
     return (scaleIn(
-        initialScale = 0.94f,
-        animationSpec = tween(durationMillis = 220),
-    ) + fadeIn(animationSpec = tween(durationMillis = 180))) togetherWith
-        (slideOutHorizontally(animationSpec = tween(durationMillis = 220)) { fullWidth ->
-            directionSign * (fullWidth * 0.12f).toInt()
+        initialScale = 0.97f,
+        animationSpec = tween(durationMillis = 190),
+    ) + fadeIn(animationSpec = tween(durationMillis = 160))) togetherWith
+        (slideOutHorizontally(animationSpec = tween(durationMillis = 190)) { fullWidth ->
+            directionSign * (fullWidth * 0.05f).toInt()
         } + scaleOut(
-            targetScale = 0.88f,
-            animationSpec = tween(durationMillis = 220),
-        ) + fadeOut(animationSpec = tween(durationMillis = 200)))
+            targetScale = 0.94f,
+            animationSpec = tween(durationMillis = 190),
+        ) + fadeOut(animationSpec = tween(durationMillis = 170)))
 }

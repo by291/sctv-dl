@@ -11,46 +11,39 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
- * Shared Material 3 Expressive physics tokens and lightweight draw-phase micro-interaction
- * modifiers used consistently across `:app` and `:feature:*` modules.
+ * Shared, restrained critically-damped physics tokens (zero bounce) and lightweight draw-phase
+ * micro-interaction modifiers used consistently across `:app` and `:feature:*` modules.
  */
 object SctvMotion {
 
-    /** Standard spatial spring for page slides, drawer transitions, and card scale changes. */
+    /** Critically damped spatial spring for clean, zero-overshoot layout and drawer transitions. */
     fun <T> spatialSpring(visibilityThreshold: T? = null) = spring(
-        dampingRatio = 0.86f,
-        stiffness = 380f,
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 480f,
         visibilityThreshold = visibilityThreshold,
     )
 
-    /** Snappier expressive spring for tactile badges, pin icons, and selection checkboxes. */
-    fun <T> bouncySpatialSpring(visibilityThreshold: T? = null) = spring(
-        dampingRatio = 0.65f,
-        stiffness = 460f,
-        visibilityThreshold = visibilityThreshold,
-    )
-
-    /** Critically damped spring for non-spatial properties (alpha, tint color, progress). */
+    /** Fast, critically damped spring for non-spatial properties (alpha, tint color, progress). */
     fun <T> effectsSpring(visibilityThreshold: T? = null) = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 520f,
+        stiffness = 620f,
         visibilityThreshold = visibilityThreshold,
     )
 }
 
 /**
- * Applies a subtle spring-driven micro-compression while the target [interactionSource] is pressed.
+ * Applies a subtle, zero-bounce micro-compression while the target [interactionSource] is pressed.
  *
  * Uses [graphicsLayer] exclusively in the draw phase so pressing cards triggers zero relayout.
  */
 fun Modifier.pressScale(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = 0.985f,
 ): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = SctvMotion.bouncySpatialSpring(visibilityThreshold = 0.001f),
+        animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f),
         label = "sctv_press_scale",
     )
 

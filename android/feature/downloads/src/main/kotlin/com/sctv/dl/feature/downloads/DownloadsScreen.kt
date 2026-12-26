@@ -10,8 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -80,7 +78,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -179,20 +176,8 @@ fun DownloadsScreen(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            val slideSpec = SctvMotion.spatialSpring(
-                                visibilityThreshold = IntOffset(1, 1),
-                            )
-                            val movingRight = targetState > initialState
-                            val enterOffset: (Int) -> Int = { width ->
-                                if (movingRight) (width * 0.12f).toInt() else -(width * 0.12f).toInt()
-                            }
-                            val exitOffset: (Int) -> Int = { width ->
-                                if (movingRight) -(width * 0.08f).toInt() else (width * 0.08f).toInt()
-                            }
-                            (slideInHorizontally(animationSpec = slideSpec, initialOffsetX = enterOffset) +
-                                fadeIn(animationSpec = tween(durationMillis = 190))) togetherWith
-                                (slideOutHorizontally(animationSpec = slideSpec, targetOffsetX = exitOffset) +
-                                    fadeOut(animationSpec = tween(durationMillis = 130)))
+                            fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
+                                fadeOut(animationSpec = tween(durationMillis = 120))
                         },
                         modifier = Modifier.weight(1f),
                         label = "downloads_tab_transition",

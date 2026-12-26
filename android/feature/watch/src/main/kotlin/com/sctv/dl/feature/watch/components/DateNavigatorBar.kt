@@ -7,8 +7,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -111,10 +109,8 @@ fun DateNavigatorBar(
                     AnimatedContent(
                         targetState = pillLabel,
                         transitionSpec = {
-                            (slideInVertically(animationSpec = tween(durationMillis = 180)) { it / 2 } +
-                                fadeIn(animationSpec = tween(durationMillis = 180))) togetherWith
-                                (slideOutVertically(animationSpec = tween(durationMillis = 140)) { -it / 2 } +
-                                    fadeOut(animationSpec = tween(durationMillis = 140)))
+                            fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
+                                fadeOut(animationSpec = tween(durationMillis = 120))
                         },
                         label = "date_pill_transition",
                     ) { label ->
