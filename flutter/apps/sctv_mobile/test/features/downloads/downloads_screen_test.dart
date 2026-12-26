@@ -221,6 +221,86 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'pull-to-refresh re-verifies each completed task exactly once and updates UI',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        _setViewport(tester, const Size(412, 915));
+        addTearDown(() => _resetViewport(tester));
+
+        final pushedRoutes = <String>[];
+        await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('已完成'));
+        await tester.pumpAndSettle();
+        expect(find.text('点击离线播放'), findsOneWidget);
+
+        // Reset counters after initial verification pass.
+        downloadRepo.verifyCallsById.clear();
+        downloadRepo.existingFileIds.remove('done-ok');
+
+        await tester.fling(
+          find.byType(CustomScrollView),
+          const Offset(0, 320),
+          1000,
+        );
+        await tester.pumpAndSettle();
+
+        expect(downloadRepo.verifyCallsById['done-ok'], equals(1));
+        expect(downloadRepo.verifyCallsById['done-missing'], equals(1));
+        expect(find.text('点击离线播放'), findsNothing);
+        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets(
+      'AppLifecycleState.resumed supersedes an in-flight file check cleanly',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        _setViewport(tester, const Size(412, 915));
+        addTearDown(() => _resetViewport(tester));
+
+        final firstCheck = Completer<bool>();
+        final secondCheck = Completer<bool>();
+        final queuedCompleters = <Completer<bool>>[firstCheck, secondCheck];
+
+        downloadRepo.onVerify = (task) {
+          if (task.contentId == 'done-ok' && queuedCompleters.isNotEmpty) {
+            return queuedCompleters.removeAt(0).future;
+          }
+          return Future<bool>.value(
+            downloadRepo.existingFileIds.contains(task.contentId),
+          );
+        };
+
+        final pushedRoutes = <String>[];
+        await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('已完成'));
+        await tester.pump();
+        expect(downloadRepo.verifyCallsById['done-ok'], equals(1));
+
+        // Resume while the first check is still in flight: a fresh check must start.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(downloadRepo.verifyCallsById['done-ok'], equals(2));
+
+        // Resolve fresh check first as missing, then resolve stale check as true.
+        secondCheck.complete(false);
+        await tester.pumpAndSettle();
+        expect(find.text('点击离线播放'), findsNothing);
+        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+
+        firstCheck.complete(true);
+        await tester.pumpAndSettle();
+        // Stale in-flight result must not overwrite the newer verification result.
+        expect(find.text('点击离线播放'), findsNothing);
+        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+      },
+    );
   });
 }
 
@@ -342,6 +422,8 @@ class _FakeDownloadRepository implements DownloadRepository {
   final List<String> canceledIds = <String>[];
   final List<String> retriedIds = <String>[];
   final List<(String, bool)> deletedCalls = <(String, bool)>[];
+  final Map<String, int> verifyCallsById = <String, int>{};
+  Future<bool> Function(DownloadTaskRecord task)? onVerify;
 
   void _emit() {
     _controller.add(List<DownloadTaskRecord>.unmodifiable(_tasks));
@@ -404,8 +486,14 @@ class _FakeDownloadRepository implements DownloadRepository {
   }
 
   @override
-  Future<bool> verifyLocalFileExists(DownloadTaskRecord task) async {
-    return existingFileIds.contains(task.contentId);
+  Future<bool> verifyLocalFileExists(DownloadTaskRecord task) {
+    verifyCallsById[task.contentId] =
+        (verifyCallsById[task.contentId] ?? 0) + 1;
+    final handler = onVerify;
+    if (handler != null) {
+      return handler(task);
+    }
+    return Future<bool>.value(existingFileIds.contains(task.contentId));
   }
 
   @override

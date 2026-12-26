@@ -63,11 +63,11 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     with WidgetsBindingObserver {
   DownloadsTab _selectedTab = DownloadsTab.active;
 
-  // Caches `verifyLocalFileExists` results per `(contentId, file signature)` so
-  // scrolling and live progress ticks never hammer filesystem checks.
+  // Monotonic generation token so invalidations (resume/refresh) cleanly
+  // supersede in-flight checks without blocking a fresh verification pass.
+  int _verificationEpoch = 0;
   final Map<String, bool> _fileExistsCache = <String, bool>{};
-  final Map<String, String> _fileCheckSignature = <String, String>{};
-  final Set<String> _pendingFileChecks = <String>{};
+  final Map<String, String> _verifiedOrInFlightKey = <String, String>{};
 
   @override
   void initState() {
@@ -89,8 +89,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     }
   }
 
+  String _buildCheckKey(DownloadTaskRecord task, [int? epoch]) {
+    final activeEpoch = epoch ?? _verificationEpoch;
+    final signature =
+        '${task.localFilePath ?? ''}|${task.sharedStoragePath ?? ''}|${task.updatedAtEpochMs}';
+    return '$signature#$activeEpoch';
+  }
+
   void _invalidateAndRecheckCompleted() {
-    _fileCheckSignature.clear();
+    _verificationEpoch++;
     final tasks = ref.read(downloadsListProvider).value;
     if (tasks != null) {
       _scheduleFileChecks(tasks);
@@ -106,20 +113,16 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
         continue;
       }
       activeCompletedIds.add(task.contentId);
-      final signature =
-          '${task.localFilePath ?? ''}|${task.sharedStoragePath ?? ''}|${task.updatedAtEpochMs}';
-      if (_fileCheckSignature[task.contentId] == signature ||
-          _pendingFileChecks.contains(task.contentId)) {
+      final key = _buildCheckKey(task);
+      if (_verifiedOrInFlightKey[task.contentId] == key) {
         continue;
       }
 
-      _fileCheckSignature[task.contentId] = signature;
-      _pendingFileChecks.add(task.contentId);
+      _verifiedOrInFlightKey[task.contentId] = key;
 
       unawaited(
         downloadRepo.verifyLocalFileExists(task).then((exists) {
-          _pendingFileChecks.remove(task.contentId);
-          if (!mounted || _fileCheckSignature[task.contentId] != signature) {
+          if (!mounted || _verifiedOrInFlightKey[task.contentId] != key) {
             return;
           }
           if (_fileExistsCache[task.contentId] != exists) {
@@ -128,8 +131,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
             });
           }
         }).catchError((Object _) {
-          _pendingFileChecks.remove(task.contentId);
-          if (!mounted || _fileCheckSignature[task.contentId] != signature) {
+          if (!mounted || _verifiedOrInFlightKey[task.contentId] != key) {
             return;
           }
           if (_fileExistsCache[task.contentId] != false) {
@@ -142,7 +144,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     }
 
     _fileExistsCache.removeWhere((id, _) => !activeCompletedIds.contains(id));
-    _fileCheckSignature
+    _verifiedOrInFlightKey
         .removeWhere((id, _) => !activeCompletedIds.contains(id));
   }
 
@@ -217,16 +219,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   }
 
   Future<void> _handleDeleteCompleted(DownloadTaskRecord task) async {
+    final downloadRepo = ref.read(downloadRepositoryProvider);
     final result = await _showDeleteCompletedDialog(context, task.title);
     if (result == null || !mounted) {
       return;
     }
 
     _fileExistsCache.remove(task.contentId);
-    _fileCheckSignature.remove(task.contentId);
-    await ref
-        .read(downloadRepositoryProvider)
-        .delete(task.contentId, deleteLocalFile: result);
+    _verifiedOrInFlightKey.remove(task.contentId);
+    await downloadRepo.delete(task.contentId, deleteLocalFile: result);
     if (mounted) {
       showAdaptiveFeedback(
         context,
@@ -237,7 +238,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
   Future<void> _handleRetry(String contentId) async {
     _fileExistsCache.remove(contentId);
-    _fileCheckSignature.remove(contentId);
+    _verifiedOrInFlightKey.remove(contentId);
     await ref.read(downloadRepositoryProvider).retry(contentId);
   }
 
@@ -382,14 +383,31 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
     return AdaptiveRefreshScrollView(
       onRefresh: () async {
-        _fileCheckSignature.clear();
+        final refreshEpoch = ++_verificationEpoch;
         final repo = ref.read(downloadRepositoryProvider);
+        // Register every task key synchronously before awaiting so any rebuild
+        // mid-refresh does not kick off a duplicate verification pass.
+        final taskKeys = <String, String>{};
         for (final task in tasks) {
-          final exists = await repo.verifyLocalFileExists(task);
+          final key = _buildCheckKey(task, refreshEpoch);
+          taskKeys[task.contentId] = key;
+          _verifiedOrInFlightKey[task.contentId] = key;
+        }
+
+        for (final task in tasks) {
+          final key = taskKeys[task.contentId]!;
+          bool exists;
+          try {
+            exists = await repo.verifyLocalFileExists(task);
+          } catch (_) {
+            exists = false;
+          }
           if (!mounted) {
             return;
           }
-          _fileExistsCache[task.contentId] = exists;
+          if (_verifiedOrInFlightKey[task.contentId] == key) {
+            _fileExistsCache[task.contentId] = exists;
+          }
         }
         if (mounted) {
           setState(() {});

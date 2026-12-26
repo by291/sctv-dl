@@ -31,6 +31,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isClearingCache = false;
 
   Future<void> _selectThemeMode(ThemePreference current) async {
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final selected = await _showOptionPicker<ThemePreference>(
       context: context,
       title: '主题模式',
@@ -41,12 +42,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _PickerOption(value: ThemePreference.dark, label: '深色'),
       ],
     );
-    if (selected != null) {
-      await ref.read(preferencesRepositoryProvider).setThemeMode(selected);
+    if (!mounted || selected == null) {
+      return;
     }
+    await prefsRepo.setThemeMode(selected);
   }
 
   Future<void> _selectPlaybackSpeed(double current) async {
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final selected = await _showOptionPicker<double>(
       context: context,
       title: '默认倍速',
@@ -60,14 +63,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           )
           .toList(growable: false),
     );
-    if (selected != null) {
-      await ref
-          .read(preferencesRepositoryProvider)
-          .setDefaultPlaybackSpeed(selected);
+    if (!mounted || selected == null) {
+      return;
     }
+    await prefsRepo.setDefaultPlaybackSpeed(selected);
   }
 
   Future<void> _selectDownloadQuality(DownloadQuality current) async {
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final selected = await _showOptionPicker<DownloadQuality>(
       context: context,
       title: '默认下载画质',
@@ -77,11 +80,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _PickerOption(value: DownloadQuality.standard, label: '标清优先'),
       ],
     );
-    if (selected != null) {
-      await ref
-          .read(preferencesRepositoryProvider)
-          .setDefaultDownloadQuality(selected);
+    if (!mounted || selected == null) {
+      return;
     }
+    await prefsRepo.setDefaultDownloadQuality(selected);
   }
 
   Future<void> _clearCaches() async {
