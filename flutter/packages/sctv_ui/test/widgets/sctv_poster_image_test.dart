@@ -157,6 +157,67 @@ void main() {
           (containers[1].decoration as BoxDecoration).gradient! as LinearGradient;
       expect(firstGradient.colors, equals(secondGradient.colors));
     });
+
+    testWidgets('fallback avoids vertical overflow on compact 16:9 thumbnails', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SctvTheme.dark(),
+          home: const Scaffold(
+            body: Column(
+              children: <Widget>[
+                SizedBox(
+                  width: 80,
+                  height: 45,
+                  child: SctvPosterImage(
+                    imageUrl: null,
+                    fallbackSeed: 'compact-80',
+                    fallbackLabel: '四川新闻联播',
+                  ),
+                ),
+                SizedBox(
+                  width: 96,
+                  height: 54,
+                  child: SctvPosterImage(
+                    imageUrl: null,
+                    fallbackSeed: 'compact-96',
+                    fallbackLabel: '四川新闻联播',
+                  ),
+                ),
+                SizedBox(
+                  width: 112,
+                  height: 63,
+                  child: SctvPosterImage(
+                    imageUrl: null,
+                    fallbackSeed: 'compact-112',
+                    fallbackLabel: '四川新闻联播',
+                  ),
+                ),
+                SizedBox(
+                  width: 160,
+                  height: 90,
+                  child: SctvPosterImage(
+                    imageUrl: null,
+                    fallbackSeed: 'regular-160',
+                    fallbackLabel: '四川新闻联播',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey<String>('sctv-poster-fallback')),
+        findsNWidgets(4),
+      );
+      // Only the standard 160x90 poster renders the label; compact thumbnails
+      // display the icon cleanly without overflowing.
+      expect(find.text('四川新闻联播'), findsOneWidget);
+    });
   });
 
   group('Shared widgets', () {

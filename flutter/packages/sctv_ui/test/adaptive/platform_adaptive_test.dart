@@ -184,6 +184,88 @@ void main() {
         await tester.pumpAndSettle();
       }
     });
+
+    testWidgets('showAdaptiveModalSheet respects keyboard inset on Android', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SctvTheme.light().copyWith(platform: TargetPlatform.android),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              viewInsets: const EdgeInsets.only(bottom: 300),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  showAdaptiveModalSheet<void>(
+                    context,
+                    title: '搜索',
+                    builder: (_) => const SizedBox(
+                      height: 80,
+                      child: Center(child: Text('Sheet Input')),
+                    ),
+                  );
+                },
+                child: const Text('Open Android Sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Android Sheet'));
+      await tester.pumpAndSettle();
+
+      // Default test surface height is 600; with 300px keyboard inset, sheet
+      // content must remain strictly above y = 300.
+      final sheetBottom = tester.getBottomLeft(find.text('Sheet Input')).dy;
+      expect(sheetBottom, lessThanOrEqualTo(300));
+    });
+
+    testWidgets('showAdaptiveModalSheet caps tall content below status bar on iOS', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: const EdgeInsets.only(top: 59, bottom: 34),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  showAdaptiveModalSheet<void>(
+                    context,
+                    title: '历史日历',
+                    builder: (_) => const SingleChildScrollView(
+                      child: SizedBox(height: 2000),
+                    ),
+                  );
+                },
+                child: const Text('Open iOS Sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open iOS Sheet'));
+      await tester.pumpAndSettle();
+
+      final sheetRect = tester.getRect(
+        find.byKey(const ValueKey<String>('adaptive-sheet-surface')),
+      );
+      expect(sheetRect.top, greaterThanOrEqualTo(59));
+      expect(sheetRect.height, lessThanOrEqualTo(600 * 0.9));
+    });
   });
 
   group('Adaptive scroll physics & refresh', () {
@@ -257,6 +339,34 @@ void main() {
       );
       expect(find.byType(RefreshIndicator), findsOneWidget);
       expect(find.byType(CupertinoSliverRefreshControl), findsNothing);
+    });
+
+    testWidgets('AdaptiveRefreshScrollView triggers refresh on a short Android list', (
+      tester,
+    ) async {
+      var refreshed = false;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: AdaptiveRefreshScrollView(
+            onRefresh: () async {
+              refreshed = true;
+            },
+            slivers: const <Widget>[
+              SliverToBoxAdapter(
+                child: SizedBox(height: 48, child: Text('Short Item')),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      await tester.fling(find.text('Short Item'), const Offset(0, 300), 1000);
+      await tester.pumpAndSettle();
+
+      expect(refreshed, isTrue);
     });
   });
 

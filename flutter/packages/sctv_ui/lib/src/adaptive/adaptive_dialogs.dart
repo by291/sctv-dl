@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -83,43 +85,59 @@ Future<T?> showAdaptiveModalSheet<T>(
     return showCupertinoModalPopup<T>(
       context: context,
       builder: (sheetContext) {
+        final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+        final topPadding = MediaQuery.paddingOf(sheetContext).top;
         final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+        final maxSheetHeight = math.max(
+          0.0,
+          math.min(
+            screenHeight - topPadding - bottomInset,
+            screenHeight * 0.9,
+          ),
+        );
+
         return Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          child: Material(
-            color: theme.cardColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            clipBehavior: Clip.antiAlias,
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: extraColors.dividerHairline,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  if (title != null) ...<Widget>[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                      child: Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+          padding: EdgeInsets.only(top: topPadding, bottom: bottomInset),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxSheetHeight),
+            child: Material(
+              key: const ValueKey<String>('adaptive-sheet-surface'),
+              color: theme.cardColor,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: extraColors.dividerHairline,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    Divider(height: 1, color: extraColors.dividerHairline),
-                  ] else
-                    const SizedBox(height: 8),
-                  Flexible(child: builder(sheetContext)),
-                ],
+                    if (title != null) ...<Widget>[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                        child: Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Divider(height: 1, color: extraColors.dividerHairline),
+                    ] else
+                      const SizedBox(height: 8),
+                    Flexible(child: builder(sheetContext)),
+                  ],
+                ),
               ),
             ),
           ),
@@ -135,26 +153,44 @@ Future<T?> showAdaptiveModalSheet<T>(
     isScrollControlled: true,
     backgroundColor: theme.cardColor,
     builder: (sheetContext) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (title != null) ...<Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+      final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+      final topPadding = MediaQuery.paddingOf(sheetContext).top;
+      final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+      final maxSheetHeight = math.max(
+        0.0,
+        math.min(
+          screenHeight - topPadding - bottomInset,
+          screenHeight * 0.9,
+        ),
+      );
+
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: ConstrainedBox(
+          key: const ValueKey<String>('adaptive-sheet-surface'),
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (title != null) ...<Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Divider(height: 1, color: extraColors.dividerHairline),
-          ],
-          Flexible(child: builder(sheetContext)),
-        ],
+                Divider(height: 1, color: extraColors.dividerHairline),
+              ],
+              Flexible(child: builder(sheetContext)),
+            ],
+          ),
+        ),
       );
     },
   );

@@ -142,35 +142,62 @@ class _PosterFallback extends StatelessWidget {
             colors: colors,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  Icons.live_tv_rounded,
-                  size: 22,
-                  color: Colors.white.withValues(alpha: 0.72),
-                ),
-                if (label != null && label!.trim().isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    label!.trim(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      height: 1.25,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final showLabel = constraints.maxHeight >= 64 &&
+                label != null &&
+                label!.trim().isNotEmpty;
+            final iconSize = constraints.maxHeight < 36
+                ? 14.0
+                : constraints.maxHeight < 64
+                    ? 18.0
+                    : 22.0;
+            final verticalPadding = constraints.maxHeight < 64 ? 4.0 : 8.0;
+            final horizontalPadding = constraints.maxWidth < 80 ? 6.0 : 10.0;
+
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+                vertical: verticalPadding,
+              ),
+              child: Center(
+                child: showLabel
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.live_tv_rounded,
+                            size: iconSize,
+                            color: Colors.white.withValues(alpha: 0.72),
+                          ),
+                          const SizedBox(height: 6),
+                          Flexible(
+                            child: Text(
+                              label!.trim(),
+                              maxLines: constraints.maxHeight < 88 ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Icon(
+                          Icons.live_tv_rounded,
+                          size: iconSize,
+                          color: Colors.white.withValues(alpha: 0.72),
+                        ),
+                      ),
+              ),
+            );
+          },
         ),
       ),
     );

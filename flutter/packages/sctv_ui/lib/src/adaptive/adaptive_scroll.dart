@@ -44,7 +44,12 @@ class AdaptiveRefreshScrollView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final physics = adaptiveScrollPhysics(context);
+    // Always layer atop AlwaysScrollableScrollPhysics so pull-to-refresh works
+    // on short or empty lists on both iOS and Android.
+    final physics = adaptiveScrollPhysics(
+      context,
+      parent: const AlwaysScrollableScrollPhysics(),
+    );
 
     if (isCupertinoPlatform(context)) {
       return CustomScrollView(
