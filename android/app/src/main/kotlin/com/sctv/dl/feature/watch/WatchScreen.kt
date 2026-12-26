@@ -101,13 +101,13 @@ fun WatchScreen(
     onEnterPip: () -> Unit = {},
     onEnsureNotificationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
-    viewModel: WatchViewModel = hiltViewModel(),
+    viewModel: WatchViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadTasksByContentId by viewModel.downloadTasksByContentId.collectAsStateWithLifecycle()
-    val player by viewModel.playerFlow.collectAsStateWithLifecycle()
+    val player by viewModel.playback.playerFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Pure UI presentation toggles stay scoped locally to WatchScreen instead of WatchViewModel.
@@ -137,16 +137,16 @@ fun WatchScreen(
     }
 
     LaunchedEffect(viewModel) {
-        viewModel.playbackEvents.collect { event ->
+        viewModel.playback.playbackEvents.collect { event ->
             when (event) {
                 is PlaybackEvent.ResumedFrom -> {
                     val result = snackbarHostState.showSnackbar(
                         message = "已从 ${formatDurationMs(event.positionMs)} 恢复播放",
                         actionLabel = "从头播放",
-                        duration = SnackbarDuration.Long,
+                        duration = SnackbarDuration.Long
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.restartFromBeginning()
+                        viewModel.playback.restartFromBeginning()
                     }
                 }
 
@@ -177,8 +177,8 @@ fun WatchScreen(
         latestOnUpdatePipState(
             PipState(
                 isAutoPipEnabled = isAutoPipEnabled,
-                videoSourceRect = videoSourceRectFlow.value,
-            ),
+                videoSourceRect = videoSourceRectFlow.value
+            )
         )
     }
     LaunchedEffect(videoSourceRectFlow) {
@@ -188,8 +188,8 @@ fun WatchScreen(
             latestOnUpdatePipState(
                 PipState(
                     isAutoPipEnabled = latestIsAutoPipEnabled,
-                    videoSourceRect = rect,
-                ),
+                    videoSourceRect = rect
+                )
             )
         }
     }
@@ -218,7 +218,7 @@ fun WatchScreen(
     }
 
     BackHandler(
-        enabled = !isInPipMode && (isFullscreen || isEpisodesDrawerOpen || uiState.isBatchMode),
+        enabled = !isInPipMode && (isFullscreen || isEpisodesDrawerOpen || uiState.isBatchMode)
     ) {
         when {
             isFullscreen -> {
@@ -227,6 +227,7 @@ fun WatchScreen(
             }
 
             isEpisodesDrawerOpen -> isEpisodesDrawerOpen = false
+
             uiState.isBatchMode -> viewModel.exitBatchMode()
         }
     }
@@ -257,7 +258,7 @@ fun WatchScreen(
                 context = context,
                 title = title,
                 localMediaStoreUri = localUri,
-                remoteFallbackText = fallbackText,
+                remoteFallbackText = fallbackText
             )
             if (!launched) {
                 snackbarHostState.showSnackbar("无法分享该视频")
@@ -277,8 +278,8 @@ fun WatchScreen(
         latestOnUpdatePipState(
             PipState(
                 isAutoPipEnabled = uiState.playbackState.currentItem != null,
-                videoSourceRect = videoSourceRectFlow.value,
-            ),
+                videoSourceRect = videoSourceRectFlow.value
+            )
         )
         onEnterPip()
     }
@@ -289,7 +290,7 @@ fun WatchScreen(
             bounds.left.toInt(),
             bounds.top.toInt(),
             bounds.right.toInt(),
-            bounds.bottom.toInt(),
+            bounds.bottom.toInt()
         )
         if (!rect.isEmpty && rect != videoSourceRectFlow.value) {
             videoSourceRectFlow.value = rect
@@ -300,7 +301,7 @@ fun WatchScreen(
         SctvVideoPlayer(
             player = player,
             state = uiState.playbackState,
-            progressFlow = viewModel.playbackProgress,
+            progressFlow = viewModel.playback.playbackProgress,
             isLandscapeFullscreen = isFullscreen,
             isInPipMode = isInPipMode,
             onBack = exitWatch,
@@ -309,16 +310,19 @@ fun WatchScreen(
             onOpenPortraitMenu = { isSettingsSheetOpen = true },
             onOpenEpisodesDrawer = { isEpisodesDrawerOpen = true },
             onDownloadCurrent = triggerDownloadCurrent,
-            onSelectQuality = viewModel::selectQuality,
-            onSelectSpeed = viewModel::selectSpeed,
-            onToggleAutoPlayNext = { viewModel.setAutoPlayNext(!uiState.playbackState.autoPlayNext) },
-            onNext = viewModel::playNext,
-            onRetry = viewModel::retryCurrent,
-            onTogglePlayPause = viewModel::togglePlayPause,
-            onSeekTo = viewModel::seekTo,
-            onSeekBy = viewModel::seekBy,
-            onTempSpeedChange = viewModel::setTemporarySpeed,
-            modifier = playerModifier.then(playerBoundsModifier),
+            onSelectQuality = { quality -> viewModel.launchPlayback { switchQuality(quality) } },
+            onSelectSpeed = { speed -> viewModel.launchPlayback { setSpeed(speed) } },
+            onToggleAutoPlayNext = {
+                val next = !uiState.playbackState.autoPlayNext
+                viewModel.launchPlayback { setAutoPlayNext(next) }
+            },
+            onNext = { viewModel.launchPlayback { playNext() } },
+            onRetry = { viewModel.launchPlayback { retryCurrent() } },
+            onTogglePlayPause = viewModel.playback::togglePlayPause,
+            onSeekTo = viewModel.playback::seekTo,
+            onSeekBy = viewModel.playback::seekBy,
+            onTempSpeedChange = viewModel.playback::setTemporarySpeed,
+            modifier = playerModifier.then(playerBoundsModifier)
         )
     }
 
@@ -331,7 +335,7 @@ fun WatchScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(SctvTheme.extraColors.cinemaStage),
+                .background(SctvTheme.extraColors.cinemaStage)
         ) {
             renderPlayer(Modifier.fillMaxSize())
             LandscapeEpisodesDrawer(
@@ -343,7 +347,7 @@ fun WatchScreen(
                 downloadTasksByContentId = downloadTasksByContentId,
                 onSelectOnlineEpisode = viewModel::selectEpisode,
                 onSelectOfflineContent = viewModel::playOfflineContent,
-                onDismiss = { isEpisodesDrawerOpen = false },
+                onDismiss = { isEpisodesDrawerOpen = false }
             )
         }
         return
@@ -356,12 +360,12 @@ fun WatchScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             WatchAdaptiveBody(
                 isExpanded = isExpanded,
@@ -374,7 +378,7 @@ fun WatchScreen(
                 onShareCurrent = shareCurrent,
                 onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
                 onOpenCalendar = { isCalendarOpen = true },
-                viewModel = viewModel,
+                viewModel = viewModel
             )
 
             BatchSelectionBar(
@@ -385,7 +389,7 @@ fun WatchScreen(
                     onEnsureNotificationPermission()
                     viewModel.downloadSelected()
                 },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
@@ -396,10 +400,10 @@ fun WatchScreen(
             activeDateId = uiState.activeDateId,
             activeCalendarDate = uiState.activeCalendarDate,
             onSelectEdition = { dateId ->
-                viewModel.selectEdition(dateId)
+                viewModel.selectDate(dateId)
                 isCalendarOpen = false
             },
-            onDismiss = { isCalendarOpen = false },
+            onDismiss = { isCalendarOpen = false }
         )
     }
 
@@ -407,11 +411,11 @@ fun WatchScreen(
         PlaybackSettingsSheet(
             playbackState = uiState.playbackState,
             isOfflineMode = uiState.isOfflineMode,
-            onSelectQuality = viewModel::selectQuality,
-            onSelectSpeed = viewModel::selectSpeed,
-            onToggleAutoPlay = viewModel::setAutoPlay,
-            onToggleAutoPlayNext = viewModel::setAutoPlayNext,
-            onDismiss = { isSettingsSheetOpen = false },
+            onSelectQuality = { quality -> viewModel.launchPlayback { switchQuality(quality) } },
+            onSelectSpeed = { speed -> viewModel.launchPlayback { setSpeed(speed) } },
+            onToggleAutoPlay = { enabled -> viewModel.launchPlayback { setAutoPlay(enabled) } },
+            onToggleAutoPlayNext = { enabled -> viewModel.launchPlayback { setAutoPlayNext(enabled) } },
+            onDismiss = { isSettingsSheetOpen = false }
         )
     }
 }
@@ -432,7 +436,7 @@ private fun WatchAdaptiveBody(
     onShareCurrent: () -> Unit,
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
     onOpenCalendar: () -> Unit,
-    viewModel: WatchViewModel,
+    viewModel: WatchViewModel
 ) {
     if (isExpanded) {
         Row(
@@ -440,14 +444,14 @@ private fun WatchAdaptiveBody(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             LazyColumn(
                 modifier = Modifier
                     .weight(1.35f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 item(key = "expanded_player", contentType = "expanded_player") {
                     Box(
@@ -455,7 +459,7 @@ private fun WatchAdaptiveBody(
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(SctvTheme.extraColors.cinemaStage),
+                            .background(SctvTheme.extraColors.cinemaStage)
                     ) {
                         renderPlayer(Modifier.fillMaxSize())
                     }
@@ -468,7 +472,7 @@ private fun WatchAdaptiveBody(
                     onToggleBookmarkCurrent = onToggleBookmarkCurrent,
                     onShareCurrent = onShareCurrent,
                     onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
-                    onRetryOnline = viewModel::retryOnlineLoad,
+                    onRetryOnline = viewModel::retryOnlineLoad
                 )
             }
 
@@ -477,13 +481,13 @@ private fun WatchAdaptiveBody(
                     .weight(1f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = if (uiState.isBatchMode) 96.dp else 24.dp),
+                contentPadding = PaddingValues(bottom = if (uiState.isBatchMode) 96.dp else 24.dp)
             ) {
                 watchSecondaryListItems(
                     uiState = uiState,
                     downloadTasksByContentId = downloadTasksByContentId,
                     onOpenCalendar = onOpenCalendar,
-                    viewModel = viewModel,
+                    viewModel = viewModel
                 )
             }
         }
@@ -493,12 +497,12 @@ private fun WatchAdaptiveBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SctvTheme.extraColors.cinemaStage)
-                    .statusBarsPadding(),
+                    .statusBarsPadding()
             ) {
                 renderPlayer(
                     Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f),
+                        .aspectRatio(16f / 9f)
                 )
             }
 
@@ -510,9 +514,9 @@ private fun WatchAdaptiveBody(
                     start = 16.dp,
                     end = 16.dp,
                     top = 14.dp,
-                    bottom = if (uiState.isBatchMode) 96.dp else 28.dp,
+                    bottom = if (uiState.isBatchMode) 96.dp else 28.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 watchMetadataItems(
                     uiState = uiState,
@@ -521,7 +525,7 @@ private fun WatchAdaptiveBody(
                     onToggleBookmarkCurrent = onToggleBookmarkCurrent,
                     onShareCurrent = onShareCurrent,
                     onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
-                    onRetryOnline = viewModel::retryOnlineLoad,
+                    onRetryOnline = viewModel::retryOnlineLoad
                 )
 
                 item(key = "compact_divider", contentType = "divider") {
@@ -532,7 +536,7 @@ private fun WatchAdaptiveBody(
                     uiState = uiState,
                     downloadTasksByContentId = downloadTasksByContentId,
                     onOpenCalendar = onOpenCalendar,
-                    viewModel = viewModel,
+                    viewModel = viewModel
                 )
             }
         }
@@ -546,14 +550,14 @@ private fun LazyListScope.watchMetadataItems(
     onToggleBookmarkCurrent: () -> Unit,
     onShareCurrent: () -> Unit,
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
-    onRetryOnline: () -> Unit,
+    onRetryOnline: () -> Unit
 ) {
     if (uiState.isOfflineMode) {
         item(key = "offline_meta", contentType = "offline_meta") {
             OfflineClipMetadataSection(
                 task = uiState.activeOfflineTask,
                 onShare = onShareCurrent,
-                onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
+                onSwitchToOnlineProgramme = onSwitchToOnlineProgramme
             )
         }
     } else {
@@ -569,7 +573,7 @@ private fun LazyListScope.watchMetadataItems(
                 currentDownloadTask = currentDownloadTask,
                 onDownloadCurrent = onDownloadCurrent,
                 onToggleBookmarkCurrent = onToggleBookmarkCurrent,
-                onShareCurrent = onShareCurrent,
+                onShareCurrent = onShareCurrent
             )
         }
     }
@@ -579,7 +583,7 @@ private fun LazyListScope.watchSecondaryListItems(
     uiState: WatchUiState,
     downloadTasksByContentId: Map<String, DownloadTask>,
     onOpenCalendar: () -> Unit,
-    viewModel: WatchViewModel,
+    viewModel: WatchViewModel
 ) {
     if (uiState.isOfflineMode) {
         item(key = "offline_header", contentType = "section_header") {
@@ -591,19 +595,19 @@ private fun LazyListScope.watchSecondaryListItems(
                 StateMessageView(
                     title = uiState.contentsError ?: "暂无已下载视频",
                     icon = Icons.Rounded.CloudOff,
-                    compact = true,
+                    compact = true
                 )
             }
         } else {
             itemsIndexed(
                 items = uiState.offlineTasks,
                 key = { _, task -> task.contentId },
-                contentType = { _, _ -> "offline_queue_row" },
+                contentType = { _, _ -> "offline_queue_row" }
             ) { _, task ->
                 OfflineQueueRow(
                     task = task,
                     isActive = task.contentId == uiState.scopedCurrentItem?.content?.id,
-                    onClick = { viewModel.playOfflineContent(task.contentId) },
+                    onClick = { viewModel.playOfflineContent(task.contentId) }
                 )
             }
         }
@@ -612,7 +616,7 @@ private fun LazyListScope.watchSecondaryListItems(
             OnlineDateNavigatorBlock(
                 uiState = uiState,
                 onOpenCalendar = onOpenCalendar,
-                viewModel = viewModel,
+                viewModel = viewModel
             )
         }
 
@@ -624,30 +628,26 @@ private fun LazyListScope.watchSecondaryListItems(
                 isAllPlayableSelected = uiState.isAllPlayableSelected,
                 onEnterBatchMode = { viewModel.enterBatchMode() },
                 onToggleSelectAllPlayable = viewModel::toggleSelectAllPlayable,
-                onExitBatchMode = viewModel::exitBatchMode,
+                onExitBatchMode = viewModel::exitBatchMode
             )
         }
 
         onlineEpisodeListItems(
             uiState = uiState,
             downloadTasksByContentId = downloadTasksByContentId,
-            viewModel = viewModel,
+            viewModel = viewModel
         )
     }
 }
 
 @Composable
-private fun OnlineDateNavigatorBlock(
-    uiState: WatchUiState,
-    onOpenCalendar: () -> Unit,
-    viewModel: WatchViewModel,
-) {
+private fun OnlineDateNavigatorBlock(uiState: WatchUiState, onOpenCalendar: () -> Unit, viewModel: WatchViewModel) {
     when {
         uiState.isDatesLoading -> ShimmerBox(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp),
-            cornerRadius = 21.dp,
+            cornerRadius = 21.dp
         )
 
         uiState.datesError != null -> StateMessageView(
@@ -655,7 +655,7 @@ private fun OnlineDateNavigatorBlock(
             icon = Icons.Rounded.CloudOff,
             actionLabel = "重试",
             onAction = viewModel::retryOnlineLoad,
-            compact = true,
+            compact = true
         )
 
         else -> DateNavigatorBar(
@@ -668,7 +668,7 @@ private fun OnlineDateNavigatorBlock(
             onPreviousClick = viewModel::stepToPreviousDate,
             onNextClick = viewModel::stepToNextDate,
             onOpenCalendar = onOpenCalendar,
-            onSelectEdition = viewModel::selectEdition,
+            onSelectEdition = viewModel::selectDate
         )
     }
 }
@@ -676,14 +676,14 @@ private fun OnlineDateNavigatorBlock(
 private fun LazyListScope.onlineEpisodeListItems(
     uiState: WatchUiState,
     downloadTasksByContentId: Map<String, DownloadTask>,
-    viewModel: WatchViewModel,
+    viewModel: WatchViewModel
 ) {
     when {
         uiState.isContentsLoading -> {
             items(
                 count = 4,
                 key = { index -> "shimmer_ep_$index" },
-                contentType = { "episode_shimmer" },
+                contentType = { "episode_shimmer" }
             ) {
                 ShimmerBox(
                     modifier = Modifier
@@ -692,9 +692,9 @@ private fun LazyListScope.onlineEpisodeListItems(
                         .animateItem(
                             fadeInSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing),
                             fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
-                            placementSpec = SctvMotion.spatialSpring(),
+                            placementSpec = SctvMotion.spatialSpring()
                         ),
-                    cornerRadius = 12.dp,
+                    cornerRadius = 12.dp
                 )
             }
         }
@@ -706,12 +706,13 @@ private fun LazyListScope.onlineEpisodeListItems(
                     icon = Icons.Rounded.CloudOff,
                     actionLabel = "重试",
                     onAction = viewModel::retryContents,
-                    compact = true,
+                    compact = true
                 )
             }
         }
 
-        uiState.contents.isEmpty() && !uiState.isDatesLoading && uiState.datesError == null && uiState.offlineNotice == null -> {
+        uiState.contents.isEmpty() && !uiState.isDatesLoading && uiState.datesError == null &&
+            uiState.offlineNotice == null -> {
             item(key = "contents_empty", contentType = "state_message") {
                 StateMessageView(title = "该期暂无节目内容", compact = true)
             }
@@ -721,7 +722,7 @@ private fun LazyListScope.onlineEpisodeListItems(
             itemsIndexed(
                 items = uiState.contents,
                 key = { _, content -> content.id },
-                contentType = { _, _ -> "episode_row" },
+                contentType = { _, _ -> "episode_row" }
             ) { _, content ->
                 EpisodeListRow(
                     content = content,
@@ -735,8 +736,8 @@ private fun LazyListScope.onlineEpisodeListItems(
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(durationMillis = 220, easing = LinearOutSlowInEasing),
                         fadeOutSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
-                        placementSpec = SctvMotion.spatialSpring(),
-                    ),
+                        placementSpec = SctvMotion.spatialSpring()
+                    )
                 )
             }
         }

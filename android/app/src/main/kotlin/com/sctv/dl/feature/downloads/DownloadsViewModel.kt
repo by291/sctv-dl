@@ -2,38 +2,28 @@ package com.sctv.dl.feature.downloads
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sctv.dl.core.data.media.LocalDownloadAvailabilityStore
 import com.sctv.dl.core.data.repository.DownloadRepository
 import com.sctv.dl.core.media.download.SctvDownloadManager
-import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
-import com.sctv.dl.core.model.ProgrammeContent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 /**
  * Completed download record paired with the latest local `MediaStore` readability probe result.
  */
-data class CompletedDownloadItem(
-    val task: DownloadTask,
-    val isFileMissing: Boolean,
-)
+data class CompletedDownloadItem(val task: DownloadTask, val isFileMissing: Boolean)
 
 /**
  * Immutable UI snapshot consumed by [DownloadsScreen].
@@ -41,7 +31,7 @@ data class CompletedDownloadItem(
 data class DownloadsUiState(
     val isLoaded: Boolean = false,
     val activeTasks: List<DownloadTask> = emptyList(),
-    val completedTasks: List<CompletedDownloadItem> = emptyList(),
+    val completedTasks: List<CompletedDownloadItem> = emptyList()
 ) {
     /** Whether at least one queued or active transfer can be paused in bulk. */
     val canPauseAll: Boolean
@@ -55,101 +45,51 @@ data class DownloadsUiState(
 }
 
 /**
- * State holder for the Downloads screen.
+ * State holder for the Downloads (`下载管理`) screen.
  *
- * Splits persisted download tasks into active queue rows and completed offline videos, verifies
- * external `MediaStore` file existence without repeating IPC on unchanged URIs during progress
- * ticks, and coordinates pause/resume/cancel/retry/delete/redownload actions through
- * [SctvDownloadManager].
+ * Delegates MediaStore URI readability verification to the shared [LocalDownloadAvailabilityStore]
+ * (keeping Downloads and Watch consistent) and uses [SctvDownloadManager.redownload] so missing
+ * offline files refresh upstream stream URLs before re-enqueueing.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
-    private val downloadManager: SctvDownloadManager,
+    private val availabilityStore: LocalDownloadAvailabilityStore,
+    private val downloadManager: SctvDownloadManager
 ) : ViewModel() {
 
-    // Share the upstream Room stream while DownloadsScreen is subscribed (with a 5s rotation grace
-    // window) so hidden tabs stop churning Room queries during active background downloads.
-    private val allTasksFlow: SharedFlow<List<DownloadTask>> = downloadRepository.observeAllTasks()
-        .shareIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            replay = 1,
-        )
-
-    private val availabilityCache = mutableMapOf<String, Boolean>()
-    private val recheckNonceFlow = MutableStateFlow(0L)
-    private var lastHandledRecheckNonce = 0L
-
-    // Cold availability flow tied directly to `uiState`'s WhileSubscribed lifecycle so hidden tabs
-    // never keep `allTasksFlow` or Room alive in the background.
-    private val completedAvailabilityFlow: Flow<Map<String, Boolean>> = combine(
-        allTasksFlow
-            .map { tasks ->
-                tasks
-                    .asSequence()
-                    .filter { it.status == DownloadStatus.COMPLETED }
-                    .mapNotNull { it.mediaStoreUri?.takeIf(String::isNotBlank) }
-                    .toSet()
-            }
-            .distinctUntilChanged(),
-        recheckNonceFlow,
-    ) { uris, nonce ->
-        uris to nonce
-    }.transformLatest { (uris, nonce) ->
-        val forceRecheck = nonce != lastHandledRecheckNonce
-        lastHandledRecheckNonce = nonce
-
-        if (forceRecheck) {
-            availabilityCache.clear()
-        } else {
-            availabilityCache.keys.retainAll(uris)
-        }
-
-        val pendingUris = if (forceRecheck) {
-            uris
-        } else {
-            uris.filterNot(availabilityCache::containsKey)
-        }
-
-        if (pendingUris.isEmpty()) {
-            emit(availabilityCache.toMap())
-            return@transformLatest
-        }
-
-        // Emit cached availability immediately so the list renders without waiting on IO probes.
-        emit(availabilityCache.toMap())
-
-        for (uri in pendingUris) {
-            availabilityCache[uri] = downloadRepository.isLocalFileReadable(uri)
-        }
-        emit(availabilityCache.toMap())
-    }
-
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
 
     /** One-shot Chinese feedback messages for re-downloads, shares, and deletions. */
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
+
+    init {
+        // Probe newly discovered completed URIs once through the shared store without blocking UI.
+        viewModelScope.launch {
+            downloadRepository.observeCompletedTasks().collectLatest { completedTasks ->
+                availabilityStore.filterReadable(completedTasks = completedTasks, forceRecheck = false)
+            }
+        }
+    }
 
     /** Aggregated state feeding the `正在下载` and `已完成` segments. */
     val uiState: StateFlow<DownloadsUiState> = combine(
-        allTasksFlow,
-        completedAvailabilityFlow,
+        downloadRepository.observeAllTasks(),
+        availabilityStore.availabilityByUri
     ) { allTasks, availabilityMap ->
         val active = allTasks
             .filter { it.status != DownloadStatus.COMPLETED }
             .sortedWith(
                 compareBy<DownloadTask> { activeStatusPriority(it.status) }
                     .thenByDescending { it.createdAtEpochMs }
-                    .thenBy { it.contentId },
+                    .thenBy { it.contentId }
             )
 
         val completed = allTasks
             .filter { it.status == DownloadStatus.COMPLETED }
             .sortedWith(
                 compareByDescending<DownloadTask> { it.updatedAtEpochMs }
-                    .thenBy { it.contentId },
+                    .thenBy { it.contentId }
             )
             .map { task ->
                 val uri = task.mediaStoreUri?.takeIf(String::isNotBlank)
@@ -165,99 +105,68 @@ class DownloadsViewModel @Inject constructor(
         DownloadsUiState(
             isLoaded = true,
             activeTasks = active,
-            completedTasks = completed,
+            completedTasks = completed
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = DownloadsUiState(),
+        initialValue = DownloadsUiState()
     )
 
-    /**
-     * Re-probes every completed task's local `MediaStore` URI (for example, when returning from
-     * Gallery or Files where a user may have deleted the exported MP4).
-     */
+    /** Re-probes every completed task's local `MediaStore` URI via [LocalDownloadAvailabilityStore]. */
     fun refreshAvailability() {
-        // Avoid redundant cold-start IPC when initial completed URIs have not populated yet.
-        if (availabilityCache.isEmpty()) {
-            return
+        viewModelScope.launch {
+            val completedTasks = downloadRepository.observeCompletedTasks().first()
+            availabilityStore.filterReadable(completedTasks = completedTasks, forceRecheck = true)
         }
-        recheckNonceFlow.value += 1L
     }
 
-    /**
-     * Pauses a single queued or actively downloading task while keeping its partial `.part` file.
-     */
+    /** Pauses a single queued or actively downloading task while keeping its partial `.part` file. */
     fun pause(contentId: String) {
-        viewModelScope.launch {
-            downloadManager.pause(contentId)
-        }
+        viewModelScope.launch { downloadManager.pause(contentId) }
     }
 
-    /**
-     * Re-queues a paused task so WorkManager resumes from its staging `.part` file.
-     */
+    /** Re-queues a paused task so WorkManager resumes from its staging `.part` file. */
     fun resume(contentId: String) {
-        viewModelScope.launch {
-            downloadManager.resume(contentId)
-        }
+        viewModelScope.launch { downloadManager.resume(contentId) }
     }
 
-    /**
-     * Cancels a non-completed task and discards its staging `.part` file.
-     */
+    /** Cancels a non-completed task and discards its staging `.part` file. */
     fun cancel(contentId: String) {
-        viewModelScope.launch {
-            downloadManager.cancel(contentId)
-        }
+        viewModelScope.launch { downloadManager.cancel(contentId) }
     }
 
-    /**
-     * Retries a failed or canceled task.
-     */
+    /** Retries a failed or canceled task. */
     fun retry(contentId: String) {
-        viewModelScope.launch {
-            downloadManager.retry(contentId)
-        }
+        viewModelScope.launch { downloadManager.retry(contentId) }
     }
 
-    /**
-     * Pauses every queued or actively downloading task in the queue.
-     */
+    /** Pauses every queued or actively downloading task in the queue. */
     fun pauseAll() {
-        viewModelScope.launch {
-            downloadManager.pauseAll()
-        }
+        viewModelScope.launch { downloadManager.pauseAll() }
     }
 
-    /**
-     * Resumes every paused task and schedules the download queue worker.
-     */
+    /** Resumes every paused task and schedules the download queue worker. */
     fun resumeAll() {
-        viewModelScope.launch {
-            downloadManager.resumeAll()
-        }
+        viewModelScope.launch { downloadManager.resumeAll() }
     }
 
-    /**
-     * Removes a completed download row and optionally deletes its published `MediaStore` video.
-     */
+    /** Removes a completed download row and optionally deletes its published `MediaStore` video. */
     fun deleteCompleted(contentId: String, deleteLocalFile: Boolean) {
         viewModelScope.launch {
             downloadManager.deleteCompleted(
                 contentId = contentId,
-                deleteLocalFile = deleteLocalFile,
+                deleteLocalFile = deleteLocalFile
             )
-            _snackbarMessages.emit(
-                if (deleteLocalFile) "已删除记录及本地视频" else "已删除下载记录",
+            _snackbarMessages.trySend(
+                if (deleteLocalFile) "已删除记录及本地视频" else "已删除下载记录"
             )
         }
     }
 
     /**
-     * Re-downloads a completed item whose external file was removed by clearing the stale
-     * completed record first (since `enqueueSingle` intentionally skips `COMPLETED` rows) and
-     * re-enqueueing using the task's stored source URL and quality.
+     * Re-downloads a completed item whose external file was removed by delegating to
+     * [SctvDownloadManager.redownload], which refreshes upstream stream URLs first.
      */
     fun redownload(task: DownloadTask) {
         viewModelScope.launch {
@@ -266,47 +175,16 @@ class DownloadsViewModel @Inject constructor(
                 return@launch
             }
 
-            downloadManager.deleteCompleted(
-                contentId = task.contentId,
-                deleteLocalFile = false,
-            )
-
-            // Populate videoUrl so fallback always succeeds even if the user switched default
-            // quality preferences since the original download.
-            val content = ProgrammeContent(
-                id = task.contentId,
-                title = task.title,
-                coverUrl = task.coverUrl,
-                videoUrl = task.sourceUrl,
-                standardVideoUrl = if (task.quality == DownloadQuality.STANDARD) {
-                    task.sourceUrl
-                } else {
-                    null
-                },
-                pubTime = task.broadcastDate,
-                playable = true,
-            )
-
-            val enqueued = downloadManager.enqueueSingle(
-                programmeId = task.programmeId,
-                programmeName = task.programmeName,
-                dateId = task.dateId,
-                broadcastDate = task.broadcastDate,
-                content = content,
-            )
-            _snackbarMessages.emit(
-                if (enqueued) "已重新加入下载队列" else "无法重新下载该视频",
+            val enqueued = downloadManager.redownload(task.contentId)
+            _snackbarMessages.trySend(
+                if (enqueued) "已重新加入下载队列" else "无法重新下载该视频"
             )
         }
     }
 
-    /**
-     * Emits a non-blocking snackbar notification from UI helpers (such as failed share intents).
-     */
+    /** Emits a non-blocking snackbar notification from UI helpers (such as failed share intents). */
     fun notifyMessage(message: String) {
-        viewModelScope.launch {
-            _snackbarMessages.emit(message)
-        }
+        _snackbarMessages.trySend(message)
     }
 
     private fun activeStatusPriority(status: DownloadStatus): Int = when (status) {

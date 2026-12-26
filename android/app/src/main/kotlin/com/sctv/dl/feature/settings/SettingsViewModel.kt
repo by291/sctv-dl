@@ -18,13 +18,13 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,9 +41,7 @@ interface ImageCacheClearer {
  * Default [ImageCacheClearer] delegating to Coil 3's [SingletonImageLoader].
  */
 @Singleton
-class CoilImageCacheClearer @Inject constructor(
-    @ApplicationContext private val context: Context,
-) : ImageCacheClearer {
+class CoilImageCacheClearer @Inject constructor(@ApplicationContext private val context: Context) : ImageCacheClearer {
 
     override suspend fun clear() {
         val imageLoader = SingletonImageLoader.get(context)
@@ -67,15 +65,7 @@ abstract class SettingsModule {
 /**
  * Immutable UI snapshot consumed by [SettingsScreen].
  */
-data class SettingsUiState(
-    val preferences: UserPreferences = UserPreferences(),
-    val isClearingCache: Boolean = false,
-    val storageDirectoryLabel: String = STORAGE_DIRECTORY_LABEL,
-) {
-    companion object {
-        const val STORAGE_DIRECTORY_LABEL = "Movies/SCTV"
-    }
-}
+data class SettingsUiState(val preferences: UserPreferences = UserPreferences(), val isClearingCache: Boolean = false)
 
 /**
  * State holder for appearance, playback, download, and cache preferences.
@@ -84,77 +74,63 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val programmeRepository: ProgrammeRepository,
-    private val imageCacheClearer: ImageCacheClearer,
+    private val imageCacheClearer: ImageCacheClearer
 ) : ViewModel() {
 
     private val isClearingCacheFlow = MutableStateFlow(false)
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
 
     /** One-shot confirmation messages such as cache clearance results. */
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     /** Latest persisted user preferences paired with cache-clear progress state. */
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.preferences,
-        isClearingCacheFlow,
+        isClearingCacheFlow
     ) { preferences, isClearingCache ->
         SettingsUiState(
             preferences = preferences,
-            isClearingCache = isClearingCache,
+            isClearingCache = isClearingCache
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = SettingsUiState(),
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = SettingsUiState()
     )
 
     /** Persists the selected Material 3 appearance [mode]. */
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch {
-            preferencesRepository.setThemeMode(mode)
-        }
+        viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
     }
 
     /** Toggles between SCTV Crimson and Material You wallpaper-derived dynamic color. */
     fun setUseDynamicColor(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setUseDynamicColor(enabled)
-        }
+        viewModelScope.launch { preferencesRepository.setUseDynamicColor(enabled) }
     }
 
     /** Persists the default playback [speed] applied to newly opened episodes. */
     fun setDefaultPlaybackSpeed(speed: Float) {
-        viewModelScope.launch {
-            preferencesRepository.setDefaultPlaybackSpeed(speed)
-        }
+        viewModelScope.launch { preferencesRepository.setDefaultPlaybackSpeed(speed) }
     }
 
     /** Toggles whether opening or switching videos starts playback automatically. */
     fun setAutoPlay(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setAutoPlay(enabled)
-        }
+        viewModelScope.launch { preferencesRepository.setAutoPlay(enabled) }
     }
 
     /** Toggles automatic advance to the next episode on completion. */
     fun setAutoPlayNext(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setAutoPlayNext(enabled)
-        }
+        viewModelScope.launch { preferencesRepository.setAutoPlayNext(enabled) }
     }
 
     /** Persists the preferred MP4 stream [quality] for newly queued offline downloads. */
     fun setDefaultDownloadQuality(quality: DownloadQuality) {
-        viewModelScope.launch {
-            preferencesRepository.setDefaultDownloadQuality(quality)
-        }
+        viewModelScope.launch { preferencesRepository.setDefaultDownloadQuality(quality) }
     }
 
     /** Restricts offline downloads to unmetered Wi-Fi networks when [enabled] is `true`. */
     fun setWifiOnlyDownloads(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setWifiOnlyDownloads(enabled)
-        }
+        viewModelScope.launch { preferencesRepository.setWifiOnlyDownloads(enabled) }
     }
 
     /**
@@ -171,14 +147,14 @@ class SettingsViewModel @Inject constructor(
             try {
                 programmeRepository.clearMetadataCache()
                 imageCacheClearer.clear()
-                _snackbarMessages.emit("已清除缓存")
+                _snackbarMessages.trySend("已清除缓存")
             } finally {
                 isClearingCacheFlow.value = false
             }
         }
     }
 
-    companion object {
-        val SUPPORTED_PLAYBACK_SPEEDS: List<Float> = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
     }
 }

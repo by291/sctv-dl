@@ -1,17 +1,16 @@
 package com.sctv.dl.feature.search.engine
 
 import com.sctv.dl.core.model.CachedSearchClip
-
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
+import java.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 
 class QuickJumpEngineTest {
 
@@ -24,7 +23,7 @@ class QuickJumpEngineTest {
         Programme(id = "p4", name = "阳光政务", coverUrl = "https://img/p4.jpg"),
         Programme(id = "p5", name = "重庆观察", coverUrl = "https://img/p5.jpg"),
         Programme(id = "p6", name = "成都夜话", coverUrl = "https://img/p6.jpg"),
-        Programme(id = "p7", name = "四川观察", coverUrl = "https://img/p7.jpg"),
+        Programme(id = "p7", name = "四川观察", coverUrl = "https://img/p7.jpg")
     )
 
     private fun historyEntry(
@@ -34,7 +33,7 @@ class QuickJumpEngineTest {
         title: String = "头条新闻",
         broadcastDate: String? = "2026-12-24",
         positionMs: Long = 30_000L,
-        durationMs: Long = 120_000L,
+        durationMs: Long = 120_000L
     ) = WatchHistoryEntry(
         contentId = contentId,
         programmeId = programmeId,
@@ -45,7 +44,7 @@ class QuickJumpEngineTest {
         coverUrl = "https://img/$contentId.jpg",
         positionMs = positionMs,
         durationMs = durationMs,
-        watchedAtEpochMs = 1_700_000_000_000L,
+        watchedAtEpochMs = 1_700_000_000_000L
     )
 
     private fun savedEntry(
@@ -53,7 +52,7 @@ class QuickJumpEngineTest {
         programmeId: String = "p1",
         programmeName: String = "四川新闻联播",
         title: String = "收藏头条",
-        broadcastDate: String? = "2026-12-24",
+        broadcastDate: String? = "2026-12-24"
     ) = SavedVideoEntry(
         contentId = contentId,
         programmeId = programmeId,
@@ -62,7 +61,7 @@ class QuickJumpEngineTest {
         broadcastDate = broadcastDate,
         title = title,
         coverUrl = "https://img/$contentId.jpg",
-        savedAtMs = 1_700_000_500_000L,
+        savedAtMs = 1_700_000_500_000L
     )
 
     private fun cachedClip(
@@ -72,7 +71,7 @@ class QuickJumpEngineTest {
         programmeName: String = "四川新闻联播",
         dateId: String = "d1",
         broadcastDate: String? = "2026-12-25",
-        playable: Boolean = true,
+        playable: Boolean = true
     ) = CachedSearchClip(
         programmeId = programmeId,
         programmeName = programmeName,
@@ -85,8 +84,8 @@ class QuickJumpEngineTest {
             videoUrl = if (playable) "https://mp4.sctv.com/$contentId.mp4" else null,
             standardVideoUrl = null,
             pubTime = "2026-12-25 18:30:00",
-            playable = playable,
-        ),
+            playable = playable
+        )
     )
 
     @Test
@@ -95,7 +94,7 @@ class QuickJumpEngineTest {
             historyEntry(contentId = "h1", positionMs = 120_000L, durationMs = 120_000L),
             historyEntry(contentId = "h2", positionMs = 30_000L, durationMs = 120_000L),
             historyEntry(contentId = "h3", positionMs = 0L, durationMs = 0L),
-            historyEntry(contentId = "h4", positionMs = 10_000L, durationMs = 60_000L),
+            historyEntry(contentId = "h4", positionMs = 10_000L, durationMs = 60_000L)
         )
 
         val groups = QuickJumpEngine.search(
@@ -104,21 +103,24 @@ class QuickJumpEngineTest {
             pinnedIds = setOf("p5", "p2"),
             historyEntries = history,
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(
             listOf(QuickJumpGroupKind.PROGRAMME, QuickJumpGroupKind.HISTORY),
-            groups.map { it.kind },
+            groups.map { it.kind }
         )
 
         val programmeGroup = groups[0]
         assertEquals("节目", programmeGroup.title)
         assertEquals(6, programmeGroup.items.size)
         // Pinned items come first while preserving catalogue relative order.
-        assertEquals(listOf("p2", "p5", "p1", "p3", "p4", "p6"), programmeGroup.items.map {
-            (it.action as QuickJumpAction.OpenProgramme).programme.id
-        })
+        assertEquals(
+            listOf("p2", "p5", "p1", "p3", "p4", "p6"),
+            programmeGroup.items.map {
+                (it.action as QuickJumpAction.OpenProgramme).programme.id
+            }
+        )
         assertEquals("置顶", programmeGroup.items[0].badge)
         assertEquals("置顶", programmeGroup.items[1].badge)
         assertNull(programmeGroup.items[2].badge)
@@ -139,7 +141,7 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = emptyList(),
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertTrue(groups.isEmpty())
@@ -153,7 +155,7 @@ class QuickJumpEngineTest {
             pinnedIds = setOf("p3"),
             historyEntries = emptyList(),
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(listOf(QuickJumpGroupKind.DATE_JUMP), groups.map { it.kind })
@@ -166,9 +168,9 @@ class QuickJumpEngineTest {
             QuickJumpAction.OpenDate(
                 programmeId = "p3",
                 programmeName = "今日视线",
-                isoDate = "2026-12-24",
+                isoDate = "2026-12-24"
             ),
-            dateGroup.items[0].action,
+            dateGroup.items[0].action
         )
     }
 
@@ -180,12 +182,12 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = emptyList(),
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(
             listOf(QuickJumpGroupKind.DATE_JUMP, QuickJumpGroupKind.PROGRAMME),
-            groups.map { it.kind },
+            groups.map { it.kind }
         )
 
         val dateItem = groups[0].items.single()
@@ -195,9 +197,9 @@ class QuickJumpEngineTest {
             QuickJumpAction.OpenDate(
                 programmeId = "p1",
                 programmeName = "四川新闻联播",
-                isoDate = "2025-10-01",
+                isoDate = "2025-10-01"
             ),
-            dateItem.action,
+            dateItem.action
         )
 
         val programmeItem = groups[1].items.single()
@@ -210,14 +212,14 @@ class QuickJumpEngineTest {
             historyEntry(
                 contentId = "dup-1",
                 title = "成都地铁新线开通",
-                broadcastDate = "2026-12-24",
-            ),
+                broadcastDate = "2026-12-24"
+            )
         )
         val cached = listOf(
             cachedClip(contentId = "dup-1", title = "成都地铁新线开通"),
             cachedClip(contentId = "dead-1", title = "成都历史回顾", playable = false),
             cachedClip(contentId = "live-1", title = "成都气象预报", playable = true),
-            cachedClip(contentId = "live-1", title = "成都气象预报", playable = true),
+            cachedClip(contentId = "live-1", title = "成都气象预报", playable = true)
         )
 
         val groups = QuickJumpEngine.search(
@@ -226,16 +228,16 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = history,
             cachedClips = cached,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(
             listOf(
                 QuickJumpGroupKind.PROGRAMME,
                 QuickJumpGroupKind.HISTORY,
-                QuickJumpGroupKind.CACHED_CLIP,
+                QuickJumpGroupKind.CACHED_CLIP
             ),
-            groups.map { it.kind },
+            groups.map { it.kind }
         )
 
         assertEquals("观看历史", groups[1].title)
@@ -250,7 +252,7 @@ class QuickJumpEngineTest {
         assertNull(clipGroup.items[0].badge)
         assertEquals(
             QuickJumpAction.PlayClip(programmeId = "p1", dateId = "d1", videoId = "live-1"),
-            clipGroup.items[0].action,
+            clipGroup.items[0].action
         )
 
         assertEquals("cached-clip:p1:d1:dead-1", clipGroup.items[1].id)
@@ -263,7 +265,7 @@ class QuickJumpEngineTest {
         val programmes = listOf(
             Programme(id = "prefix-pinned", name = "四川晚间新闻", coverUrl = null),
             Programme(id = "exact-unpinned", name = "四川", coverUrl = null),
-            Programme(id = "prefix-unpinned", name = "四川观察", coverUrl = null),
+            Programme(id = "prefix-unpinned", name = "四川观察", coverUrl = null)
         )
 
         val groups = QuickJumpEngine.search(
@@ -272,7 +274,7 @@ class QuickJumpEngineTest {
             pinnedIds = setOf("prefix-pinned"),
             historyEntries = emptyList(),
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         val ids = groups.single().items.map {
@@ -288,13 +290,13 @@ class QuickJumpEngineTest {
             historyEntry(
                 contentId = "prog-only",
                 programmeName = "四川新闻联播",
-                title = "天气预报",
+                title = "天气预报"
             ),
             historyEntry(
                 contentId = "title-match",
                 programmeName = "今日视线",
-                title = "四川新闻联播",
-            ),
+                title = "四川新闻联播"
+            )
         )
 
         val groups = QuickJumpEngine.search(
@@ -303,7 +305,7 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = history,
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         val historyGroup = groups.single()
@@ -311,7 +313,7 @@ class QuickJumpEngineTest {
         // Title exact (100) beats programmeName exact minus penalty (100 - 10 = 90).
         assertEquals(
             listOf("history:title-match", "history:prog-only"),
-            historyGroup.items.map { it.id },
+            historyGroup.items.map { it.id }
         )
     }
 
@@ -320,7 +322,7 @@ class QuickJumpEngineTest {
         val history = listOf(
             historyEntry(contentId = "long", positionMs = 300_000L, durationMs = 4_200_000L),
             historyEntry(contentId = "unstarted", positionMs = 0L, durationMs = 120_000L),
-            historyEntry(contentId = "no-duration", positionMs = 60_000L, durationMs = 0L),
+            historyEntry(contentId = "no-duration", positionMs = 60_000L, durationMs = 0L)
         )
 
         val groups = QuickJumpEngine.search(
@@ -329,7 +331,7 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = history,
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         val items = groups.single().items
@@ -343,7 +345,7 @@ class QuickJumpEngineTest {
     fun `pinned bonus never promotes substring above prefix match`() {
         val programmes = listOf(
             Programme(id = "substring-pinned", name = "聚焦四川", coverUrl = null),
-            Programme(id = "prefix-unpinned", name = "四川观察", coverUrl = null),
+            Programme(id = "prefix-unpinned", name = "四川观察", coverUrl = null)
         )
 
         val groups = QuickJumpEngine.search(
@@ -352,7 +354,7 @@ class QuickJumpEngineTest {
             pinnedIds = setOf("substring-pinned"),
             historyEntries = emptyList(),
             cachedClips = emptyList(),
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         val ids = groups.single().items.map {
@@ -374,7 +376,7 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = manyHistory,
             cachedClips = manyClips,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(6, groups[0].items.size)
@@ -387,7 +389,7 @@ class QuickJumpEngineTest {
             pinnedIds = emptySet(),
             historyEntries = manyHistory,
             cachedClips = manyClips,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
         assertTrue(emptyGroups.isEmpty())
     }
@@ -396,15 +398,15 @@ class QuickJumpEngineTest {
     fun `surfaces saved videos ahead of history in empty and keyword queries while deduplicating`() {
         val saved = listOf(
             savedEntry(contentId = "dup-1", title = "成都地铁新线开通"),
-            savedEntry(contentId = "s-2", programmeId = "p3", programmeName = "今日视线", title = "蓉城非遗手艺"),
+            savedEntry(contentId = "s-2", programmeId = "p3", programmeName = "今日视线", title = "蓉城非遗手艺")
         )
         val history = listOf(
             historyEntry(contentId = "dup-1", title = "成都地铁新线开通"),
-            historyEntry(contentId = "h-2", title = "成都冬季文旅活动"),
+            historyEntry(contentId = "h-2", title = "成都冬季文旅活动")
         )
         val cached = listOf(
             cachedClip(contentId = "dup-1", title = "成都地铁新线开通"),
-            cachedClip(contentId = "live-3", title = "成都灯会抢先看"),
+            cachedClip(contentId = "live-3", title = "成都灯会抢先看")
         )
 
         val defaultGroups = QuickJumpEngine.search(
@@ -414,16 +416,16 @@ class QuickJumpEngineTest {
             savedVideos = saved,
             historyEntries = history,
             cachedClips = cached,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(
             listOf(
                 QuickJumpGroupKind.PROGRAMME,
                 QuickJumpGroupKind.SAVED,
-                QuickJumpGroupKind.HISTORY,
+                QuickJumpGroupKind.HISTORY
             ),
-            defaultGroups.map { it.kind },
+            defaultGroups.map { it.kind }
         )
         assertEquals("我的收藏", defaultGroups[1].title)
         assertEquals(listOf("saved:dup-1", "saved:s-2"), defaultGroups[1].items.map { it.id })
@@ -438,25 +440,25 @@ class QuickJumpEngineTest {
             savedVideos = saved,
             historyEntries = history,
             cachedClips = cached,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         assertEquals(
             listOf(
                 QuickJumpGroupKind.SAVED,
                 QuickJumpGroupKind.HISTORY,
-                QuickJumpGroupKind.CACHED_CLIP,
+                QuickJumpGroupKind.CACHED_CLIP
             ),
-            keywordGroups.map { it.kind },
+            keywordGroups.map { it.kind }
         )
         assertEquals(listOf("saved:dup-1"), keywordGroups[0].items.map { it.id })
         assertEquals(
             QuickJumpAction.PlayClip(
                 programmeId = "p1",
                 dateId = "d-dup-1",
-                videoId = "dup-1",
+                videoId = "dup-1"
             ),
-            keywordGroups[0].items.single().action,
+            keywordGroups[0].items.single().action
         )
         assertEquals(listOf("history:h-2"), keywordGroups[1].items.map { it.id })
         assertEquals(listOf("cached-clip:p1:d1:live-3"), keywordGroups[2].items.map { it.id })

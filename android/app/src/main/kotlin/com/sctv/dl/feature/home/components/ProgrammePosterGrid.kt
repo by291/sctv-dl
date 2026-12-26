@@ -6,13 +6,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -36,10 +33,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.ui.component.PosterImage
 import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.core.ui.motion.pressScale
-import com.sctv.dl.core.model.Programme
 
 /**
  * Adds the adaptive 16:9 programme poster cards directly into a host [LazyGridScope] so the
@@ -49,47 +46,19 @@ fun LazyGridScope.programmePosterGridItems(
     programmes: List<Programme>,
     pinnedProgrammeIds: Set<String>,
     onOpenProgramme: (Programme) -> Unit,
-    onTogglePin: (Programme) -> Unit,
+    onTogglePin: (Programme) -> Unit
 ) {
     items(
         items = programmes,
         key = { programme -> programme.id },
-        contentType = { "programme_poster_card" },
+        contentType = { "programme_poster_card" }
     ) { programme ->
         ProgrammePosterCard(
             programme = programme,
             isPinned = programme.id in pinnedProgrammeIds,
             onOpenProgramme = onOpenProgramme,
             onTogglePin = onTogglePin,
-            modifier = Modifier.animateItem(),
-        )
-    }
-}
-
-/**
- * Standalone adaptive programme poster grid (2 columns on phones, 3–5 columns on tablets).
- */
-@Composable
-fun ProgrammePosterGrid(
-    programmes: List<Programme>,
-    pinnedProgrammeIds: Set<String>,
-    onOpenProgramme: (Programme) -> Unit,
-    onTogglePin: (Programme) -> Unit,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 160.dp),
-        modifier = modifier,
-        contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        programmePosterGridItems(
-            programmes = programmes,
-            pinnedProgrammeIds = pinnedProgrammeIds,
-            onOpenProgramme = onOpenProgramme,
-            onTogglePin = onTogglePin,
+            modifier = Modifier.animateItem()
         )
     }
 }
@@ -103,7 +72,7 @@ fun ProgrammePosterCard(
     isPinned: Boolean,
     onOpenProgramme: (Programme) -> Unit,
     onTogglePin: (Programme) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
     val cardInteractionSource = remember { MutableInteractionSource() }
@@ -114,12 +83,12 @@ fun ProgrammePosterCard(
             Color.Black.copy(alpha = 0.42f)
         },
         animationSpec = SctvMotion.effectsSpring(),
-        label = "pin_surface_color",
+        label = "pin_surface_color"
     )
     val pinIconTint by animateColorAsState(
         targetValue = if (isPinned) MaterialTheme.colorScheme.onPrimary else Color.White,
         animationSpec = SctvMotion.effectsSpring(),
-        label = "pin_icon_tint",
+        label = "pin_icon_tint"
     )
 
     Column(
@@ -131,10 +100,10 @@ fun ProgrammePosterCard(
                 interactionSource = cardInteractionSource,
                 indication = ripple(),
                 onClickLabel = "打开「${programme.name}」",
-                onClick = { onOpenProgramme(programme) },
+                onClick = { onOpenProgramme(programme) }
             )
             .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             PosterImage(
@@ -143,7 +112,7 @@ fun ProgrammePosterCard(
                 seedKey = programme.id,
                 cornerRadius = 12.dp,
                 aspectRatio = 16f / 9f,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             IconButton(
@@ -154,12 +123,12 @@ fun ProgrammePosterCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(2.dp)
-                    .size(40.dp),
+                    .size(40.dp)
             ) {
                 Surface(
                     shape = CircleShape,
                     color = pinSurfaceColor,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -170,7 +139,7 @@ fun ProgrammePosterCard(
                                 "置顶「${programme.name}」"
                             },
                             tint = pinIconTint,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -180,12 +149,12 @@ fun ProgrammePosterCard(
         Text(
             text = programme.name,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.SemiBold
             ),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.padding(horizontal = 2.dp)
         )
     }
 }

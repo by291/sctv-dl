@@ -1,10 +1,10 @@
 package com.sctv.dl.feature.search.engine
 
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 
 class PinyinMatcherTest {
 
@@ -132,7 +132,7 @@ class PinyinMatcherTest {
 
         assertTrue(
             PinyinMatcher.cachedEntryCount() <= 1_000,
-            "Cache exceeded 1000 entries: ${PinyinMatcher.cachedEntryCount()}",
+            "Cache exceeded 1000 entries: ${PinyinMatcher.cachedEntryCount()}"
         )
 
         val pool = Executors.newFixedThreadPool(4)
@@ -144,7 +144,7 @@ class PinyinMatcherTest {
                             val score = PinyinMatcher.scoreMatch("cq", "重庆新闻${worker}_$i")
                             assertEquals(70, score)
                         }
-                    },
+                    }
                 )
             }
             futures.forEach { it.get() }

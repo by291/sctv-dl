@@ -72,10 +72,10 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import com.sctv.dl.core.media.player.PlaybackQueueItem
 import com.sctv.dl.core.ui.motion.SctvMotion
-import com.sctv.dl.feature.bookmarks.BookmarksScreen
 import com.sctv.dl.feature.downloads.DownloadsScreen
-import com.sctv.dl.feature.history.HistoryScreen
 import com.sctv.dl.feature.home.HomeScreen
+import com.sctv.dl.feature.library.BookmarksScreen
+import com.sctv.dl.feature.library.HistoryScreen
 import com.sctv.dl.feature.search.QuickJumpSearchView
 import com.sctv.dl.feature.settings.SettingsScreen
 import com.sctv.dl.feature.watch.WatchRouteArgs
@@ -94,14 +94,13 @@ private val SEARCH_EXPAND_ORIGIN = TransformOrigin(pivotFractionX = 0.5f, pivotF
  * Builds the full-screen detail overlay `NavDisplay` stack by anchoring [EmptyDetailKey] beneath
  * any pushed detail routes (`WatchKey`, `HistoryKey`, `SearchKey`, `SettingsKey`) from the active tab.
  */
-internal fun SctvBackStackState.toDetailOverlayStack(): List<SctvNavKey> =
-    listOf(EmptyDetailKey) + currentStack.drop(1)
+internal fun SctvBackStackState.toDetailOverlayStack(): List<SctvNavKey> = listOf(EmptyDetailKey) + currentStack.drop(1)
 
 private data class TopLevelDestinationMeta(
     val key: SctvNavKey,
     val label: String,
     val unselectedIcon: ImageVector,
-    val selectedIcon: ImageVector,
+    val selectedIcon: ImageVector
 )
 
 private val TopLevelDestinations: List<TopLevelDestinationMeta> = listOf(
@@ -109,20 +108,20 @@ private val TopLevelDestinations: List<TopLevelDestinationMeta> = listOf(
         key = HomeKey,
         label = "首页",
         unselectedIcon = Icons.Outlined.Home,
-        selectedIcon = Icons.Rounded.Home,
+        selectedIcon = Icons.Rounded.Home
     ),
     TopLevelDestinationMeta(
         key = BookmarksKey,
         label = "收藏",
         unselectedIcon = Icons.Outlined.BookmarkBorder,
-        selectedIcon = Icons.Rounded.Bookmark,
+        selectedIcon = Icons.Rounded.Bookmark
     ),
     TopLevelDestinationMeta(
         key = DownloadsKey,
         label = "下载",
         unselectedIcon = Icons.Outlined.Download,
-        selectedIcon = Icons.Rounded.Download,
-    ),
+        selectedIcon = Icons.Rounded.Download
+    )
 )
 
 private val BackStackJson = Json {
@@ -136,7 +135,7 @@ private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
             val decoded = BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw)
             if (decoded.currentTab in SCTV_TOP_LEVEL_KEYS) decoded else SctvBackStackState()
         }.getOrDefault(SctvBackStackState())
-    },
+    }
 )
 
 /**
@@ -170,7 +169,7 @@ fun SctvAppShell(
     onEnsureNotificationPermission: () -> Unit,
     onWatchRouteActiveChanged: (Boolean) -> Unit,
     onExitApp: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var savedState by rememberSaveable(stateSaver = BackStackStateSaver) {
         mutableStateOf(SctvBackStackState())
@@ -233,23 +232,18 @@ fun SctvAppShell(
     BackHandler(
         enabled = !isInPipMode &&
             savedState.currentTab != HomeKey &&
-            savedState.currentStack.size == 1,
+            savedState.currentStack.size == 1
     ) {
         handleBack()
     }
 
     val detailBackStack = savedState.toDetailOverlayStack()
     val hasDetailOverlay = detailBackStack.size > 1
-    val isHomeVisible = !hasDetailOverlay && !isInPipMode && savedState.currentTab == HomeKey
-    val isBookmarksVisible = !hasDetailOverlay && !isInPipMode && savedState.currentTab == BookmarksKey
-    val latestIsHomeVisible by rememberUpdatedState(isHomeVisible)
-    val latestIsBookmarksVisible by rememberUpdatedState(isBookmarksVisible)
 
     val tabEntryProvider = remember(onEnsureNotificationPermission) {
         entryProvider<SctvNavKey> {
             entry<HomeKey> {
                 HomeScreen(
-                    isVisible = latestIsHomeVisible,
                     onOpenProgramme = { programme ->
                         navigateByUser(controller.push(WatchKey(programmeId = programme.id)))
                     },
@@ -259,9 +253,9 @@ fun SctvAppShell(
                                 WatchKey(
                                     programmeId = programmeId,
                                     dateId = dateId,
-                                    videoId = videoId,
-                                ),
-                            ),
+                                    videoId = videoId
+                                )
+                            )
                         )
                     },
                     onResumeHistory = { entry ->
@@ -270,9 +264,9 @@ fun SctvAppShell(
                                 WatchKey(
                                     programmeId = entry.programmeId,
                                     dateId = entry.dateId,
-                                    videoId = entry.contentId,
-                                ),
-                            ),
+                                    videoId = entry.contentId
+                                )
+                            )
                         )
                     },
                     onOpenAllHistory = {
@@ -283,24 +277,23 @@ fun SctvAppShell(
                     },
                     onOpenSettings = {
                         navigateByUser(controller.push(SettingsKey))
-                    },
+                    }
                 )
             }
 
             entry<BookmarksKey> {
                 BookmarksScreen(
-                    isVisible = latestIsBookmarksVisible,
                     onOpenBookmark = { entry ->
                         navigateByUser(
                             controller.push(
                                 WatchKey(
                                     programmeId = entry.programmeId,
                                     dateId = entry.dateId,
-                                    videoId = entry.contentId,
-                                ),
-                            ),
+                                    videoId = entry.contentId
+                                )
+                            )
                         )
-                    },
+                    }
                 )
             }
 
@@ -312,12 +305,12 @@ fun SctvAppShell(
                                 WatchKey(
                                     programmeId = task.programmeId,
                                     dateId = task.dateId,
-                                    offlineContentId = task.contentId,
-                                ),
-                            ),
+                                    offlineContentId = task.contentId
+                                )
+                            )
                         )
                     },
-                    onEnsureNotificationPermission = onEnsureNotificationPermission,
+                    onEnsureNotificationPermission = onEnsureNotificationPermission
                 )
             }
         }
@@ -336,7 +329,7 @@ fun SctvAppShell(
             decoratedTabEntryByKey[tab] = rememberDecoratedNavEntries(
                 backStack = tabBackStack,
                 entryDecorators = decorators,
-                entryProvider = tabEntryProvider,
+                entryProvider = tabEntryProvider
             ).single()
         }
     }
@@ -348,7 +341,7 @@ fun SctvAppShell(
         onUpdatePipState,
         onEnterPip,
         onEnsureNotificationPermission,
-        onExitApp,
+        onExitApp
     ) {
         entryProvider<SctvNavKey> {
             entry<EmptyDetailKey> {
@@ -363,7 +356,7 @@ fun SctvAppShell(
                             dateId = watchKey.dateId,
                             dateFallback = watchKey.dateFallback,
                             videoId = watchKey.videoId,
-                            offlineContentId = watchKey.offlineContentId,
+                            offlineContentId = watchKey.offlineContentId
                         ),
                         isInPipMode = latestIsInPipMode,
                         onBack = handleBack,
@@ -374,29 +367,29 @@ fun SctvAppShell(
                                         programmeId = programmeId,
                                         dateId = dateId,
                                         videoId = videoId,
-                                        offlineContentId = null,
-                                    ),
-                                ),
+                                        offlineContentId = null
+                                    )
+                                )
                             )
                         },
                         onRequestFullscreen = onRequestFullscreen,
                         onSetImmersiveBars = onSetImmersiveBars,
                         onUpdatePipState = onUpdatePipState,
                         onEnterPip = onEnterPip,
-                        onEnsureNotificationPermission = onEnsureNotificationPermission,
+                        onEnsureNotificationPermission = onEnsureNotificationPermission
                     )
                 }
             }
 
             entry<SearchKey>(
                 metadata = NavDisplay.transitionSpec { sctvSearchForwardTransition() } +
-                    NavDisplay.popTransitionSpec { sctvSearchPopTransition() },
+                    NavDisplay.popTransitionSpec { sctvSearchPopTransition() }
             ) {
                 QuickJumpSearchView(
                     onBack = handleBack,
                     onSelectAction = { action ->
                         navigateByUser(controller.replaceTop(action.toWatchKey()))
-                    },
+                    }
                 )
             }
 
@@ -409,12 +402,12 @@ fun SctvAppShell(
                                     WatchKey(
                                         programmeId = entry.programmeId,
                                         dateId = entry.dateId,
-                                        videoId = entry.contentId,
-                                    ),
-                                ),
+                                        videoId = entry.contentId
+                                    )
+                                )
                             )
                         },
-                        onBack = handleBack,
+                        onBack = handleBack
                     )
                 }
             }
@@ -432,9 +425,9 @@ fun SctvAppShell(
         targetValue = if (isSlideDetailOverlay) 1f else 0f,
         animationSpec = tween(
             durationMillis = if (isSlideDetailOverlay) 360 else 340,
-            easing = SctvMotion.EmphasizedDecelerate,
+            easing = SctvMotion.EmphasizedDecelerate
         ),
-        label = "sctv_base_shell_parallax",
+        label = "sctv_base_shell_parallax"
     )
 
     val detailSaveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
@@ -445,11 +438,11 @@ fun SctvAppShell(
     val detailEntries = rememberDecoratedNavEntries(
         backStack = detailBackStack,
         entryDecorators = detailDecorators,
-        entryProvider = detailEntryProvider,
+        entryProvider = detailEntryProvider
     )
 
     val adaptiveLayoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
-        currentWindowAdaptiveInfoV2(),
+        currentWindowAdaptiveInfoV2()
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -472,7 +465,7 @@ fun SctvAppShell(
                     Modifier.semantics { hideFromAccessibility() }
                 } else {
                     Modifier
-                },
+                }
             )
 
         NavigationSuiteScaffold(
@@ -488,18 +481,18 @@ fun SctvAppShell(
                             TopLevelTabIcon(
                                 destination = destination,
                                 selected = selected,
-                                activeDownloadCount = activeDownloadCount,
+                                activeDownloadCount = activeDownloadCount
                             )
                         },
-                        label = { Text(text = destination.label) },
+                        label = { Text(text = destination.label) }
                     )
                 }
-            },
+            }
         ) {
             AnimatedContent(
                 targetState = savedState.currentTab,
                 transitionSpec = { sctvTopLevelFadeThrough() },
-                label = "sctv_top_level_tab_fade_through",
+                label = "sctv_top_level_tab_fade_through"
             ) { tab ->
                 val isTabForeground = !hasDetailOverlay && !isInPipMode && savedState.currentTab == tab
                 OccludableLifecycleHost(isForeground = isTabForeground) {
@@ -515,40 +508,34 @@ fun SctvAppShell(
             transitionSpec = { sctvSlideForwardTransition() },
             popTransitionSpec = { sctvSlidePopTransition() },
             predictivePopTransitionSpec = { swipeEdge -> sctvPredictivePopTransition(swipeEdge) },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
 
 @Composable
-private fun DetailSheetContainer(
-    content: @Composable () -> Unit,
-) {
+private fun DetailSheetContainer(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
+            .shadow(elevation = 16.dp, shape = RectangleShape, clip = false)
     ) {
         content()
     }
 }
 
 @Composable
-private fun TopLevelTabIcon(
-    destination: TopLevelDestinationMeta,
-    selected: Boolean,
-    activeDownloadCount: Int,
-) {
+private fun TopLevelTabIcon(destination: TopLevelDestinationMeta, selected: Boolean, activeDownloadCount: Int) {
     val iconVector = if (selected) destination.selectedIcon else destination.unselectedIcon
     if (destination.key == DownloadsKey && activeDownloadCount > 0) {
         BadgedBox(
             badge = {
                 Badge {
                     Text(
-                        text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
+                        text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString()
                     )
                 }
-            },
+            }
         ) {
             Icon(imageVector = iconVector, contentDescription = destination.label)
         }
@@ -564,10 +551,7 @@ private fun TopLevelTabIcon(
  * Room/Flow subscriptions without discarding last rendered Compose state.
  */
 @Composable
-private fun OccludableLifecycleHost(
-    isForeground: Boolean,
-    content: @Composable () -> Unit,
-) {
+private fun OccludableLifecycleHost(isForeground: Boolean, content: @Composable () -> Unit) {
     val parentOwner = LocalLifecycleOwner.current
     val childOwner = remember(parentOwner) { OccludableLifecycleOwner() }
 
@@ -642,63 +626,60 @@ private class OccludableLifecycleOwner : LifecycleOwner {
  * Material 3 Fade Through transition for peer top-level tabs: outgoing content clears swiftly
  * (`80ms`) before incoming content blooms (`210ms`), avoiding muddy overlapping text.
  */
-private fun sctvTopLevelFadeThrough(): ContentTransform =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = 210,
-            delayMillis = 70,
-            easing = LinearOutSlowInEasing,
-        ),
-    ) togetherWith fadeOut(
-        animationSpec = tween(
-            durationMillis = 80,
-            easing = FastOutLinearInEasing,
-        ),
+private fun sctvTopLevelFadeThrough(): ContentTransform = fadeIn(
+    animationSpec = tween(
+        durationMillis = 210,
+        delayMillis = 70,
+        easing = LinearOutSlowInEasing
     )
+) togetherWith fadeOut(
+    animationSpec = tween(
+        durationMillis = 80,
+        easing = FastOutLinearInEasing
+    )
+)
 
 /**
  * Native Nav3 per-entry enter transition for `SearchKey`: blooms in place from the top search pill.
  */
-private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchForwardTransition(): ContentTransform =
-    ContentTransform(
-        targetContentEnter = scaleIn(
-            initialScale = 0.92f,
-            transformOrigin = SEARCH_EXPAND_ORIGIN,
-            animationSpec = tween(
-                durationMillis = 320,
-                easing = SctvMotion.EmphasizedDecelerate,
-            ),
-        ) + fadeIn(
-            animationSpec = tween(
-                durationMillis = 200,
-                easing = LinearOutSlowInEasing,
-            ),
-        ),
-        initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-        targetContentZIndex = targetState.entries.size.toFloat(),
-    )
+private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchForwardTransition(): ContentTransform = ContentTransform(
+    targetContentEnter = scaleIn(
+        initialScale = 0.92f,
+        transformOrigin = SEARCH_EXPAND_ORIGIN,
+        animationSpec = tween(
+            durationMillis = 320,
+            easing = SctvMotion.EmphasizedDecelerate
+        )
+    ) + fadeIn(
+        animationSpec = tween(
+            durationMillis = 200,
+            easing = LinearOutSlowInEasing
+        )
+    ),
+    initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+    targetContentZIndex = targetState.entries.size.toFloat()
+)
 
 /**
  * Native Nav3 per-entry pop transition for `SearchKey`: collapses gently back into the top pill.
  */
-private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchPopTransition(): ContentTransform =
-    ContentTransform(
-        targetContentEnter = EnterTransition.None,
-        initialContentExit = scaleOut(
-            targetScale = 0.92f,
-            transformOrigin = SEARCH_EXPAND_ORIGIN,
-            animationSpec = tween(
-                durationMillis = 260,
-                easing = SctvMotion.EmphasizedDecelerate,
-            ),
-        ) + fadeOut(
-            animationSpec = tween(
-                durationMillis = 180,
-                easing = FastOutLinearInEasing,
-            ),
-        ),
-        targetContentZIndex = targetState.entries.size.toFloat(),
-    )
+private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchPopTransition(): ContentTransform = ContentTransform(
+    targetContentEnter = EnterTransition.None,
+    initialContentExit = scaleOut(
+        targetScale = 0.92f,
+        transformOrigin = SEARCH_EXPAND_ORIGIN,
+        animationSpec = tween(
+            durationMillis = 260,
+            easing = SctvMotion.EmphasizedDecelerate
+        )
+    ) + fadeOut(
+        animationSpec = tween(
+            durationMillis = 180,
+            easing = FastOutLinearInEasing
+        )
+    ),
+    targetContentZIndex = targetState.entries.size.toFloat()
+)
 
 /**
  * Default solid-sheet right-to-left push transition for `WatchKey`, `HistoryKey`, and `SettingsKey`.
@@ -706,14 +687,14 @@ private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchPopTransition(): 
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlideForwardTransition(): ContentTransform {
     val slideSpec = tween<IntOffset>(
         durationMillis = 360,
-        easing = SctvMotion.EmphasizedDecelerate,
+        easing = SctvMotion.EmphasizedDecelerate
     )
     // Elevate zIndex slightly when replacing SearchKey with WatchKey so the incoming sheet draws on top.
     val zIndex = targetState.entries.size.toFloat() + 0.5f
     return ContentTransform(
         targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
         initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-        targetContentZIndex = zIndex,
+        targetContentZIndex = zIndex
     )
 }
 
@@ -724,12 +705,12 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlideForwardTr
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlidePopTransition(): ContentTransform {
     val slideSpec = tween<IntOffset>(
         durationMillis = 340,
-        easing = SctvMotion.EmphasizedDecelerate,
+        easing = SctvMotion.EmphasizedDecelerate
     )
     return ContentTransform(
         targetContentEnter = EnterTransition.None,
         initialContentExit = slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
-        targetContentZIndex = targetState.entries.size.toFloat(),
+        targetContentZIndex = targetState.entries.size.toFloat()
     )
 }
 
@@ -738,16 +719,16 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlidePopTransi
  * with the SystemUI curve before fading out past commit threshold.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopTransition(
-    swipeEdge: Int,
+    swipeEdge: Int
 ): ContentTransform {
     val directionSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
     val gestureSpec = tween<IntOffset>(
         durationMillis = 300,
-        easing = SctvMotion.SystemTransitionEasing,
+        easing = SctvMotion.SystemTransitionEasing
     )
     val scaleSpec = tween<Float>(
         durationMillis = 300,
-        easing = SctvMotion.SystemTransitionEasing,
+        easing = SctvMotion.SystemTransitionEasing
     )
     return ContentTransform(
         targetContentEnter = EnterTransition.None,
@@ -755,14 +736,14 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopT
             directionSign * (fullWidth * 0.16f).toInt()
         } + scaleOut(
             targetScale = 0.89f,
-            animationSpec = scaleSpec,
+            animationSpec = scaleSpec
         ) + fadeOut(
             animationSpec = tween(
                 durationMillis = 180,
                 delayMillis = 120,
-                easing = FastOutLinearInEasing,
-            ),
+                easing = FastOutLinearInEasing
+            )
         ),
-        targetContentZIndex = targetState.entries.size.toFloat(),
+        targetContentZIndex = targetState.entries.size.toFloat()
     )
 }

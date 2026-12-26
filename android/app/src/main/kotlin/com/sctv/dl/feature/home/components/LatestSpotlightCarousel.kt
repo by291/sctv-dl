@@ -65,7 +65,7 @@ fun LatestSpotlightCarousel(
     isLoading: Boolean,
     onPlayClip: (programmeId: String, dateId: String, videoId: String) -> Unit,
     isAutoPlayEnabled: Boolean = true,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     if (!isLoading && items.isEmpty()) {
         return
@@ -73,11 +73,11 @@ fun LatestSpotlightCarousel(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SectionHeader(
             title = "最新播出",
-            count = items.size.takeIf { it > 0 },
+            count = items.size.takeIf { it > 0 }
         )
 
         if (items.isEmpty() && isLoading) {
@@ -90,7 +90,7 @@ fun LatestSpotlightCarousel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(184.dp)
-                    .clip(MaterialTheme.shapes.large),
+                    .clip(MaterialTheme.shapes.large)
             )
         } else {
             val realCount = items.size
@@ -100,7 +100,7 @@ fun LatestSpotlightCarousel(
 
             key(realCount) {
                 val carouselState = rememberCarouselState(
-                    initialItem = middleStartIndex,
+                    initialItem = middleStartIndex
                 ) { virtualCount }
 
                 // Bring slide 0 back to front whenever a newly pinned programme takes the lead.
@@ -138,7 +138,7 @@ fun LatestSpotlightCarousel(
                     contentPadding = PaddingValues(horizontal = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(184.dp),
+                        .height(184.dp)
                 ) { virtualIndex ->
                     val item = items[virtualIndex % realCount]
                     SpotlightCarouselCard(
@@ -146,7 +146,7 @@ fun LatestSpotlightCarousel(
                         onClick = { onPlayClip(item.programmeId, item.dateId, item.videoId) },
                         modifier = Modifier
                             .fillMaxSize()
-                            .maskClip(MaterialTheme.shapes.large),
+                            .maskClip(MaterialTheme.shapes.large)
                     )
                 }
             }
@@ -155,13 +155,9 @@ fun LatestSpotlightCarousel(
 }
 
 @Composable
-private fun SpotlightCarouselCard(
-    item: SpotlightItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun SpotlightCarouselCard(item: SpotlightItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick)
     ) {
         PosterImage(
             url = item.coverUrl,
@@ -169,7 +165,7 @@ private fun SpotlightCarouselCard(
             seedKey = item.programmeId,
             cornerRadius = 0.dp,
             aspectRatio = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
         )
 
         // Dark bottom scrim keeps title metadata readable over bright studio frames.
@@ -181,9 +177,9 @@ private fun SpotlightCarouselCard(
                         0.0f to Color.Black.copy(alpha = 0.25f),
                         0.38f to Color.Transparent,
                         0.68f to Color.Black.copy(alpha = 0.56f),
-                        1.0f to Color.Black.copy(alpha = 0.84f),
-                    ),
-                ),
+                        1.0f to Color.Black.copy(alpha = 0.84f)
+                    )
+                )
         )
 
         Row(
@@ -191,31 +187,31 @@ private fun SpotlightCarouselCard(
                 .align(Alignment.TopStart)
                 .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.primary
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (item.isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(11.dp)
                         )
                     }
                     Text(
                         text = if (item.isPinned) "置顶 · 最新" else "最新",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
@@ -223,15 +219,15 @@ private fun SpotlightCarouselCard(
             if (item.broadcastDate.isNotBlank()) {
                 Surface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.52f),
+                    color = Color.Black.copy(alpha = 0.52f)
                 ) {
                     Text(
                         text = item.broadcastDate,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum",
+                            fontFeatureSettings = "tnum"
                         ),
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -243,14 +239,14 @@ private fun SpotlightCarouselCard(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(12.dp)
-                .size(32.dp),
+                .size(32.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "播放最新一期",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -260,25 +256,25 @@ private fun SpotlightCarouselCard(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = item.programmeName,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = Color.White.copy(alpha = 0.86f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Bold
                 ),
                 color = Color.White,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -288,14 +284,14 @@ private fun SpotlightCarouselCard(
 private fun SpotlightShimmerRow() {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        userScrollEnabled = false,
+        userScrollEnabled = false
     ) {
         item {
             ShimmerBox(
                 modifier = Modifier
                     .width(304.dp)
                     .height(184.dp),
-                cornerRadius = 16.dp,
+                cornerRadius = 16.dp
             )
         }
         item {
@@ -303,7 +299,7 @@ private fun SpotlightShimmerRow() {
                 modifier = Modifier
                     .width(120.dp)
                     .height(184.dp),
-                cornerRadius = 16.dp,
+                cornerRadius = 16.dp
             )
         }
     }

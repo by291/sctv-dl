@@ -91,7 +91,7 @@ fun QuickJumpSearchView(
     onBack: () -> Unit,
     onSelectAction: (QuickJumpAction) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SearchViewModel = hiltViewModel(),
+    viewModel: SearchViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchBarState = rememberSearchBarState(initialValue = SearchBarValue.Expanded)
@@ -132,18 +132,18 @@ fun QuickJumpSearchView(
 
     Surface(
         color = SearchBarDefaults.colors().containerColor,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
             ) {
                 SearchBarDefaults.InputField(
                     textFieldState = textFieldState,
@@ -162,14 +162,14 @@ fun QuickJumpSearchView(
                         Text(
                             text = "搜索节目、拼音或日期 (xwlb 20251001)…",
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     leadingIcon = {
                         IconButton(onClick = dismissSearch) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = "返回"
                             )
                         }
                     },
@@ -179,18 +179,18 @@ fun QuickJumpSearchView(
                                 onClick = {
                                     textFieldState.clearText()
                                     viewModel.onQueryChange("")
-                                },
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "清除搜索内容",
+                                    contentDescription = "清除搜索内容"
                                 )
                             }
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(focusRequester),
+                        .focusRequester(focusRequester)
                 )
             }
 
@@ -207,7 +207,7 @@ fun QuickJumpSearchView(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
             )
         }
     }
@@ -218,20 +218,20 @@ private fun QuickJumpResultsBody(
     uiState: SearchUiState,
     onSelectQuickDate: (QuickDateChip) -> Unit,
     onSelectItem: (QuickJumpItem) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     LazyColumn(
         contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxSize()
-            .imePadding(),
+            .imePadding()
     ) {
         if (uiState.query.isBlank()) {
             item(key = "quick_date_chips") {
                 QuickDateChipRow(
                     chips = uiState.quickDateChips,
-                    onSelectQuickDate = onSelectQuickDate,
+                    onSelectQuickDate = onSelectQuickDate
                 )
             }
         }
@@ -241,14 +241,14 @@ private fun QuickJumpResultsBody(
                 StateMessageView(
                     title = "未找到相关内容",
                     description = "试试节目简称、拼音首字母 (如 xwlb) 或日期 (如 20251001、昨天)。",
-                    icon = Icons.Rounded.SearchOff,
+                    icon = Icons.Rounded.SearchOff
                 )
             }
         } else {
             uiState.groups.forEach { group ->
                 item(
                     key = "group_header:${group.kind.name}",
-                    contentType = "group_header",
+                    contentType = "group_header"
                 ) {
                     SectionHeader(
                         title = group.title,
@@ -258,20 +258,20 @@ private fun QuickJumpResultsBody(
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = 10.dp,
-                                bottom = 4.dp,
+                                bottom = 4.dp
                             )
                             .animateItem(
                                 fadeInSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
                                 fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
-                                placementSpec = SctvMotion.spatialSpring(),
-                            ),
+                                placementSpec = SctvMotion.spatialSpring()
+                            )
                     )
                 }
 
                 items(
                     items = group.items,
                     key = { item -> item.id },
-                    contentType = { "quick_jump_row" },
+                    contentType = { "quick_jump_row" }
                 ) { item ->
                     QuickJumpResultRow(
                         item = item,
@@ -279,8 +279,8 @@ private fun QuickJumpResultsBody(
                         modifier = Modifier.animateItem(
                             fadeInSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
                             fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
-                            placementSpec = SctvMotion.spatialSpring(),
-                        ),
+                            placementSpec = SctvMotion.spatialSpring()
+                        )
                     )
                 }
             }
@@ -289,26 +289,23 @@ private fun QuickJumpResultsBody(
 }
 
 @Composable
-private fun QuickDateChipRow(
-    chips: List<QuickDateChip>,
-    onSelectQuickDate: (QuickDateChip) -> Unit,
-) {
+private fun QuickDateChipRow(chips: List<QuickDateChip>, onSelectQuickDate: (QuickDateChip) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SectionHeader(
             title = "日期直达",
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(
                 items = chips,
-                key = { chip -> chip.isoDate },
+                key = { chip -> chip.isoDate }
             ) { chip ->
                 AssistChip(
                     onClick = { onSelectQuickDate(chip) },
@@ -316,18 +313,18 @@ private fun QuickDateChipRow(
                         Text(
                             text = "${chip.label} · ${chip.isoDate.substring(5)}",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontFeatureSettings = "tnum",
-                            ),
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.CalendarToday,
                             contentDescription = null,
-                            modifier = Modifier.size(AssistChipDefaults.IconSize),
+                            modifier = Modifier.size(AssistChipDefaults.IconSize)
                         )
                     },
-                    shape = CircleShape,
+                    shape = CircleShape
                 )
             }
         }
@@ -335,11 +332,7 @@ private fun QuickDateChipRow(
 }
 
 @Composable
-private fun QuickJumpResultRow(
-    item: QuickJumpItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun QuickJumpResultRow(item: QuickJumpItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val rowModifier = modifier
         .fillMaxWidth()
         .padding(horizontal = 12.dp)
@@ -351,14 +344,14 @@ private fun QuickJumpResultRow(
                 Modifier
                     .alpha(0.55f)
                     .semantics { disabled() }
-            },
+            }
         )
         .padding(horizontal = 8.dp, vertical = 8.dp)
 
     Row(
         modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (item.kind == QuickJumpGroupKind.DATE_JUMP) {
             Box(
@@ -366,13 +359,13 @@ private fun QuickJumpResultRow(
                     .size(width = 72.dp, height = 41.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.CalendarToday,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         } else {
@@ -383,22 +376,22 @@ private fun QuickJumpResultRow(
                 cornerRadius = 8.dp,
                 aspectRatio = 16f / 9f,
                 compact = true,
-                modifier = Modifier.width(72.dp),
+                modifier = Modifier.width(72.dp)
             )
         }
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Medium
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
 
             val subtitle = item.subtitle
@@ -408,7 +401,7 @@ private fun QuickJumpResultRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -420,31 +413,35 @@ private fun QuickJumpResultRow(
                 shape = CircleShape,
                 color = when {
                     isUnavailable -> MaterialTheme.colorScheme.surfaceContainerHighest
+
                     item.kind == QuickJumpGroupKind.PROGRAMME ||
                         item.kind == QuickJumpGroupKind.SAVED -> MaterialTheme.colorScheme.primaryContainer
+
                     else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                },
+                }
             ) {
                 Text(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = when {
                         isUnavailable -> MaterialTheme.colorScheme.onSurfaceVariant
+
                         item.kind == QuickJumpGroupKind.PROGRAMME ||
                             item.kind == QuickJumpGroupKind.SAVED -> MaterialTheme.colorScheme.onPrimaryContainer
+
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         } else if (item.playable) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
             )
         }
     }

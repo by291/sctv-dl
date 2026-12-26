@@ -10,8 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!--
-        SctvPlaybackService and DownloadActionReceiver are declared in :core:media's library
-        manifest and merged automatically at build time.
+        SctvPlaybackService, SystemForegroundService (dataSync), and DownloadActionReceiver are
+        declared in :core:media's library manifest and merged automatically at build time.
     -->
     <application
         android:name=".SctvApplication"
@@ -49,12 +49,6 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
-
-        <!-- Declare dataSync foregroundServiceType required on Android 14+ for DownloadQueueWorker. -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
     </application>
 
 </manifest>

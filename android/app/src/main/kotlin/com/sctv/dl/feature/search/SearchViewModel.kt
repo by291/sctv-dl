@@ -6,10 +6,10 @@ import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
+import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
-import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.feature.search.engine.PinyinMatcher
 import com.sctv.dl.feature.search.engine.QuickJumpEngine
 import com.sctv.dl.feature.search.engine.QuickJumpGroup
@@ -33,11 +33,7 @@ import kotlinx.coroutines.launch
 /**
  * Relative-date shortcut chip displayed in the zero-query Quick Jump view.
  */
-data class QuickDateChip(
-    val label: String,
-    val queryValue: String,
-    val isoDate: String,
-)
+data class QuickDateChip(val label: String, val queryValue: String, val isoDate: String)
 
 /**
  * Immutable UI snapshot driving [QuickJumpSearchView].
@@ -45,7 +41,7 @@ data class QuickDateChip(
 data class SearchUiState(
     val query: String = "",
     val groups: List<QuickJumpGroup> = emptyList(),
-    val quickDateChips: List<QuickDateChip> = emptyList(),
+    val quickDateChips: List<QuickDateChip> = emptyList()
 )
 
 private data class SearchSourceSnapshot(
@@ -53,7 +49,7 @@ private data class SearchSourceSnapshot(
     val pinnedIds: List<String> = emptyList(),
     val savedVideos: List<SavedVideoEntry> = emptyList(),
     val history: List<WatchHistoryEntry> = emptyList(),
-    val cachedClips: List<CachedSearchClip> = emptyList(),
+    val cachedClips: List<CachedSearchClip> = emptyList()
 )
 
 /**
@@ -70,7 +66,7 @@ class SearchViewModel internal constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val preferencesRepository: PreferencesRepository,
     private val referenceDateProvider: () -> LocalDate,
-    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     @Inject
@@ -78,14 +74,14 @@ class SearchViewModel internal constructor(
         programmeRepository: ProgrammeRepository,
         savedVideoRepository: SavedVideoRepository,
         watchHistoryRepository: WatchHistoryRepository,
-        preferencesRepository: PreferencesRepository,
+        preferencesRepository: PreferencesRepository
     ) : this(
         programmeRepository = programmeRepository,
         savedVideoRepository = savedVideoRepository,
         watchHistoryRepository = watchHistoryRepository,
         preferencesRepository = preferencesRepository,
         referenceDateProvider = { LocalDate.now() },
-        computationDispatcher = Dispatchers.Default,
+        computationDispatcher = Dispatchers.Default
     )
 
     private val queryFlow = MutableStateFlow("")
@@ -99,21 +95,21 @@ class SearchViewModel internal constructor(
             .distinctUntilChanged(),
         savedVideoRepository.observeSavedVideos(),
         watchHistoryRepository.observeHistory(),
-        programmeRepository.cachedSearchClips,
+        programmeRepository.cachedSearchClips
     ) { programmes, pinnedIds, savedVideos, history, cachedClips ->
         SearchSourceSnapshot(
             programmes = programmes,
             pinnedIds = pinnedIds,
             savedVideos = savedVideos,
             history = history,
-            cachedClips = cachedClips,
+            cachedClips = cachedClips
         )
     }
 
     /** Reactive query text, relative-date chips, and grouped Quick Jump rows computed off Main. */
     val uiState: StateFlow<SearchUiState> = combine(
         queryFlow,
-        sourcesFlow,
+        sourcesFlow
     ) { query, sources ->
         query to sources
     }
@@ -125,32 +121,23 @@ class SearchViewModel internal constructor(
         .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = buildUiState(
                 query = "",
                 sources = SearchSourceSnapshot(
-                    cachedClips = programmeRepository.cachedSearchClips.value,
-                ),
-            ),
+                    cachedClips = programmeRepository.cachedSearchClips.value
+                )
+            )
         )
 
     init {
+        // Evict any TTL-expired cached clips on search entry so stale clips never surface.
+        programmeRepository.pruneExpiredSearchClips()
         // Warm pinyin4j's static dictionary off the main thread before the user types ASCII pinyin.
         viewModelScope.launch(computationDispatcher) {
             PinyinMatcher.warmUp()
         }
         loadProgrammesIfNeeded()
-    }
-
-    /**
-     * Resets the input query cleanly whenever the overlay opens and retries programme metadata
-     * only if nothing has been cached in memory yet.
-     */
-    fun onOverlayOpened() {
-        queryFlow.value = ""
-        if (programmesFlow.value.isEmpty()) {
-            loadProgrammesIfNeeded()
-        }
     }
 
     /**
@@ -180,10 +167,7 @@ class SearchViewModel internal constructor(
         }
     }
 
-    private fun buildUiState(
-        query: String,
-        sources: SearchSourceSnapshot,
-    ): SearchUiState {
+    private fun buildUiState(query: String, sources: SearchSourceSnapshot): SearchUiState {
         val referenceDate = referenceDateProvider()
         val groups = QuickJumpEngine.search(
             query = query,
@@ -192,7 +176,7 @@ class SearchViewModel internal constructor(
             savedVideos = sources.savedVideos,
             historyEntries = sources.history,
             cachedClips = sources.cachedClips,
-            referenceDate = referenceDate,
+            referenceDate = referenceDate
         )
 
         return SearchUiState(
@@ -202,19 +186,23 @@ class SearchViewModel internal constructor(
                 QuickDateChip(
                     label = "今天",
                     queryValue = "今天",
-                    isoDate = referenceDate.toString(),
+                    isoDate = referenceDate.toString()
                 ),
                 QuickDateChip(
                     label = "昨天",
                     queryValue = "昨天",
-                    isoDate = referenceDate.minusDays(1L).toString(),
+                    isoDate = referenceDate.minusDays(1L).toString()
                 ),
                 QuickDateChip(
                     label = "前天",
                     queryValue = "前天",
-                    isoDate = referenceDate.minusDays(2L).toString(),
-                ),
-            ),
+                    isoDate = referenceDate.minusDays(2L).toString()
+                )
+            )
         )
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
     }
 }

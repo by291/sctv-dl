@@ -6,6 +6,7 @@ import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
@@ -13,7 +14,6 @@ import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
-import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.feature.search.engine.QuickJumpAction
 import com.sctv.dl.feature.search.engine.QuickJumpGroupKind
 import java.time.LocalDate
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -54,55 +55,55 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `returns zero-query defaults and quick date chips when query is blank`() =
-        runTest(testDispatcher) {
-            val programmes = listOf(
-                Programme("p1", "四川新闻联播", null),
-                Programme("p2", "今日视线", null),
-            )
-            val history = listOf(
-                historyEntry("h1", "p1", "四川新闻联播", "昨天的晚间新闻", 100L),
-                historyEntry("h2", "p2", "今日视线", "街头采访", 90L),
-                historyEntry("h3", "p1", "四川新闻联播", "早间快报", 80L),
-                historyEntry("h4", "p2", "今日视线", "应被截断的第四条", 70L),
-            )
-            val viewModel = SearchViewModel(
-                programmeRepository = FakeProgrammeRepository(programmes = programmes),
-                savedVideoRepository = FakeSavedVideoRepository(),
-                watchHistoryRepository = FakeWatchHistoryRepository(history),
-                preferencesRepository = FakePreferencesRepository(
-                    initial = UserPreferences(pinnedProgrammeIds = listOf("p2")),
-                ),
-                referenceDateProvider = { fixedDate },
-                computationDispatcher = testDispatcher,
-            )
-            advanceUntilIdle()
+    fun `returns zero-query defaults and quick date chips when query is blank`() = runTest(testDispatcher) {
+        val programmes = listOf(
+            Programme("p1", "四川新闻联播", null),
+            Programme("p2", "今日视线", null)
+        )
+        val history = listOf(
+            historyEntry("h1", "p1", "四川新闻联播", "昨天的晚间新闻", 100L),
+            historyEntry("h2", "p2", "今日视线", "街头采访", 90L),
+            historyEntry("h3", "p1", "四川新闻联播", "早间快报", 80L),
+            historyEntry("h4", "p2", "今日视线", "应被截断的第四条", 70L)
+        )
+        val viewModel = SearchViewModel(
+            programmeRepository = FakeProgrammeRepository(programmes = programmes),
+            savedVideoRepository = FakeSavedVideoRepository(),
+            watchHistoryRepository = FakeWatchHistoryRepository(history),
+            preferencesRepository = FakePreferencesRepository(
+                initial = UserPreferences(pinnedProgrammeIds = listOf("p2"))
+            ),
+            referenceDateProvider = { fixedDate },
+            computationDispatcher = testDispatcher
+        )
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
 
-            val state = viewModel.uiState.value
-            assertEquals("", state.query)
-            assertEquals(listOf("今天", "昨天", "前天"), state.quickDateChips.map { it.label })
-            assertEquals(
-                listOf("2026-12-25", "2026-12-24", "2026-12-23"),
-                state.quickDateChips.map { it.isoDate },
-            )
+        val state = viewModel.uiState.value
+        assertEquals("", state.query)
+        assertEquals(listOf("今天", "昨天", "前天"), state.quickDateChips.map { it.label })
+        assertEquals(
+            listOf("2026-12-25", "2026-12-24", "2026-12-23"),
+            state.quickDateChips.map { it.isoDate }
+        )
 
-            assertEquals(
-                listOf(QuickJumpGroupKind.PROGRAMME, QuickJumpGroupKind.HISTORY),
-                state.groups.map { it.kind },
-            )
-            // Pinned programme ranks first with badge.
-            assertEquals("p2", (state.groups[0].items.first().action as QuickJumpAction.OpenProgramme).programme.id)
-            assertEquals("置顶", state.groups[0].items.first().badge)
-            // Default history caps at 3 items.
-            assertEquals(3, state.groups[1].items.size)
-        }
+        assertEquals(
+            listOf(QuickJumpGroupKind.PROGRAMME, QuickJumpGroupKind.HISTORY),
+            state.groups.map { it.kind }
+        )
+        // Pinned programme ranks first with badge.
+        assertEquals("p2", (state.groups[0].items.first().action as QuickJumpAction.OpenProgramme).programme.id)
+        assertEquals("置顶", state.groups[0].items.first().badge)
+        // Default history caps at 3 items.
+        assertEquals(3, state.groups[1].items.size)
+    }
 
     @Test
     fun `updates groups synchronously on keystroke with zero network fetches and ranks date jump first`() =
         runTest(testDispatcher) {
             val programmes = listOf(
                 Programme("p1", "四川新闻联播", null),
-                Programme("p2", "今日视线", null),
+                Programme("p2", "今日视线", null)
             )
             val cachedClip = CachedSearchClip(
                 programmeId = "p1",
@@ -116,8 +117,8 @@ class SearchViewModelTest {
                     videoUrl = "https://vod.sctv.com/clip-1.mp4",
                     standardVideoUrl = null,
                     pubTime = null,
-                    playable = true,
-                ),
+                    playable = true
+                )
             )
             val unplayableClip = CachedSearchClip(
                 programmeId = "p1",
@@ -131,12 +132,12 @@ class SearchViewModelTest {
                     videoUrl = null,
                     standardVideoUrl = null,
                     pubTime = null,
-                    playable = false,
-                ),
+                    playable = false
+                )
             )
             val programmeRepo = FakeProgrammeRepository(
                 programmes = programmes,
-                initialClips = listOf(cachedClip, unplayableClip),
+                initialClips = listOf(cachedClip, unplayableClip)
             )
             val viewModel = SearchViewModel(
                 programmeRepository = programmeRepo,
@@ -144,7 +145,7 @@ class SearchViewModelTest {
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
-                computationDispatcher = testDispatcher,
+                computationDispatcher = testDispatcher
             )
             advanceUntilIdle()
 
@@ -187,80 +188,75 @@ class SearchViewModelTest {
         }
 
     @Test
-    fun `onOverlayOpened resets query cleanly without refetching already loaded programmes`() =
-        runTest(testDispatcher) {
-            val programmeRepo = FakeProgrammeRepository(
-                programmes = listOf(Programme("p1", "四川新闻联播", null)),
-            )
-            val viewModel = SearchViewModel(
-                programmeRepository = programmeRepo,
-                savedVideoRepository = FakeSavedVideoRepository(),
-                watchHistoryRepository = FakeWatchHistoryRepository(),
-                preferencesRepository = FakePreferencesRepository(),
-                referenceDateProvider = { fixedDate },
-                computationDispatcher = testDispatcher,
-            )
+    fun `init prunes expired cached search clips on search entry`() = runTest(testDispatcher) {
+        val programmeRepo = FakeProgrammeRepository(
+            programmes = listOf(Programme("p1", "四川新闻联播", null))
+        )
+        val viewModel = SearchViewModel(
+            programmeRepository = programmeRepo,
+            savedVideoRepository = FakeSavedVideoRepository(),
+            watchHistoryRepository = FakeWatchHistoryRepository(),
+            preferencesRepository = FakePreferencesRepository(),
+            referenceDateProvider = { fixedDate },
+            computationDispatcher = testDispatcher
+        )
+        viewModel.uiState.test {
             advanceUntilIdle()
-            val baselineCalls = programmeRepo.getProgrammesCalls
-
-            viewModel.onQueryChange("昨天")
-            advanceUntilIdle()
-            assertEquals("昨天", viewModel.uiState.value.query)
-
-            viewModel.onOverlayOpened()
-            advanceUntilIdle()
-
-            assertEquals("", viewModel.uiState.value.query)
-            assertEquals(baselineCalls, programmeRepo.getProgrammesCalls)
+            expectMostRecentItem()
         }
+        assertEquals(1, programmeRepo.pruneExpiredCalls)
+    }
 
     @Test
-    fun `surfaces saved videos in zero-query and keyword results reactively`() =
-        runTest(testDispatcher) {
-            val savedRepo = FakeSavedVideoRepository(
-                listOf(
-                    SavedVideoEntry(
-                        contentId = "s1",
-                        programmeId = "p2",
-                        programmeName = "今日视线",
-                        dateId = "d-s1",
-                        broadcastDate = "2026-12-25",
-                        title = "非遗手艺专题报道",
-                        coverUrl = null,
-                        savedAtMs = 500L,
-                    ),
-                ),
+    fun `surfaces saved videos in zero-query and keyword results reactively`() = runTest(testDispatcher) {
+        val savedRepo = FakeSavedVideoRepository(
+            listOf(
+                SavedVideoEntry(
+                    contentId = "s1",
+                    programmeId = "p2",
+                    programmeName = "今日视线",
+                    dateId = "d-s1",
+                    broadcastDate = "2026-12-25",
+                    title = "非遗手艺专题报道",
+                    coverUrl = null,
+                    savedAtMs = 500L
+                )
             )
-            val viewModel = SearchViewModel(
-                programmeRepository = FakeProgrammeRepository(programmes = emptyList()),
-                savedVideoRepository = savedRepo,
-                watchHistoryRepository = FakeWatchHistoryRepository(),
-                preferencesRepository = FakePreferencesRepository(),
-                referenceDateProvider = { fixedDate },
-                computationDispatcher = testDispatcher,
-            )
-            advanceUntilIdle()
+        )
+        val viewModel = SearchViewModel(
+            programmeRepository = FakeProgrammeRepository(programmes = emptyList()),
+            savedVideoRepository = savedRepo,
+            watchHistoryRepository = FakeWatchHistoryRepository(),
+            preferencesRepository = FakePreferencesRepository(),
+            referenceDateProvider = { fixedDate },
+            computationDispatcher = testDispatcher
+        )
 
+        viewModel.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
             assertEquals(
                 listOf(QuickJumpGroupKind.SAVED),
-                viewModel.uiState.value.groups.map { it.kind },
+                initial.groups.map { it.kind }
             )
-            assertEquals("已收藏", viewModel.uiState.value.groups.single().items.single().badge)
+            assertEquals("已收藏", initial.groups.single().items.single().badge)
 
             viewModel.onQueryChange("非遗")
             advanceUntilIdle()
+            val filtered = expectMostRecentItem()
             assertEquals(
                 listOf("saved:s1"),
-                viewModel.uiState.value.groups.single().items.map { it.id },
+                filtered.groups.single().items.map { it.id }
             )
         }
+    }
 
     private fun historyEntry(
         contentId: String,
         programmeId: String,
         programmeName: String,
         title: String,
-        watchedAt: Long,
+        watchedAt: Long
     ) = WatchHistoryEntry(
         contentId = contentId,
         programmeId = programmeId,
@@ -271,17 +267,18 @@ class SearchViewModelTest {
         coverUrl = null,
         positionMs = 60_000L,
         durationMs = 300_000L,
-        watchedAtEpochMs = watchedAt,
+        watchedAtEpochMs = watchedAt
     )
 
     private class FakeProgrammeRepository(
         private val programmes: List<Programme>,
-        initialClips: List<CachedSearchClip> = emptyList(),
+        initialClips: List<CachedSearchClip> = emptyList()
     ) : ProgrammeRepository {
 
         var getProgrammesCalls = 0
         var getDatesCalls = 0
         var getContentsCalls = 0
+        var pruneExpiredCalls = 0
 
         private val _cachedSearchClips = MutableStateFlow(initialClips)
         override val cachedSearchClips: StateFlow<List<CachedSearchClip>> =
@@ -300,10 +297,14 @@ class SearchViewModelTest {
         override suspend fun getContents(
             programmeId: String,
             dateId: String,
-            forceRefresh: Boolean,
+            forceRefresh: Boolean
         ): List<ProgrammeContent> {
             getContentsCalls += 1
             return emptyList()
+        }
+
+        override fun pruneExpiredSearchClips() {
+            pruneExpiredCalls += 1
         }
 
         override fun clearMetadataCache() {
@@ -311,9 +312,7 @@ class SearchViewModelTest {
         }
     }
 
-    private class FakeSavedVideoRepository(
-        entries: List<SavedVideoEntry> = emptyList(),
-    ) : SavedVideoRepository {
+    private class FakeSavedVideoRepository(entries: List<SavedVideoEntry> = emptyList()) : SavedVideoRepository {
 
         private val flow = MutableStateFlow(entries)
         override fun observeSavedVideos(): Flow<List<SavedVideoEntry>> = flow
@@ -332,9 +331,7 @@ class SearchViewModelTest {
         }
     }
 
-    private class FakeWatchHistoryRepository(
-        entries: List<WatchHistoryEntry> = emptyList(),
-    ) : WatchHistoryRepository {
+    private class FakeWatchHistoryRepository(entries: List<WatchHistoryEntry> = emptyList()) : WatchHistoryRepository {
 
         private val flow = MutableStateFlow(entries)
         override fun observeHistory(): Flow<List<WatchHistoryEntry>> = flow
@@ -350,14 +347,12 @@ class SearchViewModelTest {
         }
     }
 
-    private class FakePreferencesRepository(
-        initial: UserPreferences = UserPreferences(),
-    ) : PreferencesRepository {
+    private class FakePreferencesRepository(initial: UserPreferences = UserPreferences()) : PreferencesRepository {
 
         private val state = MutableStateFlow(initial)
         override val preferences: Flow<UserPreferences> = state.asStateFlow()
-        override suspend fun setThemeMode(mode: ThemeMode) {}
-        override suspend fun setUseDynamicColor(enabled: Boolean) {}
+        override suspend fun setThemeMode(mode: ThemeMode) = Unit
+        override suspend fun setUseDynamicColor(enabled: Boolean) = Unit
         override suspend fun togglePinnedProgramme(programmeId: String) {
             state.update { current ->
                 val updated = if (programmeId in current.pinnedProgrammeIds) {
@@ -368,10 +363,10 @@ class SearchViewModelTest {
                 current.copy(pinnedProgrammeIds = updated)
             }
         }
-        override suspend fun setDefaultPlaybackSpeed(speed: Float) {}
-        override suspend fun setAutoPlay(enabled: Boolean) {}
-        override suspend fun setAutoPlayNext(enabled: Boolean) {}
-        override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) {}
-        override suspend fun setWifiOnlyDownloads(enabled: Boolean) {}
+        override suspend fun setDefaultPlaybackSpeed(speed: Float) = Unit
+        override suspend fun setAutoPlay(enabled: Boolean) = Unit
+        override suspend fun setAutoPlayNext(enabled: Boolean) = Unit
+        override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) = Unit
+        override suspend fun setWifiOnlyDownloads(enabled: Boolean) = Unit
     }
 }

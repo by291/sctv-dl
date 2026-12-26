@@ -4,12 +4,12 @@ import app.cash.turbine.test
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
-import com.sctv.dl.core.model.CachedSearchClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -52,8 +54,11 @@ class SettingsViewModelTest {
             val viewModel = SettingsViewModel(
                 preferencesRepository = prefsRepo,
                 programmeRepository = programmeRepo,
-                imageCacheClearer = FakeImageCacheClearer(),
+                imageCacheClearer = FakeImageCacheClearer()
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             viewModel.setThemeMode(ThemeMode.DARK)
@@ -73,32 +78,30 @@ class SettingsViewModelTest {
             assertFalse(prefs.autoPlayNext)
             assertEquals(DownloadQuality.STANDARD, prefs.defaultDownloadQuality)
             assertTrue(prefs.wifiOnlyDownloads)
-            assertEquals("Movies/SCTV", viewModel.uiState.value.storageDirectoryLabel)
         }
 
     @Test
-    fun `clearCache clears metadata and image caches and emits confirmation snackbar`() =
-        runTest(testDispatcher) {
-            val programmeRepo = FakeProgrammeRepository()
-            val imageCacheClearer = FakeImageCacheClearer()
-            val viewModel = SettingsViewModel(
-                preferencesRepository = FakePreferencesRepository(),
-                programmeRepository = programmeRepo,
-                imageCacheClearer = imageCacheClearer,
-            )
+    fun `clearCache clears metadata and image caches and emits confirmation snackbar`() = runTest(testDispatcher) {
+        val programmeRepo = FakeProgrammeRepository()
+        val imageCacheClearer = FakeImageCacheClearer()
+        val viewModel = SettingsViewModel(
+            preferencesRepository = FakePreferencesRepository(),
+            programmeRepository = programmeRepo,
+            imageCacheClearer = imageCacheClearer
+        )
+        advanceUntilIdle()
+
+        viewModel.snackbarMessages.test {
+            viewModel.clearCache()
             advanceUntilIdle()
 
-            viewModel.snackbarMessages.test {
-                viewModel.clearCache()
-                advanceUntilIdle()
-
-                assertEquals("已清除缓存", awaitItem())
-            }
-
-            assertEquals(1, programmeRepo.clearMetadataCacheCalls)
-            assertEquals(1, imageCacheClearer.clearCalls)
-            assertFalse(viewModel.uiState.value.isClearingCache)
+            assertEquals("已清除缓存", awaitItem())
         }
+
+        assertEquals(1, programmeRepo.clearMetadataCacheCalls)
+        assertEquals(1, imageCacheClearer.clearCalls)
+        assertFalse(viewModel.uiState.value.isClearingCache)
+    }
 
     private class FakeImageCacheClearer : ImageCacheClearer {
         var clearCalls = 0
@@ -107,9 +110,7 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakePreferencesRepository(
-        initial: UserPreferences = UserPreferences(),
-    ) : PreferencesRepository {
+    private class FakePreferencesRepository(initial: UserPreferences = UserPreferences()) : PreferencesRepository {
 
         private val state = MutableStateFlow(initial)
         override val preferences: Flow<UserPreferences> = state.asStateFlow()
@@ -165,7 +166,7 @@ class SettingsViewModelTest {
         override suspend fun getContents(
             programmeId: String,
             dateId: String,
-            forceRefresh: Boolean,
+            forceRefresh: Boolean
         ): List<ProgrammeContent> = emptyList()
 
         override fun clearMetadataCache() {

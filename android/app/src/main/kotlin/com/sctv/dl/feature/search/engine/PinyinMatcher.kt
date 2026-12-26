@@ -1,12 +1,12 @@
 package com.sctv.dl.feature.search.engine
 
+import java.util.Locale
 import net.sourceforge.pinyin4j.PinyinHelper
 import net.sourceforge.pinyin4j.format.HanyuPinyinCaseType
 import net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat
 import net.sourceforge.pinyin4j.format.HanyuPinyinToneType
 import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
 import net.sourceforge.pinyin4j.format.exception.BadHanyuPinyinOutputFormatCombination
-import java.util.Locale
 
 /**
  * Pure-JVM Chinese and pinyin relevance scorer powered by `pinyin4j`, layered with an explicit
@@ -36,7 +36,7 @@ object PinyinMatcher {
         '朝' to listOf("chao", "zhao"),
         '都' to listOf("du", "dou"),
         '藏' to listOf("zang", "cang"),
-        '广' to listOf("guang"),
+        '广' to listOf("guang")
     )
 
     private data class PinyinIndexEntry(
@@ -44,7 +44,7 @@ object PinyinMatcher {
         val primaryFullPinyin: String,
         val primaryInitials: String,
         val tokens: List<List<String>>,
-        val hasPolyphone: Boolean,
+        val hasPolyphone: Boolean
     )
 
     private val cacheLock = Any()
@@ -52,13 +52,15 @@ object PinyinMatcher {
     // Access-ordered LinkedHashMap evicts the least-recently-used target once size exceeds
     // MAX_CACHE_ENTRIES, keeping memory strictly bounded across large broadcast caches.
     private val pinyinCache = object : LinkedHashMap<String, PinyinIndexEntry>(
-        /* initialCapacity = */ 16,
-        /* loadFactor = */ 0.75f,
-        /* accessOrder = */ true,
+        /* initialCapacity = */
+        16,
+        /* loadFactor = */
+        0.75f,
+        /* accessOrder = */
+        true
     ) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, PinyinIndexEntry>,
-        ): Boolean = size > MAX_CACHE_ENTRIES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PinyinIndexEntry>): Boolean =
+            size > MAX_CACHE_ENTRIES
     }
 
     /**
@@ -113,12 +115,17 @@ object PinyinMatcher {
 
     internal fun clearCacheForTest() = synchronized(cacheLock) { pinyinCache.clear() }
 
-    private fun getOrBuildEntry(target: String): PinyinIndexEntry = synchronized(cacheLock) {
-        pinyinCache[target]?.let { return it }
+    private fun getOrBuildEntry(target: String): PinyinIndexEntry {
+        synchronized(cacheLock) {
+            pinyinCache[target]?.let { return it }
+        }
 
+        // Compute pinyin tokenization outside the cache lock so concurrent threads never contend.
         val entry = buildEntry(target)
-        pinyinCache[target] = entry
-        return entry
+
+        return synchronized(cacheLock) {
+            pinyinCache[target] ?: entry.also { pinyinCache[target] = it }
+        }
     }
 
     private fun buildEntry(target: String): PinyinIndexEntry {
@@ -149,7 +156,7 @@ object PinyinMatcher {
             primaryFullPinyin = fullBuilder.toString(),
             primaryInitials = initialsBuilder.toString(),
             tokens = tokens,
-            hasPolyphone = hasPolyphone,
+            hasPolyphone = hasPolyphone
         )
     }
 
@@ -231,11 +238,7 @@ object PinyinMatcher {
         return 0
     }
 
-    private fun matchesInitials(
-        tokens: List<List<String>>,
-        query: String,
-        prefixOnly: Boolean,
-    ): Boolean {
+    private fun matchesInitials(tokens: List<List<String>>, query: String, prefixOnly: Boolean): Boolean {
         if (query.length > tokens.size) {
             return false
         }
@@ -250,11 +253,7 @@ object PinyinMatcher {
         return false
     }
 
-    private fun matchesInitialsAt(
-        tokens: List<List<String>>,
-        startIndex: Int,
-        query: String,
-    ): Boolean {
+    private fun matchesInitialsAt(tokens: List<List<String>>, startIndex: Int, query: String): Boolean {
         for (offset in query.indices) {
             val expectedInitial = query[offset]
             val readings = tokens[startIndex + offset]
@@ -266,11 +265,7 @@ object PinyinMatcher {
         return true
     }
 
-    private fun matchesFullPinyin(
-        tokens: List<List<String>>,
-        query: String,
-        prefixOnly: Boolean,
-    ): Boolean {
+    private fun matchesFullPinyin(tokens: List<List<String>>, query: String, prefixOnly: Boolean): Boolean {
         if (tokens.isEmpty()) {
             return false
         }
@@ -297,7 +292,7 @@ object PinyinMatcher {
         tokenIdx: Int,
         query: String,
         queryPos: Int,
-        failedStates: MutableSet<Long>,
+        failedStates: MutableSet<Long>
     ): Boolean {
         if (queryPos == query.length) {
             return true

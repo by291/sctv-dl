@@ -63,7 +63,8 @@ class SctvPlaybackService : MediaSessionService() {
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            // Let ExoPlayer manage Android audio focus automatically during playback.
+            .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -74,7 +75,7 @@ class SctvPlaybackService : MediaSessionService() {
                 serviceScope.launch {
                     playbackCoordinator.playNext()
                 }
-            },
+            }
         )
         sessionPlayer = wrappedSessionPlayer
 
@@ -99,8 +100,7 @@ class SctvPlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
-        mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
@@ -150,7 +150,7 @@ class SctvPlaybackService : MediaSessionService() {
             this,
             SESSION_ACTIVITY_REQUEST_CODE,
             launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 

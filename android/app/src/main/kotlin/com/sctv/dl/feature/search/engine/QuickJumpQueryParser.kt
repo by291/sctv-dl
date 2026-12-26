@@ -25,22 +25,15 @@ private val COMPACT_DATE_REGEX =
 private val MONTH_DAY_DATE_REGEX =
     Regex("""(?:^|(?<=[^\d]))(\d{1,2})(?:([-/.])(\d{1,2})|月(\d{1,2})[日号]?)(?=$|[^\d])""")
 
-private data class RelativeDateToken(
-    val token: String,
-    val offsetDays: Long,
-)
+private data class RelativeDateToken(val token: String, val offsetDays: Long)
 
 private val RELATIVE_OFFSETS = listOf(
     RelativeDateToken(token = "今天", offsetDays = 0L),
     RelativeDateToken(token = "昨天", offsetDays = -1L),
-    RelativeDateToken(token = "前天", offsetDays = -2L),
+    RelativeDateToken(token = "前天", offsetDays = -2L)
 )
 
-private data class MatchedDateSpan(
-    val start: Int,
-    val endExclusive: Int,
-    val intent: ParsedDateIntent,
-)
+private data class MatchedDateSpan(val start: Int, val endExclusive: Int, val intent: ParsedDateIntent)
 
 /**
  * Normalized calendar date extracted from a Quick Jump search query.
@@ -49,7 +42,7 @@ data class ParsedDateIntent(
     /** Normalized `YYYY-MM-DD` calendar date string. */
     val isoDate: String,
     /** Concise label shown in UI badges (for example, `'昨天'` or `'2025-10-01'`). */
-    val label: String,
+    val label: String
 )
 
 /**
@@ -61,7 +54,7 @@ data class ParsedSearchQuery(
     /** Remaining non-date keyword tokens collapsed to single spaces. */
     val keyword: String,
     /** Valid calendar date intent extracted from the query, if any. */
-    val dateIntent: ParsedDateIntent?,
+    val dateIntent: ParsedDateIntent?
 )
 
 /**
@@ -75,10 +68,7 @@ data class ParsedSearchQuery(
  * - Rejects impossible Gregorian dates, mixed delimiters, and years outside `2000..2099`
  *   so they fall through as ordinary keywords instead of partially matching.
  */
-fun parseQuickJumpQuery(
-    rawQuery: String,
-    referenceDate: LocalDate = LocalDate.now(),
-): ParsedSearchQuery {
+fun parseQuickJumpQuery(rawQuery: String, referenceDate: LocalDate = LocalDate.now()): ParsedSearchQuery {
     val raw = rawQuery.trim()
     if (raw.isEmpty()) {
         return ParsedSearchQuery(raw = "", keyword = "", dateIntent = null)
@@ -88,7 +78,7 @@ fun parseQuickJumpQuery(
         ?: return ParsedSearchQuery(
             raw = raw,
             keyword = raw.replace(WHITESPACE_REGEX, " "),
-            dateIntent = null,
+            dateIntent = null
         )
 
     val remaining = (raw.substring(0, span.start) + " " + raw.substring(span.endExclusive))
@@ -98,7 +88,7 @@ fun parseQuickJumpQuery(
     return ParsedSearchQuery(
         raw = raw,
         keyword = remaining,
-        dateIntent = span.intent,
+        dateIntent = span.intent
     )
 }
 
@@ -114,10 +104,7 @@ private fun parseArchiveDate(year: Int, month: Int, day: Int): LocalDate? {
     }
 }
 
-private fun extractDateSpan(
-    raw: String,
-    referenceDate: LocalDate,
-): MatchedDateSpan? {
+private fun extractDateSpan(raw: String, referenceDate: LocalDate): MatchedDateSpan? {
     val fullMatch = FULL_DELIMITED_DATE_REGEX.find(raw)
     if (fullMatch != null) {
         val year = fullMatch.groupValues[1].toInt()
@@ -129,7 +116,7 @@ private fun extractDateSpan(
         return MatchedDateSpan(
             start = fullMatch.range.first,
             endExclusive = fullMatch.range.last + 1,
-            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate),
+            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate)
         )
     }
 
@@ -149,7 +136,7 @@ private fun extractDateSpan(
         return MatchedDateSpan(
             start = compactMatch.range.first,
             endExclusive = compactMatch.range.last + 1,
-            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate),
+            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate)
         )
     }
 
@@ -164,7 +151,7 @@ private fun extractDateSpan(
         return MatchedDateSpan(
             start = monthDayMatch.range.first,
             endExclusive = monthDayMatch.range.last + 1,
-            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate),
+            intent = ParsedDateIntent(isoDate = isoDate, label = isoDate)
         )
     }
 
@@ -175,7 +162,7 @@ private fun extractDateSpan(
             return MatchedDateSpan(
                 start = index,
                 endExclusive = index + relative.token.length,
-                intent = ParsedDateIntent(isoDate = isoDate, label = relative.token),
+                intent = ParsedDateIntent(isoDate = isoDate, label = relative.token)
             )
         }
     }
@@ -183,11 +170,7 @@ private fun extractDateSpan(
     return null
 }
 
-private fun resolveMonthDay(
-    month: Int,
-    day: Int,
-    referenceDate: LocalDate,
-): LocalDate? {
+private fun resolveMonthDay(month: Int, day: Int, referenceDate: LocalDate): LocalDate? {
     val refYear = referenceDate.year
     val currentYearCandidate = parseArchiveDate(refYear, month, day)
 

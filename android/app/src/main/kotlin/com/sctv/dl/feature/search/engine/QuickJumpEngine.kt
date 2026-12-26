@@ -5,8 +5,9 @@ import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
+import com.sctv.dl.core.model.isWatchCompleted
+import com.sctv.dl.core.ui.util.formatDurationMs
 import java.time.LocalDate
-import java.util.Locale
 
 /**
  * Section category used to group and render Quick Jump search results.
@@ -16,7 +17,7 @@ enum class QuickJumpGroupKind {
     PROGRAMME,
     SAVED,
     HISTORY,
-    CACHED_CLIP,
+    CACHED_CLIP
 }
 
 /**
@@ -25,17 +26,9 @@ enum class QuickJumpGroupKind {
 sealed interface QuickJumpAction {
     data class OpenProgramme(val programme: Programme) : QuickJumpAction
 
-    data class OpenDate(
-        val programmeId: String,
-        val programmeName: String,
-        val isoDate: String,
-    ) : QuickJumpAction
+    data class OpenDate(val programmeId: String, val programmeName: String, val isoDate: String) : QuickJumpAction
 
-    data class PlayClip(
-        val programmeId: String,
-        val dateId: String,
-        val videoId: String,
-    ) : QuickJumpAction
+    data class PlayClip(val programmeId: String, val dateId: String, val videoId: String) : QuickJumpAction
 
     data class ResumeHistory(val entry: WatchHistoryEntry) : QuickJumpAction
 }
@@ -51,17 +44,13 @@ data class QuickJumpItem(
     val coverUrl: String? = null,
     val badge: String? = null,
     val playable: Boolean = true,
-    val action: QuickJumpAction,
+    val action: QuickJumpAction
 )
 
 /**
  * Named section of Quick Jump search results.
  */
-data class QuickJumpGroup(
-    val kind: QuickJumpGroupKind,
-    val title: String,
-    val items: List<QuickJumpItem>,
-)
+data class QuickJumpGroup(val kind: QuickJumpGroupKind, val title: String, val items: List<QuickJumpItem>)
 
 /**
  * Pure-JVM ranking engine powering Quick Jump search across date intents, programmes,
@@ -86,11 +75,7 @@ object QuickJumpEngine {
     // Keeps direct clip-title matches ahead of entries that only matched via programme name.
     private const val HISTORY_PROGRAMME_SCORE_PENALTY = 10
 
-    private data class ScoredItem<T>(
-        val value: T,
-        val score: Int,
-        val originalIndex: Int,
-    )
+    private data class ScoredItem<T>(val value: T, val score: Int, val originalIndex: Int)
 
     /**
      * Evaluates [query] against [programmes], [savedVideos], [historyEntries], and [cachedClips]
@@ -103,7 +88,7 @@ object QuickJumpEngine {
         savedVideos: List<SavedVideoEntry> = emptyList(),
         historyEntries: List<WatchHistoryEntry> = emptyList(),
         cachedClips: List<CachedSearchClip> = emptyList(),
-        referenceDate: LocalDate = LocalDate.now(),
+        referenceDate: LocalDate = LocalDate.now()
     ): List<QuickJumpGroup> {
         val pinnedSet = if (pinnedIds is Set<String>) pinnedIds else pinnedIds.toSet()
         val orderedProgrammes = orderProgrammesWithPins(programmes, pinnedSet)
@@ -114,7 +99,7 @@ object QuickJumpEngine {
                 orderedProgrammes = orderedProgrammes,
                 pinnedSet = pinnedSet,
                 savedVideos = savedVideos,
-                historyEntries = historyEntries,
+                historyEntries = historyEntries
             )
         }
 
@@ -124,7 +109,7 @@ object QuickJumpEngine {
                 dateIntent = dateIntent,
                 keyword = parsed.keyword,
                 orderedProgrammes = orderedProgrammes,
-                pinnedSet = pinnedSet,
+                pinnedSet = pinnedSet
             )
         }
 
@@ -134,7 +119,7 @@ object QuickJumpEngine {
             pinnedSet = pinnedSet,
             savedVideos = savedVideos,
             historyEntries = historyEntries,
-            cachedClips = cachedClips,
+            cachedClips = cachedClips
         )
     }
 
@@ -142,7 +127,7 @@ object QuickJumpEngine {
         orderedProgrammes: List<Programme>,
         pinnedSet: Set<String>,
         savedVideos: List<SavedVideoEntry>,
-        historyEntries: List<WatchHistoryEntry>,
+        historyEntries: List<WatchHistoryEntry>
     ): List<QuickJumpGroup> {
         val groups = mutableListOf<QuickJumpGroup>()
         val seenDefaultContentIds = HashSet<String>()
@@ -153,7 +138,7 @@ object QuickJumpEngine {
                 title = "节目",
                 items = orderedProgrammes
                     .take(MAX_DEFAULT_PROGRAMMES)
-                    .map { toProgrammeItem(it, pinnedSet) },
+                    .map { toProgrammeItem(it, pinnedSet) }
             )
         }
 
@@ -163,7 +148,7 @@ object QuickJumpEngine {
             groups += QuickJumpGroup(
                 kind = QuickJumpGroupKind.SAVED,
                 title = "我的收藏",
-                items = topSaved.map(::toSavedVideoItem),
+                items = topSaved.map(::toSavedVideoItem)
             )
         }
 
@@ -175,7 +160,7 @@ object QuickJumpEngine {
             groups += QuickJumpGroup(
                 kind = QuickJumpGroupKind.HISTORY,
                 title = "最近观看",
-                items = dedupedHistory.map(::toHistoryItem),
+                items = dedupedHistory.map(::toHistoryItem)
             )
         }
 
@@ -186,7 +171,7 @@ object QuickJumpEngine {
         dateIntent: ParsedDateIntent,
         keyword: String,
         orderedProgrammes: List<Programme>,
-        pinnedSet: Set<String>,
+        pinnedSet: Set<String>
     ): List<QuickJumpGroup> {
         val groups = mutableListOf<QuickJumpGroup>()
         val targetProgrammes = if (keyword.isNotEmpty()) {
@@ -210,10 +195,10 @@ object QuickJumpEngine {
                         action = QuickJumpAction.OpenDate(
                             programmeId = programme.id,
                             programmeName = programme.name,
-                            isoDate = dateIntent.isoDate,
-                        ),
+                            isoDate = dateIntent.isoDate
+                        )
                     )
-                },
+                }
             )
         }
 
@@ -222,14 +207,14 @@ object QuickJumpEngine {
                 keyword = keyword,
                 programmes = orderedProgrammes,
                 pinnedSet = pinnedSet,
-                limit = MAX_PROGRAMME_WITH_DATE_MATCHES,
+                limit = MAX_PROGRAMME_WITH_DATE_MATCHES
             )
 
             if (matchedProgrammes.isNotEmpty()) {
                 groups += QuickJumpGroup(
                     kind = QuickJumpGroupKind.PROGRAMME,
                     title = "节目",
-                    items = matchedProgrammes.map { toProgrammeItem(it, pinnedSet) },
+                    items = matchedProgrammes.map { toProgrammeItem(it, pinnedSet) }
                 )
             }
         }
@@ -243,7 +228,7 @@ object QuickJumpEngine {
         pinnedSet: Set<String>,
         savedVideos: List<SavedVideoEntry>,
         historyEntries: List<WatchHistoryEntry>,
-        cachedClips: List<CachedSearchClip>,
+        cachedClips: List<CachedSearchClip>
     ): List<QuickJumpGroup> {
         val groups = mutableListOf<QuickJumpGroup>()
         val seenContentIds = HashSet<String>()
@@ -252,159 +237,143 @@ object QuickJumpEngine {
             keyword = keyword,
             programmes = orderedProgrammes,
             pinnedSet = pinnedSet,
-            limit = MAX_PROGRAMME_MATCHES,
+            limit = MAX_PROGRAMME_MATCHES
         )
         if (matchedProgrammes.isNotEmpty()) {
             groups += QuickJumpGroup(
                 kind = QuickJumpGroupKind.PROGRAMME,
                 title = "节目",
-                items = matchedProgrammes.map { toProgrammeItem(it, pinnedSet) },
+                items = matchedProgrammes.map { toProgrammeItem(it, pinnedSet) }
             )
         }
 
-        // Rank intentionally bookmarked videos ahead of passive watch history and cached clips.
-        val scoredSaved = mutableListOf<ScoredItem<SavedVideoEntry>>()
-        savedVideos.forEachIndexed { index, entry ->
-            val titleScore = PinyinMatcher.scoreMatch(keyword, entry.title)
-            val programmeScore = PinyinMatcher.scoreMatch(keyword, entry.programmeName)
-            val bestScore = maxOf(
-                titleScore,
-                if (programmeScore > 0) programmeScore - HISTORY_PROGRAMME_SCORE_PENALTY else 0,
-            )
-
-            if (bestScore > 0) {
-                scoredSaved += ScoredItem(value = entry, score = bestScore, originalIndex = index)
-            }
-        }
-
-        scoredSaved.sortWith(
-            compareByDescending<ScoredItem<SavedVideoEntry>> { it.score }
-                .thenBy { it.originalIndex },
-        )
-
-        val topSaved = mutableListOf<SavedVideoEntry>()
-        for (candidate in scoredSaved) {
-            if (topSaved.size >= MAX_SAVED_MATCHES) {
-                break
-            }
-            if (seenContentIds.add(candidate.value.contentId)) {
-                topSaved += candidate.value
-            }
-        }
-
-        if (topSaved.isNotEmpty()) {
-            groups += QuickJumpGroup(
-                kind = QuickJumpGroupKind.SAVED,
-                title = "我的收藏",
-                items = topSaved.map(::toSavedVideoItem),
-            )
-        }
-
-        val scoredHistory = mutableListOf<ScoredItem<WatchHistoryEntry>>()
-        historyEntries.forEachIndexed { index, entry ->
-            if (entry.contentId in seenContentIds) {
-                return@forEachIndexed
-            }
-
-            val titleScore = PinyinMatcher.scoreMatch(keyword, entry.title)
-            val programmeScore = PinyinMatcher.scoreMatch(keyword, entry.programmeName)
-            val bestScore = maxOf(
-                titleScore,
-                if (programmeScore > 0) programmeScore - HISTORY_PROGRAMME_SCORE_PENALTY else 0,
-            )
-
-            if (bestScore > 0) {
-                scoredHistory += ScoredItem(value = entry, score = bestScore, originalIndex = index)
-            }
-        }
-
-        scoredHistory.sortWith(
-            compareByDescending<ScoredItem<WatchHistoryEntry>> { it.score }
-                .thenBy { it.originalIndex },
-        )
-
-        val topHistory = mutableListOf<WatchHistoryEntry>()
-        for (candidate in scoredHistory) {
-            if (topHistory.size >= MAX_HISTORY_MATCHES) {
-                break
-            }
-            if (seenContentIds.add(candidate.value.contentId)) {
-                topHistory += candidate.value
-            }
-        }
-
-        if (topHistory.isNotEmpty()) {
-            groups += QuickJumpGroup(
-                kind = QuickJumpGroupKind.HISTORY,
-                title = "观看历史",
-                items = topHistory.map(::toHistoryItem),
-            )
-        }
-
-        val scoredClips = mutableListOf<ScoredItem<CachedSearchClip>>()
-        cachedClips.forEachIndexed { index, clip ->
-            if (clip.content.id in seenContentIds) {
-                return@forEachIndexed
-            }
-
-            val score = PinyinMatcher.scoreMatch(keyword, clip.content.title)
-            if (score > 0) {
-                scoredClips += ScoredItem(value = clip, score = score, originalIndex = index)
-            }
-        }
-
-        // Keep playable clips ahead of unavailable rows so dead sources never crowd top slots.
-        scoredClips.sortWith(
-            compareByDescending<ScoredItem<CachedSearchClip>> { it.value.content.playable }
-                .thenByDescending { it.score }
-                .thenBy { it.originalIndex },
-        )
-
-        val topClips = mutableListOf<CachedSearchClip>()
-        for (candidate in scoredClips) {
-            if (topClips.size >= MAX_CACHED_CLIP_MATCHES) {
-                break
-            }
-            if (seenContentIds.add(candidate.value.content.id)) {
-                topClips += candidate.value
-            }
-        }
-
-        if (topClips.isNotEmpty()) {
-            groups += QuickJumpGroup(
-                kind = QuickJumpGroupKind.CACHED_CLIP,
-                title = "最新播出",
-                items = topClips.map { clip ->
-                    val subtitle = listOfNotNull(
-                        clip.programmeName,
-                        clip.broadcastDate?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-
-                    QuickJumpItem(
-                        id = "cached-clip:${clip.programmeId}:${clip.dateId}:${clip.content.id}",
-                        kind = QuickJumpGroupKind.CACHED_CLIP,
-                        title = clip.content.title,
-                        subtitle = subtitle,
-                        coverUrl = clip.content.coverUrl,
-                        badge = if (clip.content.playable) null else "暂无视频",
-                        playable = clip.content.playable,
-                        action = QuickJumpAction.PlayClip(
-                            programmeId = clip.programmeId,
-                            dateId = clip.dateId,
-                            videoId = clip.content.id,
-                        ),
-                    )
-                },
-            )
-        }
+        buildSavedGroup(keyword, savedVideos, seenContentIds)?.let(groups::add)
+        buildHistoryGroup(keyword, historyEntries, seenContentIds)?.let(groups::add)
+        buildCachedClipsGroup(keyword, cachedClips, seenContentIds)?.let(groups::add)
 
         return groups
     }
 
-    private fun orderProgrammesWithPins(
-        programmes: List<Programme>,
-        pinnedSet: Set<String>,
-    ): List<Programme> {
+    private fun buildSavedGroup(
+        keyword: String,
+        savedVideos: List<SavedVideoEntry>,
+        seenContentIds: MutableSet<String>
+    ): QuickJumpGroup? {
+        val scored = savedVideos.mapIndexedNotNull { index, entry ->
+            val score = scoreTitleOrProgramme(keyword, entry.title, entry.programmeName)
+            if (score > 0) ScoredItem(value = entry, score = score, originalIndex = index) else null
+        }.sortedWith(
+            compareByDescending<ScoredItem<SavedVideoEntry>> { it.score }
+                .thenBy { it.originalIndex }
+        )
+
+        val topSaved = takeUnique(scored, MAX_SAVED_MATCHES, seenContentIds) { it.contentId }
+        if (topSaved.isEmpty()) return null
+
+        return QuickJumpGroup(
+            kind = QuickJumpGroupKind.SAVED,
+            title = "我的收藏",
+            items = topSaved.map(::toSavedVideoItem)
+        )
+    }
+
+    private fun buildHistoryGroup(
+        keyword: String,
+        historyEntries: List<WatchHistoryEntry>,
+        seenContentIds: MutableSet<String>
+    ): QuickJumpGroup? {
+        val scored = historyEntries.mapIndexedNotNull { index, entry ->
+            if (entry.contentId in seenContentIds) return@mapIndexedNotNull null
+            val score = scoreTitleOrProgramme(keyword, entry.title, entry.programmeName)
+            if (score > 0) ScoredItem(value = entry, score = score, originalIndex = index) else null
+        }.sortedWith(
+            compareByDescending<ScoredItem<WatchHistoryEntry>> { it.score }
+                .thenBy { it.originalIndex }
+        )
+
+        val topHistory = takeUnique(scored, MAX_HISTORY_MATCHES, seenContentIds) { it.contentId }
+        if (topHistory.isEmpty()) return null
+
+        return QuickJumpGroup(
+            kind = QuickJumpGroupKind.HISTORY,
+            title = "观看历史",
+            items = topHistory.map(::toHistoryItem)
+        )
+    }
+
+    private fun buildCachedClipsGroup(
+        keyword: String,
+        cachedClips: List<CachedSearchClip>,
+        seenContentIds: MutableSet<String>
+    ): QuickJumpGroup? {
+        val scored = cachedClips.mapIndexedNotNull { index, clip ->
+            if (clip.content.id in seenContentIds) return@mapIndexedNotNull null
+            val score = PinyinMatcher.scoreMatch(keyword, clip.content.title)
+            if (score > 0) ScoredItem(value = clip, score = score, originalIndex = index) else null
+        }.sortedWith(
+            compareByDescending<ScoredItem<CachedSearchClip>> { it.value.content.playable }
+                .thenByDescending { it.score }
+                .thenBy { it.originalIndex }
+        )
+
+        val topClips = takeUnique(scored, MAX_CACHED_CLIP_MATCHES, seenContentIds) { it.content.id }
+        if (topClips.isEmpty()) return null
+
+        return QuickJumpGroup(
+            kind = QuickJumpGroupKind.CACHED_CLIP,
+            title = "最新播出",
+            items = topClips.map(::toCachedClipItem)
+        )
+    }
+
+    private fun scoreTitleOrProgramme(keyword: String, title: String, programmeName: String): Int {
+        val titleScore = PinyinMatcher.scoreMatch(keyword, title)
+        val programmeScore = PinyinMatcher.scoreMatch(keyword, programmeName)
+        return maxOf(
+            titleScore,
+            if (programmeScore > 0) programmeScore - HISTORY_PROGRAMME_SCORE_PENALTY else 0
+        )
+    }
+
+    private fun <T> takeUnique(
+        scored: List<ScoredItem<T>>,
+        limit: Int,
+        seenIds: MutableSet<String>,
+        idSelector: (T) -> String
+    ): List<T> {
+        val result = ArrayList<T>(limit)
+        for (candidate in scored) {
+            if (result.size >= limit) break
+            if (seenIds.add(idSelector(candidate.value))) {
+                result += candidate.value
+            }
+        }
+        return result
+    }
+
+    private fun toCachedClipItem(clip: CachedSearchClip): QuickJumpItem {
+        val subtitle = listOfNotNull(
+            clip.programmeName,
+            clip.broadcastDate?.takeIf { it.isNotBlank() }
+        ).joinToString(" · ")
+
+        return QuickJumpItem(
+            id = "cached-clip:${clip.programmeId}:${clip.dateId}:${clip.content.id}",
+            kind = QuickJumpGroupKind.CACHED_CLIP,
+            title = clip.content.title,
+            subtitle = subtitle,
+            coverUrl = clip.content.coverUrl,
+            badge = if (clip.content.playable) null else "暂无视频",
+            playable = clip.content.playable,
+            action = QuickJumpAction.PlayClip(
+                programmeId = clip.programmeId,
+                dateId = clip.dateId,
+                videoId = clip.content.id
+            )
+        )
+    }
+
+    private fun orderProgrammesWithPins(programmes: List<Programme>, pinnedSet: Set<String>): List<Programme> {
         if (pinnedSet.isEmpty()) {
             return programmes
         }
@@ -426,7 +395,7 @@ object QuickJumpEngine {
         keyword: String,
         programmes: List<Programme>,
         pinnedSet: Set<String>,
-        limit: Int,
+        limit: Int
     ): List<Programme> {
         val scored = mutableListOf<ScoredItem<Programme>>()
 
@@ -442,7 +411,7 @@ object QuickJumpEngine {
 
         scored.sortWith(
             compareByDescending<ScoredItem<Programme>> { it.score }
-                .thenBy { it.originalIndex },
+                .thenBy { it.originalIndex }
         )
 
         return scored
@@ -451,23 +420,20 @@ object QuickJumpEngine {
             .map { it.value }
     }
 
-    private fun toProgrammeItem(
-        programme: Programme,
-        pinnedSet: Set<String>,
-    ): QuickJumpItem = QuickJumpItem(
+    private fun toProgrammeItem(programme: Programme, pinnedSet: Set<String>): QuickJumpItem = QuickJumpItem(
         id = "programme:${programme.id}",
         kind = QuickJumpGroupKind.PROGRAMME,
         title = programme.name,
         coverUrl = programme.coverUrl,
         badge = if (programme.id in pinnedSet) "置顶" else null,
         playable = true,
-        action = QuickJumpAction.OpenProgramme(programme),
+        action = QuickJumpAction.OpenProgramme(programme)
     )
 
     private fun toSavedVideoItem(entry: SavedVideoEntry): QuickJumpItem {
         val subtitle = listOfNotNull(
             entry.programmeName,
-            entry.broadcastDate?.takeIf { it.isNotBlank() },
+            entry.broadcastDate?.takeIf { it.isNotBlank() }
         ).joinToString(" · ")
 
         return QuickJumpItem(
@@ -481,15 +447,15 @@ object QuickJumpEngine {
             action = QuickJumpAction.PlayClip(
                 programmeId = entry.programmeId,
                 dateId = entry.dateId,
-                videoId = entry.contentId,
-            ),
+                videoId = entry.contentId
+            )
         )
     }
 
     private fun toHistoryItem(entry: WatchHistoryEntry): QuickJumpItem {
         val subtitle = listOfNotNull(
             entry.programmeName,
-            entry.broadcastDate?.takeIf { it.isNotBlank() },
+            entry.broadcastDate?.takeIf { it.isNotBlank() }
         ).joinToString(" · ")
 
         return QuickJumpItem(
@@ -500,7 +466,7 @@ object QuickJumpEngine {
             coverUrl = entry.coverUrl,
             badge = formatProgressBadge(positionMs = entry.positionMs, durationMs = entry.durationMs),
             playable = true,
-            action = QuickJumpAction.ResumeHistory(entry),
+            action = QuickJumpAction.ResumeHistory(entry)
         )
     }
 
@@ -510,7 +476,7 @@ object QuickJumpEngine {
         }
 
         val safePositionMs = positionMs.coerceAtLeast(0L)
-        if (safePositionMs >= durationMs) {
+        if (isWatchCompleted(safePositionMs, durationMs)) {
             return "已看完"
         }
 
@@ -518,20 +484,7 @@ object QuickJumpEngine {
             return null
         }
 
-        val remainingSeconds = (durationMs - safePositionMs) / 1_000L
-        return "剩 ${formatPlaybackDuration(remainingSeconds)}"
-    }
-
-    private fun formatPlaybackDuration(totalSeconds: Long): String {
-        val safeSeconds = totalSeconds.coerceAtLeast(0L)
-        val hours = safeSeconds / 3_600L
-        val minutes = (safeSeconds % 3_600L) / 60L
-        val seconds = safeSeconds % 60L
-
-        return if (hours > 0L) {
-            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
-        }
+        val remainingMs = (durationMs - safePositionMs).coerceAtLeast(0L)
+        return "剩 ${formatDurationMs(remainingMs)}"
     }
 }

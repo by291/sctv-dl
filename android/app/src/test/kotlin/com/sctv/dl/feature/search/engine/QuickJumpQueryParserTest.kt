@@ -1,11 +1,11 @@
 package com.sctv.dl.feature.search.engine
 
+import java.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.time.LocalDate
 
 class QuickJumpQueryParserTest {
 
@@ -15,7 +15,7 @@ class QuickJumpQueryParserTest {
     fun `blank or whitespace query returns empty parsed result`() {
         assertEquals(
             ParsedSearchQuery(raw = "", keyword = "", dateIntent = null),
-            parseQuickJumpQuery("   \t  ", referenceDate),
+            parseQuickJumpQuery("   \t  ", referenceDate)
         )
     }
 
@@ -36,7 +36,7 @@ class QuickJumpQueryParserTest {
             "2025.12.31" to "2025-12-31",
             "2025年10月1日" to "2025-10-01",
             "2025年10月1号" to "2025-10-01",
-            "2024-02-29" to "2024-02-29",
+            "2024-02-29" to "2024-02-29"
         )
 
         for ((input, expectedIso) in cases) {
@@ -45,7 +45,7 @@ class QuickJumpQueryParserTest {
             assertEquals(
                 ParsedDateIntent(isoDate = expectedIso, label = expectedIso),
                 result.dateIntent,
-                "Unexpected dateIntent for $input",
+                "Unexpected dateIntent for $input"
             )
         }
     }
@@ -56,15 +56,15 @@ class QuickJumpQueryParserTest {
 
         assertEquals(
             ParsedDateIntent(isoDate = "2026-01-01", label = "今天"),
-            parseQuickJumpQuery("今天", janFirst).dateIntent,
+            parseQuickJumpQuery("今天", janFirst).dateIntent
         )
         assertEquals(
             ParsedDateIntent(isoDate = "2025-12-31", label = "昨天"),
-            parseQuickJumpQuery("昨天 xwlb", janFirst).dateIntent,
+            parseQuickJumpQuery("昨天 xwlb", janFirst).dateIntent
         )
         assertEquals(
             ParsedDateIntent(isoDate = "2025-12-30", label = "前天"),
-            parseQuickJumpQuery("zasc 前天", janFirst).dateIntent,
+            parseQuickJumpQuery("zasc 前天", janFirst).dateIntent
         )
     }
 
@@ -74,19 +74,19 @@ class QuickJumpQueryParserTest {
 
         assertEquals(
             ParsedDateIntent(isoDate = "2025-12-20", label = "2025-12-20"),
-            parseQuickJumpQuery("12-20", earlyJanuary).dateIntent,
+            parseQuickJumpQuery("12-20", earlyJanuary).dateIntent
         )
         assertEquals(
             ParsedDateIntent(isoDate = "2026-01-10", label = "2026-01-10"),
-            parseQuickJumpQuery("01/10", earlyJanuary).dateIntent,
+            parseQuickJumpQuery("01/10", earlyJanuary).dateIntent
         )
         assertEquals(
             ParsedDateIntent(isoDate = "2024-02-29", label = "2024-02-29"),
-            parseQuickJumpQuery("2月29日", earlyJanuary).dateIntent,
+            parseQuickJumpQuery("2月29日", earlyJanuary).dateIntent
         )
         assertEquals(
             ParsedDateIntent(isoDate = "2026-10-01", label = "2026-10-01"),
-            parseQuickJumpQuery("10.1", referenceDate).dateIntent,
+            parseQuickJumpQuery("10.1", referenceDate).dateIntent
         )
     }
 
@@ -102,8 +102,8 @@ class QuickJumpQueryParserTest {
             "20250230",
             "13-01",
             "2025-10/01",
-            "1234567890123456789",
-        ],
+            "1234567890123456789"
+        ]
     )
     fun `ignores invalid or out-of-range dates as ordinary keywords`(raw: String) {
         val result = parseQuickJumpQuery(raw, referenceDate)

@@ -14,26 +14,23 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,7 +48,7 @@ data class SpotlightItem(
     val title: String,
     val coverUrl: String?,
     val pubTime: String?,
-    val isPinned: Boolean,
+    val isPinned: Boolean
 )
 
 /**
@@ -65,55 +62,42 @@ data class HomeUiState(
     val pinnedProgrammeIds: Set<String> = emptySet(),
     val spotlightItems: List<SpotlightItem> = emptyList(),
     val isSpotlightLoading: Boolean = false,
-    val continueWatching: List<WatchHistoryEntry> = emptyList(),
+    val continueWatching: List<WatchHistoryEntry> = emptyList()
 )
 
-/**
- * Atomic snapshot of the loaded catalogue paired with the refresh nonce that produced it.
- */
-private data class CatalogueSnapshot(
-    val programmes: List<Programme>,
-    val forceRefresh: Boolean,
-    val refreshNonce: Long,
-)
+private data class CatalogueSnapshot(val programmes: List<Programme>, val forceRefresh: Boolean, val refreshNonce: Long)
 
-/**
- * Coordinated spotlight fetch command emitted strictly once per distinct catalogue/pin/refresh change.
- */
 private data class SpotlightRequest(
     val requestId: Long,
     val targets: List<Programme>,
     val pinnedIds: Set<String>,
-    val forceRefresh: Boolean,
+    val forceRefresh: Boolean
 )
 
 /**
  * State holder for the Home discovery wall.
  *
- * Loads the programme catalogue immediately without waiting on spotlight edition lookups,
- * keeps pinned programmes sorted before unpinned programmes while preserving catalogue order
- * inside each group, and coordinates spotlight loading through a single reactive flow so cold
- * start and pull-to-refresh each trigger exactly one spotlight batch with no loading flicker.
+ * Relies on `OccludableLifecycleHost` + [SharingStarted.WhileSubscribed] so occluded tabs pause
+ * upstream watch-history collection automatically without manual `isVisible` ViewModel plumbing.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel internal constructor(
     private val programmeRepository: ProgrammeRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val computationDispatcher: CoroutineDispatcher,
+    private val computationDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
     @Inject
     constructor(
         programmeRepository: ProgrammeRepository,
         watchHistoryRepository: WatchHistoryRepository,
-        preferencesRepository: PreferencesRepository,
+        preferencesRepository: PreferencesRepository
     ) : this(
         programmeRepository = programmeRepository,
         watchHistoryRepository = watchHistoryRepository,
         preferencesRepository = preferencesRepository,
-        computationDispatcher = Dispatchers.Default,
+        computationDispatcher = Dispatchers.Default
     )
 
     private val catalogueFlow = MutableStateFlow<CatalogueSnapshot?>(null)
@@ -122,65 +106,48 @@ class HomeViewModel internal constructor(
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private val rawSpotlightItemsFlow = MutableStateFlow<List<SpotlightItem>>(emptyList())
     private val isSpotlightLoadingFlow = MutableStateFlow(false)
-    private val isVisibleFlow = MutableStateFlow(true)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
 
     /** One-shot Chinese status messages for pin toggles and non-blocking refresh failures. */
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
-    // Shared stream carrying only real persisted preference emissions (no synthetic emptySet()).
+    // Shared stream carrying real persisted preference emissions without synthetic empty sets.
     private val sharedPinnedIds: SharedFlow<Set<String>> = preferencesRepository.preferences
         .map { prefs -> prefs.pinnedProgrammeIds.toSet() }
         .distinctUntilChanged()
         .shareIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            replay = 1,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            replay = 1
         )
 
     private val pinnedIdsFlow: StateFlow<Set<String>> = sharedPinnedIds
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptySet(),
-        )
-
-    // Gate Room watch-history observation on Layer-0 visibility so 5-second Watch persistence
-    // writes never churn an occluded HomeScreen, while retaining the last snapshot for Predictive Back.
-    private val continueWatchingFlow: StateFlow<List<WatchHistoryEntry>> = isVisibleFlow
-        .flatMapLatest { visible ->
-            if (visible) {
-                watchHistoryRepository.observeHistory()
-                    .map { entries -> entries.take(MAX_CONTINUE_WATCHING_ITEMS) }
-                    .distinctUntilChanged(::areContinueWatchingEntriesVisuallyEqual)
-            } else {
-                emptyFlow()
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = emptyList(),
+            initialValue = emptySet()
         )
 
-    // Memoize pinned programme ordering upstream so watch-history ticks never re-sort the catalogue.
+    private val continueWatchingFlow: Flow<List<WatchHistoryEntry>> = watchHistoryRepository
+        .observeHistory()
+        .map { entries -> entries.take(MAX_CONTINUE_WATCHING_ITEMS) }
+        .distinctUntilChanged(::areContinueWatchingEntriesVisuallyEqual)
+
     private val orderedProgrammesFlow: Flow<List<Programme>> = combine(
         catalogueFlow
             .map { snapshot -> snapshot?.programmes.orEmpty() }
             .distinctUntilChanged(),
-        pinnedIdsFlow,
+        pinnedIdsFlow
     ) { programmes, pinnedIds ->
         orderProgrammesWithPins(programmes, pinnedIds)
     }.distinctUntilChanged()
 
     private val spotlightItemsFlow: Flow<List<SpotlightItem>> = combine(
         rawSpotlightItemsFlow,
-        pinnedIdsFlow,
+        pinnedIdsFlow
     ) { spotlightItems, pinnedIds ->
-        spotlightItems.map { item ->
-            item.copy(isPinned = item.programmeId in pinnedIds)
-        }
+        spotlightItems.map { item -> item.copy(isPinned = item.programmeId in pinnedIds) }
     }.distinctUntilChanged()
 
     private val refreshNonceCounter = AtomicLong(0L)
@@ -192,20 +159,8 @@ class HomeViewModel internal constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         orderedProgrammesFlow,
         pinnedIdsFlow,
-        combine(
-            isLoadingFlow,
-            isRefreshingFlow,
-            errorMessageFlow,
-        ) { isLoading, isRefreshing, errorMessage ->
-            Triple(isLoading, isRefreshing, errorMessage)
-        },
-        combine(
-            spotlightItemsFlow,
-            isSpotlightLoadingFlow,
-            continueWatchingFlow,
-        ) { spotlightItems, isSpotlightLoading, continueWatching ->
-            Triple(spotlightItems, isSpotlightLoading, continueWatching)
-        },
+        combine(isLoadingFlow, isRefreshingFlow, errorMessageFlow, ::Triple),
+        combine(spotlightItemsFlow, isSpotlightLoadingFlow, continueWatchingFlow, ::Triple)
     ) { orderedProgrammes, pinnedIds, loadMeta, secondary ->
         val (isLoading, isRefreshing, errorMessage) = loadMeta
         val (spotlightItems, isSpotlightLoading, continueWatching) = secondary
@@ -218,12 +173,12 @@ class HomeViewModel internal constructor(
             pinnedProgrammeIds = pinnedIds,
             spotlightItems = spotlightItems,
             isSpotlightLoading = isSpotlightLoading,
-            continueWatching = continueWatching,
+            continueWatching = continueWatching
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = HomeUiState(),
+        initialValue = HomeUiState()
     )
 
     init {
@@ -231,27 +186,15 @@ class HomeViewModel internal constructor(
         loadHome(forceRefresh = false)
     }
 
-    /**
-     * Updates whether Home is currently visible (not occluded by a detail overlay, PiP, or
-     * another tab) so background watch-history writes do not churn an invisible Layer-0 screen.
-     */
-    fun setVisible(visible: Boolean) {
-        isVisibleFlow.value = visible
-    }
-
-    /**
-     * Triggers a pull-to-refresh or retry reload bypassing in-memory TTL caches.
-     */
+    /** Triggers a pull-to-refresh or retry reload bypassing in-memory TTL caches. */
     fun refresh() {
         loadHome(forceRefresh = true)
     }
 
-    /**
-     * Toggles the pinned status of [programme] and emits a localized snackbar confirmation.
-     */
+    /** Toggles the pinned status of [programme] and emits a localized snackbar confirmation. */
     fun togglePin(programme: Programme) {
         viewModelScope.launch {
-            val wasPinned = programme.id in sharedPinnedIds.first()
+            val wasPinned = programme.id in preferencesRepository.preferences.first().pinnedProgrammeIds
             preferencesRepository.togglePinnedProgramme(programme.id)
 
             val feedback = if (wasPinned) {
@@ -259,7 +202,7 @@ class HomeViewModel internal constructor(
             } else {
                 "已置顶「${programme.name}」"
             }
-            _snackbarMessages.emit(feedback)
+            _snackbarMessages.trySend(feedback)
         }
     }
 
@@ -267,32 +210,27 @@ class HomeViewModel internal constructor(
         viewModelScope.launch {
             combine(
                 catalogueFlow.filterNotNull(),
-                sharedPinnedIds,
+                sharedPinnedIds
             ) { snapshot, pinnedIds ->
                 Triple(
-                    selectSpotlightTargets(snapshot.programmes, pinnedIds),
+                    orderProgrammesWithPins(snapshot.programmes, pinnedIds).take(MAX_SPOTLIGHT_ITEMS),
                     pinnedIds,
-                    snapshot,
+                    snapshot
                 )
             }
                 .distinctUntilChanged { previous, current ->
-                    val prevTargets = previous.first.map { it.id }
-                    val currTargets = current.first.map { it.id }
-                    prevTargets == currTargets &&
+                    previous.first.map { it.id } == current.first.map { it.id } &&
                         previous.third.refreshNonce == current.third.refreshNonce
                 }
                 .map { (targets, pinnedIds, snapshot) ->
-                    // Consume forceRefresh only for the refresh nonce that requested it so later
-                    // pin toggles reuse the TTL cache instead of forcing unnecessary upstream reloads.
                     val isNewRefresh = snapshot.refreshNonce != lastDispatchedRefreshNonce
                     lastDispatchedRefreshNonce = snapshot.refreshNonce
-                    val effectiveForceRefresh = snapshot.forceRefresh && isNewRefresh
 
                     SpotlightRequest(
                         requestId = spotlightRequestCounter.incrementAndGet(),
                         targets = targets,
                         pinnedIds = pinnedIds,
-                        forceRefresh = effectiveForceRefresh,
+                        forceRefresh = snapshot.forceRefresh && isNewRefresh
                     )
                 }
                 .collectLatest { request ->
@@ -319,7 +257,7 @@ class HomeViewModel internal constructor(
                         fetchLatestSpotlightItem(
                             programme = programme,
                             isPinned = programme.id in request.pinnedIds,
-                            forceRefresh = request.forceRefresh,
+                            forceRefresh = request.forceRefresh
                         )
                     }
                 }.awaitAll().filterNotNull()
@@ -329,8 +267,6 @@ class HomeViewModel internal constructor(
                 rawSpotlightItemsFlow.value = items
             }
         } finally {
-            // Only the newest dispatched request may clear loading; a superseded job exiting
-            // during cancellation must never hide the shimmer belonging to its replacement.
             if (request.requestId == spotlightRequestCounter.get()) {
                 isSpotlightLoadingFlow.value = false
             }
@@ -349,12 +285,10 @@ class HomeViewModel internal constructor(
 
             try {
                 val programmes = programmeRepository.getProgrammes(forceRefresh = forceRefresh)
-                // Publish catalogue and refresh metadata atomically so observeSpotlightTargets()
-                // triggers exactly one spotlight batch with the matching forceRefresh flag.
                 catalogueFlow.value = CatalogueSnapshot(
                     programmes = programmes,
                     forceRefresh = forceRefresh,
-                    refreshNonce = refreshNonceCounter.incrementAndGet(),
+                    refreshNonce = refreshNonceCounter.incrementAndGet()
                 )
                 errorMessageFlow.value = null
                 isLoadingFlow.value = false
@@ -366,11 +300,10 @@ class HomeViewModel internal constructor(
                 isLoadingFlow.value = false
                 isRefreshingFlow.value = false
 
-                // Preserve existing cached posters when a background pull-to-refresh fails.
                 if (!hasLoadedProgrammes) {
                     errorMessageFlow.value = message
                 } else {
-                    _snackbarMessages.emit(message)
+                    _snackbarMessages.trySend(message)
                 }
             }
         }
@@ -379,18 +312,16 @@ class HomeViewModel internal constructor(
     private suspend fun fetchLatestSpotlightItem(
         programme: Programme,
         isPinned: Boolean,
-        forceRefresh: Boolean,
+        forceRefresh: Boolean
     ): SpotlightItem? = try {
         val dates = programmeRepository.getDates(
             programmeId = programme.id,
-            forceRefresh = forceRefresh,
+            forceRefresh = forceRefresh
         )
         if (dates.isEmpty()) {
             return null
         }
 
-        // Resolve the single newest valid broadcast edition in one O(N) pass off the main thread
-        // instead of building full 3,400-row BroadcastDateIndex maps 4x on Dispatchers.Main.
         val latestEdition = withContext(computationDispatcher) {
             BroadcastDateIndex.findLatestEdition(dates)
         } ?: return null
@@ -398,7 +329,7 @@ class HomeViewModel internal constructor(
         val contents = programmeRepository.getContents(
             programmeId = programme.id,
             dateId = latestEdition.id,
-            forceRefresh = forceRefresh,
+            forceRefresh = forceRefresh
         )
         val playableClip = contents.firstOrNull { it.playable } ?: return null
 
@@ -411,77 +342,41 @@ class HomeViewModel internal constructor(
             title = playableClip.title,
             coverUrl = playableClip.coverUrl?.takeIf { it.isNotBlank() } ?: programme.coverUrl,
             pubTime = playableClip.pubTime,
-            isPinned = isPinned,
+            isPinned = isPinned
         )
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Throwable) {
-        // Isolate per-programme spotlight failures so sibling cards still populate.
         null
     }
 
-    private fun orderProgrammesWithPins(
-        programmes: List<Programme>,
-        pinnedIds: Set<String>,
-    ): List<Programme> {
-        if (pinnedIds.isEmpty()) {
+    private fun orderProgrammesWithPins(programmes: List<Programme>, pinnedIds: Set<String>): List<Programme> {
+        if (pinnedIds.isEmpty() || programmes.isEmpty()) {
             return programmes
         }
 
-        val pinned = mutableListOf<Programme>()
-        val unpinned = mutableListOf<Programme>()
-        for (programme in programmes) {
-            if (programme.id in pinnedIds) {
-                pinned += programme
-            } else {
-                unpinned += programme
-            }
-        }
-
+        val (pinned, unpinned) = programmes.partition { it.id in pinnedIds }
         return pinned + unpinned
-    }
-
-    private fun selectSpotlightTargets(
-        programmes: List<Programme>,
-        pinnedIds: Set<String>,
-    ): List<Programme> {
-        if (programmes.isEmpty()) {
-            return emptyList()
-        }
-
-        // Mirror Web behavior: put pinned programmes first and fill remaining slots up to
-        // MAX_SPOTLIGHT_ITEMS with regular catalogue programmes in upstream order.
-        return orderProgrammesWithPins(programmes, pinnedIds).take(MAX_SPOTLIGHT_ITEMS)
     }
 
     private fun areContinueWatchingEntriesVisuallyEqual(
         previous: List<WatchHistoryEntry>,
-        current: List<WatchHistoryEntry>,
+        current: List<WatchHistoryEntry>
     ): Boolean {
         if (previous.size != current.size) {
             return false
         }
 
-        for (i in previous.indices) {
-            val old = previous[i]
-            val now = current[i]
-            if (
-                old.contentId != now.contentId ||
-                old.programmeId != now.programmeId ||
-                old.programmeName != now.programmeName ||
-                old.dateId != now.dateId ||
-                old.broadcastDate != now.broadcastDate ||
-                old.title != now.title ||
-                old.coverUrl != now.coverUrl ||
-                old.positionMs / 1_000L != now.positionMs / 1_000L ||
-                old.durationMs / 1_000L != now.durationMs / 1_000L
-            ) {
-                return false
-            }
+        return previous.indices.all { i ->
+            previous[i].visualKey() == current[i].visualKey()
         }
-
-        return true
     }
+
+    private fun WatchHistoryEntry.visualKey(): WatchHistoryEntry = copy(
+        positionMs = positionMs / 1_000L,
+        durationMs = durationMs / 1_000L,
+        watchedAtEpochMs = 0L
+    )
 
     companion object {
         private const val MAX_SPOTLIGHT_ITEMS = 4

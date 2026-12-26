@@ -73,17 +73,17 @@ class WatchViewModelTest {
                 datesByProgramme = mapOf(
                     "p1" to listOf(
                         BroadcastDate(id = "d-20", date = "2026-12-20"),
-                        BroadcastDate(id = "d-23", date = "2026-12-23"),
-                    ),
+                        BroadcastDate(id = "d-23", date = "2026-12-23")
+                    )
                 ),
                 contentsByKey = mapOf(
-                    ("p1" to "d-20") to listOf(clip("c-20", "12月20日节目", playable = true)),
-                ),
+                    ("p1" to "d-20") to listOf(clip("c-20", "12月20日节目", playable = true))
+                )
             )
             val playback = FakePlaybackController()
             val viewModel = createViewModel(
                 programmeRepository = programmeRepo,
-                playbackController = playback,
+                playbackController = playback
             )
             activateStreams(viewModel)
 
@@ -109,7 +109,7 @@ class WatchViewModelTest {
                 dateId = "d1",
                 broadcastDate = "2026-12-25",
                 title = "第一条",
-                uri = "content://media/external/video/media/1",
+                uri = "content://media/external/video/media/1"
             )
             val programmeRepo = FakeProgrammeRepository(
                 programmes = listOf(Programme("p1", "四川新闻联播", null)),
@@ -118,19 +118,19 @@ class WatchViewModelTest {
                     ("p1" to "d1") to listOf(
                         clip("ep1", "第一条", playable = true),
                         clip("ep2", "第二条", playable = true),
-                        clip("ep3", "第三条", playable = true),
-                    ),
-                ),
+                        clip("ep3", "第三条", playable = true)
+                    )
+                )
             )
             val downloadRepo = FakeDownloadRepository(
                 tasks = listOf(localEp1),
-                readableUris = setOf(localEp1.mediaStoreUri!!),
+                readableUris = setOf(localEp1.mediaStoreUri!!)
             )
             val playback = FakePlaybackController()
             val viewModel = createViewModel(
                 programmeRepository = programmeRepo,
                 downloadRepository = downloadRepo,
-                playbackController = playback,
+                playbackController = playback
             )
             activateStreams(viewModel)
 
@@ -145,7 +145,7 @@ class WatchViewModelTest {
             assertEquals(1, playback.upgradeQueueCalls.size)
             assertEquals(
                 listOf("ep1", "ep2", "ep3"),
-                playback.upgradeQueueCalls.single().map { it.content.id },
+                playback.upgradeQueueCalls.single().map { it.content.id }
             )
             assertEquals(listOf("ep1", "ep2", "ep3"), playback.playbackState.value.queue.map { it.content.id })
             assertTrue(playback.playbackState.value.hasNext)
@@ -161,7 +161,7 @@ class WatchViewModelTest {
                 dateId = "d1",
                 broadcastDate = "2026-12-25",
                 title = "存在视频",
-                uri = "content://media/external/video/media/10",
+                uri = "content://media/external/video/media/10"
             )
             val deleted = completedTask(
                 contentId = "off-deleted",
@@ -170,23 +170,23 @@ class WatchViewModelTest {
                 dateId = "d1",
                 broadcastDate = "2026-12-24",
                 title = "已删视频",
-                uri = "content://media/external/video/media/404",
+                uri = "content://media/external/video/media/404"
             )
             val programmeRepo = FakeProgrammeRepository()
             val downloadRepo = FakeDownloadRepository(
                 tasks = listOf(alive, deleted),
-                readableUris = setOf(alive.mediaStoreUri!!),
+                readableUris = setOf(alive.mediaStoreUri!!)
             )
             val playback = FakePlaybackController()
             val viewModel = createViewModel(
                 programmeRepository = programmeRepo,
                 downloadRepository = downloadRepo,
-                playbackController = playback,
+                playbackController = playback
             )
             activateStreams(viewModel)
 
             viewModel.bindArgs(
-                WatchRouteArgs(programmeId = "p1", dateId = "d1", offlineContentId = "off-alive"),
+                WatchRouteArgs(programmeId = "p1", dateId = "d1", offlineContentId = "off-alive")
             )
             advanceUntilIdle()
 
@@ -199,52 +199,51 @@ class WatchViewModelTest {
         }
 
     @Test
-    fun `batch mode ignores unplayable episodes and enqueues only selected playable clips`() =
-        runTest(testDispatcher) {
-            val programmeRepo = FakeProgrammeRepository(
-                programmes = listOf(Programme("p1", "四川新闻联播", null)),
-                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
-                contentsByKey = mapOf(
-                    ("p1" to "d1") to listOf(
-                        clip("c-ok-1", "可播片段一", playable = true),
-                        clip("c-bad", "历史失效片段", playable = false),
-                        clip("c-ok-2", "可播片段二", playable = true),
-                    ),
-                ),
+    fun `batch mode ignores unplayable episodes and enqueues only selected playable clips`() = runTest(testDispatcher) {
+        val programmeRepo = FakeProgrammeRepository(
+            programmes = listOf(Programme("p1", "四川新闻联播", null)),
+            datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+            contentsByKey = mapOf(
+                ("p1" to "d1") to listOf(
+                    clip("c-ok-1", "可播片段一", playable = true),
+                    clip("c-bad", "历史失效片段", playable = false),
+                    clip("c-ok-2", "可播片段二", playable = true)
+                )
             )
-            val downloadManager = FakeSctvDownloadManager()
-            val viewModel = createViewModel(
-                programmeRepository = programmeRepo,
-                downloadManager = downloadManager,
-            )
-            activateStreams(viewModel)
+        )
+        val downloadManager = FakeSctvDownloadManager()
+        val viewModel = createViewModel(
+            programmeRepository = programmeRepo,
+            downloadManager = downloadManager
+        )
+        activateStreams(viewModel)
 
-            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
-            advanceUntilIdle()
+        viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+        advanceUntilIdle()
 
-            viewModel.enterBatchMode("c-bad")
-            runCurrent()
-            assertTrue(viewModel.uiState.value.isBatchMode)
-            assertTrue(viewModel.uiState.value.selectedContentIds.isEmpty())
+        viewModel.enterBatchMode("c-bad")
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isBatchMode)
+        assertTrue(viewModel.uiState.value.selectedContentIds.isEmpty())
 
-            viewModel.toggleBatchSelection("c-ok-1")
-            viewModel.toggleBatchSelection("c-bad")
-            runCurrent()
-            assertEquals(setOf("c-ok-1"), viewModel.uiState.value.selectedContentIds)
-            assertFalse(viewModel.uiState.value.isAllPlayableSelected)
+        viewModel.toggleBatchSelection("c-ok-1")
+        viewModel.toggleBatchSelection("c-bad")
+        runCurrent()
+        assertEquals(setOf("c-ok-1"), viewModel.uiState.value.selectedContentIds)
+        assertFalse(viewModel.uiState.value.isAllPlayableSelected)
 
-            viewModel.toggleSelectAllPlayable()
-            runCurrent()
-            assertTrue(viewModel.uiState.value.isAllPlayableSelected)
-            assertEquals(setOf("c-ok-1", "c-ok-2"), viewModel.uiState.value.selectedContentIds)
+        viewModel.toggleSelectAllPlayable()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isAllPlayableSelected)
+        assertEquals(setOf("c-ok-1", "c-ok-2"), viewModel.uiState.value.selectedContentIds)
 
-            viewModel.downloadSelected()
-            advanceUntilIdle()
+        viewModel.downloadSelected()
+        advanceUntilIdle()
 
-            assertEquals(1, downloadManager.batchCalls.size)
-            assertEquals(listOf("c-ok-1", "c-ok-2"), downloadManager.batchCalls.single().contents.map { it.id })
-            assertFalse(viewModel.uiState.value.isBatchMode)
-        }
+        assertEquals(1, downloadManager.batchCalls.size)
+        assertEquals(listOf("c-ok-1", "c-ok-2"), downloadManager.batchCalls.single().contents.map { it.id })
+        assertFalse(viewModel.uiState.value.isBatchMode)
+    }
 
     @Test
     fun `externally deleted completed video updates via LocalDownloadAvailabilityStore and allows redownload`() =
@@ -257,24 +256,24 @@ class WatchViewModelTest {
                 dateId = "d1",
                 broadcastDate = "2026-12-26",
                 title = "可恢复视频",
-                uri = uri,
+                uri = uri
             )
             val programmeRepo = FakeProgrammeRepository(
                 programmes = listOf(Programme("p1", "四川新闻联播", null)),
                 datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-26"))),
                 contentsByKey = mapOf(
-                    ("p1" to "d1") to listOf(clip("c1", "可恢复视频", playable = true)),
-                ),
+                    ("p1" to "d1") to listOf(clip("c1", "可恢复视频", playable = true))
+                )
             )
             val downloadRepo = FakeDownloadRepository(
                 tasks = listOf(task),
-                readableUris = setOf(uri),
+                readableUris = setOf(uri)
             )
             val downloadManager = FakeSctvDownloadManager()
             val viewModel = createViewModel(
                 programmeRepository = programmeRepo,
                 downloadRepository = downloadRepo,
-                downloadManager = downloadManager,
+                downloadManager = downloadManager
             )
             activateStreams(viewModel)
 
@@ -299,42 +298,41 @@ class WatchViewModelTest {
         }
 
     @Test
-    fun `selectDate cancels stale contents load and discards out-of-order response`() =
-        runTest(testDispatcher) {
-            val d1Gate = CompletableDeferred<List<ProgrammeContent>>()
-            val programmeRepo = FakeProgrammeRepository(
-                programmes = listOf(Programme("p1", "四川新闻联播", null)),
-                datesByProgramme = mapOf(
-                    "p1" to listOf(
-                        BroadcastDate("d1", "2026-12-25"),
-                        BroadcastDate("d2", "2026-12-24"),
-                    ),
-                ),
-                contentsByKey = mapOf(
-                    ("p1" to "d2") to listOf(clip("c2", "24日内容", playable = true)),
-                ),
-                contentsInterceptor = { _, dateId, _ ->
-                    if (dateId == "d1") d1Gate.await() else null
-                },
-            )
-            val playback = FakePlaybackController()
-            val viewModel = createViewModel(
-                programmeRepository = programmeRepo,
-                playbackController = playback,
-            )
-            activateStreams(viewModel)
+    fun `selectDate cancels stale contents load and discards out-of-order response`() = runTest(testDispatcher) {
+        val d1Gate = CompletableDeferred<List<ProgrammeContent>>()
+        val programmeRepo = FakeProgrammeRepository(
+            programmes = listOf(Programme("p1", "四川新闻联播", null)),
+            datesByProgramme = mapOf(
+                "p1" to listOf(
+                    BroadcastDate("d1", "2026-12-25"),
+                    BroadcastDate("d2", "2026-12-24")
+                )
+            ),
+            contentsByKey = mapOf(
+                ("p1" to "d2") to listOf(clip("c2", "24日内容", playable = true))
+            ),
+            contentsInterceptor = { _, dateId, _ ->
+                if (dateId == "d1") d1Gate.await() else null
+            }
+        )
+        val playback = FakePlaybackController()
+        val viewModel = createViewModel(
+            programmeRepository = programmeRepo,
+            playbackController = playback
+        )
+        activateStreams(viewModel)
 
-            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
-            runCurrent()
-            viewModel.selectDate("d2")
-            advanceUntilIdle()
+        viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1"))
+        runCurrent()
+        viewModel.selectDate("d2")
+        advanceUntilIdle()
 
-            d1Gate.complete(listOf(clip("stale-c1", "迟到的25日内容", playable = true)))
-            advanceUntilIdle()
+        d1Gate.complete(listOf(clip("stale-c1", "迟到的25日内容", playable = true)))
+        advanceUntilIdle()
 
-            assertEquals("d2", viewModel.uiState.value.activeDateId)
-            assertEquals(listOf("c2"), viewModel.uiState.value.contents.map { it.id })
-        }
+        assertEquals("d2", viewModel.uiState.value.activeDateId)
+        assertEquals(listOf("c2"), viewModel.uiState.value.contents.map { it.id })
+    }
 
     @Test
     fun `download byte ticks update downloadTasksByContentId without recomposing WatchUiState`() =
@@ -342,12 +340,12 @@ class WatchViewModelTest {
             val programmeRepo = FakeProgrammeRepository(
                 programmes = listOf(Programme("p1", "四川新闻联播", null)),
                 datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
-                contentsByKey = mapOf(("p1" to "d1") to listOf(clip("c1", "头条", playable = true))),
+                contentsByKey = mapOf(("p1" to "d1") to listOf(clip("c1", "头条", playable = true)))
             )
             val downloadRepo = FakeDownloadRepository()
             val viewModel = createViewModel(
                 programmeRepository = programmeRepo,
-                downloadRepository = downloadRepo,
+                downloadRepository = downloadRepo
             )
             activateStreams(viewModel)
 
@@ -375,9 +373,9 @@ class WatchViewModelTest {
                             status = DownloadStatus.DOWNLOADING,
                             downloadedBytes = 1_024L,
                             totalBytes = 10_240L,
-                            speedBytesPerSec = 512L,
-                        ),
-                    ),
+                            speedBytesPerSec = 512L
+                        )
+                    )
                 )
                 advanceUntilIdle()
 
@@ -387,36 +385,35 @@ class WatchViewModelTest {
         }
 
     @Test
-    fun `stale currentItem from another programme is ignored for title and bookmarking`() =
-        runTest(testDispatcher) {
-            val programmeRepo = FakeProgrammeRepository(
-                programmes = listOf(Programme("p-new", "新节目", null)),
-                datesByProgramme = mapOf("p-new" to listOf(BroadcastDate("d-new", "2026-12-25"))),
-                contentsError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "列表加载失败"),
+    fun `stale currentItem from another programme is ignored for title and bookmarking`() = runTest(testDispatcher) {
+        val programmeRepo = FakeProgrammeRepository(
+            programmes = listOf(Programme("p-new", "新节目", null)),
+            datesByProgramme = mapOf("p-new" to listOf(BroadcastDate("d-new", "2026-12-25"))),
+            contentsError = ProgrammeFailure(ProgrammeFailureKind.NETWORK, "列表加载失败")
+        )
+        val playback = FakePlaybackController()
+        playback.seedCurrentItem(
+            PlaybackQueueItem(
+                programmeId = "p-other",
+                programmeName = "其他节目",
+                dateId = "d-other",
+                broadcastDate = "2026-12-20",
+                content = clip("other-ep", "旧节目标题", playable = true)
             )
-            val playback = FakePlaybackController()
-            playback.seedCurrentItem(
-                PlaybackQueueItem(
-                    programmeId = "p-other",
-                    programmeName = "其他节目",
-                    dateId = "d-other",
-                    broadcastDate = "2026-12-20",
-                    content = clip("other-ep", "旧节目标题", playable = true),
-                ),
-            )
-            val viewModel = createViewModel(
-                programmeRepository = programmeRepo,
-                playbackController = playback,
-            )
-            activateStreams(viewModel)
+        )
+        val viewModel = createViewModel(
+            programmeRepository = programmeRepo,
+            playbackController = playback
+        )
+        activateStreams(viewModel)
 
-            viewModel.bindArgs(WatchRouteArgs(programmeId = "p-new", dateId = "d-new"))
-            advanceUntilIdle()
+        viewModel.bindArgs(WatchRouteArgs(programmeId = "p-new", dateId = "d-new"))
+        advanceUntilIdle()
 
-            assertNull(viewModel.uiState.value.scopedCurrentItem)
-            assertEquals("新节目", viewModel.uiState.value.activeTitle)
-            assertFalse(viewModel.uiState.value.canBookmarkCurrent)
-        }
+        assertNull(viewModel.uiState.value.scopedCurrentItem)
+        assertEquals("新节目", viewModel.uiState.value.activeTitle)
+        assertFalse(viewModel.uiState.value.canBookmarkCurrent)
+    }
 
     private fun TestScope.activateStreams(viewModel: WatchViewModel) {
         backgroundScope.launch { viewModel.uiState.collect {} }
@@ -430,7 +427,7 @@ class WatchViewModelTest {
         availabilityStore: LocalDownloadAvailabilityStore = LocalDownloadAvailabilityStore(downloadRepository),
         mediaSourceResolver: MediaSourceResolver = FakeMediaSourceResolver(downloadRepository),
         downloadManager: SctvDownloadManager = FakeSctvDownloadManager(),
-        playbackController: PlaybackController = FakePlaybackController(),
+        playbackController: PlaybackController = FakePlaybackController()
     ): WatchViewModel = WatchViewModel(
         programmeRepository = programmeRepository,
         savedVideoRepository = savedVideoRepository,
@@ -438,8 +435,8 @@ class WatchViewModelTest {
         availabilityStore = availabilityStore,
         mediaSourceResolver = mediaSourceResolver,
         downloadManager = downloadManager,
-        playbackController = playbackController,
-        computationDispatcher = testDispatcher,
+        playback = playbackController,
+        computationDispatcher = testDispatcher
     )
 
     private fun clip(id: String, title: String, playable: Boolean) = ProgrammeContent(
@@ -449,7 +446,7 @@ class WatchViewModelTest {
         videoUrl = if (playable) "https://vod.sctv.com/$id.mp4" else null,
         standardVideoUrl = if (playable) "https://vod.sctv.com/$id-sd.mp4" else null,
         pubTime = "2026-12-25 18:30:00",
-        playable = playable,
+        playable = playable
     )
 
     private fun completedTask(
@@ -459,7 +456,7 @@ class WatchViewModelTest {
         dateId: String,
         broadcastDate: String?,
         title: String,
-        uri: String,
+        uri: String
     ) = DownloadTask(
         contentId = contentId,
         programmeId = programmeId,
@@ -474,13 +471,13 @@ class WatchViewModelTest {
         status = DownloadStatus.COMPLETED,
         downloadedBytes = 10_000_000L,
         totalBytes = 10_000_000L,
-        mediaStoreUri = uri,
+        mediaStoreUri = uri
     )
 
     private data class LoadQueueCall(
         val items: List<PlaybackQueueItem>,
         val startIndex: Int,
-        val resumePositionMs: Long?,
+        val resumePositionMs: Long?
     )
 
     private data class BatchDownloadCall(
@@ -488,7 +485,7 @@ class WatchViewModelTest {
         val programmeName: String,
         val dateId: String,
         val broadcastDate: String?,
-        val contents: List<ProgrammeContent>,
+        val contents: List<ProgrammeContent>
     )
 
     private class FakeProgrammeRepository(
@@ -497,7 +494,7 @@ class WatchViewModelTest {
         private val contentsByKey: Map<Pair<String, String>, List<ProgrammeContent>> = emptyMap(),
         var datesError: Throwable? = null,
         var contentsError: Throwable? = null,
-        var contentsInterceptor: (suspend (String, String, Boolean) -> List<ProgrammeContent>?)? = null,
+        var contentsInterceptor: (suspend (String, String, Boolean) -> List<ProgrammeContent>?)? = null
     ) : ProgrammeRepository {
 
         var getProgrammesCalls = 0
@@ -522,7 +519,7 @@ class WatchViewModelTest {
         override suspend fun getContents(
             programmeId: String,
             dateId: String,
-            forceRefresh: Boolean,
+            forceRefresh: Boolean
         ): List<ProgrammeContent> {
             getContentsCalls += 1
             contentsInterceptor?.invoke(programmeId, dateId, forceRefresh)?.let { return it }
@@ -570,7 +567,7 @@ class WatchViewModelTest {
 
     private class FakeDownloadRepository(
         tasks: List<DownloadTask> = emptyList(),
-        readableUris: Set<String> = emptySet(),
+        readableUris: Set<String> = emptySet()
     ) : DownloadRepository {
         private val state = MutableStateFlow(tasks)
         private val completedState = MutableStateFlow(tasks.filter { it.status == DownloadStatus.COMPLETED })
@@ -588,10 +585,9 @@ class WatchViewModelTest {
         override fun observeAllTasks(): Flow<List<DownloadTask>> = state
         override fun observeCompletedTasks(): Flow<List<DownloadTask>> = completedState
 
-        override fun observeActiveCount(): Flow<Int> =
-            state.map { list ->
-                list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
-            }
+        override fun observeActiveCount(): Flow<Int> = state.map { list ->
+            list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+        }
 
         override fun observeTask(contentId: String): Flow<DownloadTask?> =
             state.map { list -> list.firstOrNull { it.contentId == contentId } }
@@ -599,16 +595,13 @@ class WatchViewModelTest {
         override suspend fun getTask(contentId: String): DownloadTask? =
             state.value.firstOrNull { it.contentId == contentId }
 
-        override suspend fun isLocalFileReadable(uri: String?): Boolean =
-            uri != null && uri in currentReadableUris
+        override suspend fun isLocalFileReadable(uri: String?): Boolean = uri != null && uri in currentReadableUris
     }
 
-    private class FakeMediaSourceResolver(
-        private val downloadRepository: DownloadRepository,
-    ) : MediaSourceResolver {
+    private class FakeMediaSourceResolver(private val downloadRepository: DownloadRepository) : MediaSourceResolver {
         override suspend fun resolvePlaybackSource(
             content: ProgrammeContent,
-            preferredQuality: DownloadQuality?,
+            preferredQuality: DownloadQuality?
         ): ResolvedPlaybackSource? {
             val task = downloadRepository.getTask(content.id)
             if (task != null &&
@@ -641,7 +634,7 @@ class WatchViewModelTest {
             programmeName: String,
             dateId: String,
             broadcastDate: String?,
-            content: ProgrammeContent,
+            content: ProgrammeContent
         ): Boolean {
             singleCalls += content
             return true
@@ -652,7 +645,7 @@ class WatchViewModelTest {
             programmeName: String,
             dateId: String,
             broadcastDate: String?,
-            contents: List<ProgrammeContent>,
+            contents: List<ProgrammeContent>
         ): Int {
             batchCalls += BatchDownloadCall(programmeId, programmeName, dateId, broadcastDate, contents)
             return contents.size
@@ -688,15 +681,11 @@ class WatchViewModelTest {
                 currentItem = item,
                 queue = listOf(item),
                 currentIndex = 0,
-                isPlaying = true,
+                isPlaying = true
             )
         }
 
-        override suspend fun loadQueue(
-            items: List<PlaybackQueueItem>,
-            startIndex: Int,
-            resumePositionMs: Long?,
-        ) {
+        override suspend fun loadQueue(items: List<PlaybackQueueItem>, startIndex: Int, resumePositionMs: Long?) {
             loadQueueCalls += LoadQueueCall(items, startIndex, resumePositionMs)
             val safeIndex = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
             _playbackState.value = ActivePlaybackState(
@@ -705,7 +694,7 @@ class WatchViewModelTest {
                 currentIndex = if (items.isEmpty()) -1 else safeIndex,
                 isPlaying = items.isNotEmpty(),
                 hasNext = safeIndex + 1 < items.size,
-                isLocalPlayback = items.getOrNull(safeIndex)?.isOfflineOnly == true,
+                isLocalPlayback = items.getOrNull(safeIndex)?.isOfflineOnly == true
             )
         }
 
@@ -719,7 +708,7 @@ class WatchViewModelTest {
                     currentItem = items[newIndex],
                     queue = items,
                     currentIndex = newIndex,
-                    hasNext = newIndex + 1 < items.size,
+                    hasNext = newIndex + 1 < items.size
                 )
             }
             return true
@@ -763,7 +752,7 @@ class WatchViewModelTest {
                     currentItem = item,
                     currentIndex = index,
                     isPlaying = true,
-                    hasNext = index + 1 < state.queue.size,
+                    hasNext = index + 1 < state.queue.size
                 )
             }
         }

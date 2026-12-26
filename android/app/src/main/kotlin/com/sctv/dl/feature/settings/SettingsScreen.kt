@@ -1,6 +1,5 @@
 package com.sctv.dl.feature.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,15 +15,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -33,39 +30,37 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sctv.dl.core.ui.component.SectionHeader
-import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.media.download.MediaStoreVideoPublisher
 import com.sctv.dl.core.model.DownloadQuality
+import com.sctv.dl.core.model.SUPPORTED_PLAYBACK_SPEEDS
 import com.sctv.dl.core.model.ThemeMode
+import com.sctv.dl.core.model.formatPlaybackSpeed
+import com.sctv.dl.core.ui.component.SctvCard
+import com.sctv.dl.core.ui.component.SctvTopAppBar
+import com.sctv.dl.core.ui.component.SectionHeader
 
 /**
- * Grouped Material 3 settings screen controlling appearance, playback defaults, download
- * constraints, storage directory display, and metadata/image cache clearing.
+ * Grouped Material 3 settings screen built on [SctvTopAppBar], [SctvCard], and Material 3
+ * [ListItem] rows.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
+fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: SettingsViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val prefs = uiState.preferences
     val snackbarHostState = remember { SnackbarHostState() }
@@ -80,35 +75,20 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text(text = "设置") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
+        topBar = { SctvTopAppBar(title = "设置", onBack = onBack) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item(key = "appearance") {
                     SettingsSection(title = "外观与配色") {
@@ -116,20 +96,20 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "外观主题",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             val themeOptions = listOf(
                                 ThemeMode.SYSTEM to "跟随系统",
                                 ThemeMode.LIGHT to "浅色",
-                                ThemeMode.DARK to "深色",
+                                ThemeMode.DARK to "深色"
                             )
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                 themeOptions.forEachIndexed { index, (mode, label) ->
@@ -138,15 +118,15 @@ fun SettingsScreen(
                                         onClick = { viewModel.setThemeMode(mode) },
                                         shape = SegmentedButtonDefaults.itemShape(
                                             index = index,
-                                            count = themeOptions.size,
+                                            count = themeOptions.size
                                         ),
                                         label = {
                                             Text(
                                                 text = label,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        },
+                                        }
                                     )
                                 }
                             }
@@ -154,7 +134,7 @@ fun SettingsScreen(
 
                         SettingsDivider()
 
-                        SettingsSwitchRow(
+                        SettingsSwitchItem(
                             title = "Material You 动态取色",
                             subtitle = if (prefs.useDynamicColor) {
                                 "当前：跟随壁纸动态取色"
@@ -162,7 +142,7 @@ fun SettingsScreen(
                                 "当前：川台绯红（默认）"
                             },
                             checked = prefs.useDynamicColor,
-                            onCheckedChange = viewModel::setUseDynamicColor,
+                            onCheckedChange = viewModel::setUseDynamicColor
                         )
                     }
                 }
@@ -173,33 +153,32 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "默认倍速",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SettingsViewModel.SUPPORTED_PLAYBACK_SPEEDS.forEach { speed ->
-                                    val selected = prefs.defaultPlaybackSpeed == speed
+                                SUPPORTED_PLAYBACK_SPEEDS.forEach { speed ->
                                     FilterChip(
-                                        selected = selected,
+                                        selected = prefs.defaultPlaybackSpeed == speed,
                                         onClick = { viewModel.setDefaultPlaybackSpeed(speed) },
                                         label = {
                                             Text(
-                                                text = formatSpeedLabel(speed),
+                                                text = formatPlaybackSpeed(speed),
                                                 style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontFeatureSettings = "tnum",
-                                                ),
+                                                    fontFeatureSettings = "tnum"
+                                                )
                                             )
-                                        },
+                                        }
                                     )
                                 }
                             }
@@ -207,20 +186,20 @@ fun SettingsScreen(
 
                         SettingsDivider()
 
-                        SettingsSwitchRow(
+                        SettingsSwitchItem(
                             title = "自动播放",
                             subtitle = "进入播放页或切换视频时自动开始播放",
                             checked = prefs.autoPlay,
-                            onCheckedChange = viewModel::setAutoPlay,
+                            onCheckedChange = viewModel::setAutoPlay
                         )
 
                         SettingsDivider()
 
-                        SettingsSwitchRow(
+                        SettingsSwitchItem(
                             title = "自动连播下一集",
                             subtitle = "当前分集播放完成后自动进入下一集",
                             checked = prefs.autoPlayNext,
-                            onCheckedChange = viewModel::setAutoPlayNext,
+                            onCheckedChange = viewModel::setAutoPlayNext
                         )
                     }
                 }
@@ -231,19 +210,19 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "默认下载画质",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             val qualityOptions = listOf(
                                 DownloadQuality.ORIGINAL to "原画优先",
-                                DownloadQuality.STANDARD to "标清优先",
+                                DownloadQuality.STANDARD to "标清优先"
                             )
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                 qualityOptions.forEachIndexed { index, (quality, label) ->
@@ -252,15 +231,15 @@ fun SettingsScreen(
                                         onClick = { viewModel.setDefaultDownloadQuality(quality) },
                                         shape = SegmentedButtonDefaults.itemShape(
                                             index = index,
-                                            count = qualityOptions.size,
+                                            count = qualityOptions.size
                                         ),
                                         label = {
                                             Text(
                                                 text = label,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        },
+                                        }
                                     )
                                 }
                             }
@@ -268,43 +247,33 @@ fun SettingsScreen(
 
                         SettingsDivider()
 
-                        SettingsSwitchRow(
+                        SettingsSwitchItem(
                             title = "仅 Wi-Fi 下载",
                             subtitle = "关闭时允许在移动网络下继续离线下载",
                             checked = prefs.wifiOnlyDownloads,
-                            onCheckedChange = viewModel::setWifiOnlyDownloads,
+                            onCheckedChange = viewModel::setWifiOnlyDownloads
                         )
 
                         SettingsDivider()
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ListItem(
+                            supportingContent = {
+                                Text(text = MediaStoreVideoPublisher.RELATIVE_DIRECTORY)
+                            },
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "存储路径",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                            Text(
+                                text = "存储路径",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                Text(
-                                    text = uiState.storageDirectoryLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -312,47 +281,36 @@ fun SettingsScreen(
 
                 item(key = "cache") {
                     SettingsSection(title = "缓存管理") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    enabled = !uiState.isClearingCache,
-                                    onClick = viewModel::clearCache,
-                                )
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ListItem(
+                            supportingContent = {
+                                Text(text = "清空封面图缓存并强制重新拉取节目目录")
+                            },
+                            trailingContent = {
+                                if (uiState.isClearingCache) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteSweep,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable(
+                                enabled = !uiState.isClearingCache,
+                                onClick = viewModel::clearCache
+                            )
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "清除图片与元数据缓存",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                            Text(
+                                text = "清除图片与元数据缓存",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                Text(
-                                    text = "清空封面图缓存并强制重新拉取节目目录",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            if (uiState.isClearingCache) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -362,64 +320,32 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(
-    title: String,
-    content: @Composable () -> Unit,
-) {
+private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(title = title)
-
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, SctvTheme.extraColors.borderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
-            }
+        SctvCard(modifier = Modifier.fillMaxWidth()) {
+            content()
         }
     }
 }
 
 @Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+private fun SettingsSwitchItem(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    ListItem(
+        supportingContent = { Text(text = subtitle) },
+        trailingContent = {
+            Switch(checked = checked, onCheckedChange = null)
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.toggleable(
+            value = checked,
+            role = Role.Switch,
+            onValueChange = onCheckedChange
+        )
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
         )
     }
 }
@@ -428,16 +354,6 @@ private fun SettingsSwitchRow(
 private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = MaterialTheme.colorScheme.outlineVariant
     )
 }
-
-private fun formatSpeedLabel(speed: Float): String =
-    when (speed) {
-        0.75f -> "0.75x"
-        1.0f -> "1.0x"
-        1.25f -> "1.25x"
-        1.5f -> "1.5x"
-        2.0f -> "2.0x"
-        else -> "${speed}x"
-    }

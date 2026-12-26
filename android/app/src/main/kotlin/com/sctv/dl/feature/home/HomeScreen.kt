@@ -44,12 +44,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import com.sctv.dl.core.model.Programme
+import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.ui.component.SectionHeader
 import com.sctv.dl.core.ui.component.ShimmerBox
 import com.sctv.dl.core.ui.component.StateMessageView
-import com.sctv.dl.core.model.Programme
-import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.feature.home.components.ContinueWatchingRow
 import com.sctv.dl.feature.home.components.LatestSpotlightCarousel
 import com.sctv.dl.feature.home.components.programmePosterGridItems
@@ -70,16 +73,13 @@ fun HomeScreen(
     onOpenAllHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    isVisible: Boolean = true,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel = hiltViewModel(),
+    viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isSpotlightAutoPlayEnabled = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val snackbarHostState = remember { SnackbarHostState() }
-
-    LaunchedEffect(viewModel, isVisible) {
-        viewModel.setVisible(isVisible)
-    }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
@@ -94,16 +94,16 @@ fun HomeScreen(
             topBar = {
                 HomeSearchTriggerBar(
                     onOpenSearch = onOpenSearch,
-                    onOpenSettings = onOpenSettings,
+                    onOpenSettings = onOpenSettings
                 )
-            },
+            }
         ) { innerPadding ->
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = viewModel::refresh,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
             ) {
                 when {
                     uiState.isLoading && uiState.programmes.isEmpty() -> {
@@ -113,14 +113,14 @@ fun HomeScreen(
                     uiState.errorMessage != null && uiState.programmes.isEmpty() -> {
                         Box(
                             modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
+                            contentAlignment = Alignment.Center
                         ) {
                             StateMessageView(
                                 title = "无法加载节目列表",
                                 description = uiState.errorMessage,
                                 icon = Icons.Rounded.CloudOff,
                                 actionLabel = "重新加载",
-                                onAction = viewModel::refresh,
+                                onAction = viewModel::refresh
                             )
                         }
                     }
@@ -128,14 +128,14 @@ fun HomeScreen(
                     uiState.programmes.isEmpty() -> {
                         Box(
                             modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
+                            contentAlignment = Alignment.Center
                         ) {
                             StateMessageView(
                                 title = "暂无可用节目",
                                 description = "下拉刷新或稍后重试获取最新频道目录。",
                                 icon = Icons.Rounded.Tv,
                                 actionLabel = "刷新",
-                                onAction = viewModel::refresh,
+                                onAction = viewModel::refresh
                             )
                         }
                     }
@@ -148,23 +148,23 @@ fun HomeScreen(
                                 start = 12.dp,
                                 end = 12.dp,
                                 top = 8.dp,
-                                bottom = 28.dp,
+                                bottom = 28.dp
                             ),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize()
                         ) {
                             item(
                                 key = "spotlight_carousel",
                                 span = { GridItemSpan(maxLineSpan) },
-                                contentType = "spotlight",
+                                contentType = "spotlight"
                             ) {
                                 LatestSpotlightCarousel(
                                     items = uiState.spotlightItems,
                                     isLoading = uiState.isSpotlightLoading,
-                                    isAutoPlayEnabled = isVisible,
+                                    isAutoPlayEnabled = isSpotlightAutoPlayEnabled,
                                     onPlayClip = onPlayClip,
-                                    modifier = Modifier.padding(top = 4.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
 
@@ -172,13 +172,13 @@ fun HomeScreen(
                                 item(
                                     key = "continue_watching",
                                     span = { GridItemSpan(maxLineSpan) },
-                                    contentType = "continue_watching",
+                                    contentType = "continue_watching"
                                 ) {
                                     ContinueWatchingRow(
                                         entries = uiState.continueWatching,
                                         onResumeHistory = onResumeHistory,
                                         onOpenAllHistory = onOpenAllHistory,
-                                        modifier = Modifier.padding(top = 8.dp),
+                                        modifier = Modifier.padding(top = 8.dp)
                                     )
                                 }
                             }
@@ -186,7 +186,7 @@ fun HomeScreen(
                             item(
                                 key = "programmes_header",
                                 span = { GridItemSpan(maxLineSpan) },
-                                contentType = "section_header",
+                                contentType = "section_header"
                             ) {
                                 SectionHeader(
                                     title = "全部节目",
@@ -194,8 +194,8 @@ fun HomeScreen(
                                     modifier = Modifier.padding(
                                         start = 0.dp,
                                         end = 0.dp,
-                                        top = 8.dp,
-                                    ),
+                                        top = 8.dp
+                                    )
                                 )
                             }
 
@@ -203,7 +203,7 @@ fun HomeScreen(
                                 programmes = uiState.programmes,
                                 pinnedProgrammeIds = uiState.pinnedProgrammeIds,
                                 onOpenProgramme = onOpenProgramme,
-                                onTogglePin = viewModel::togglePin,
+                                onTogglePin = viewModel::togglePin
                             )
                         }
                     }
@@ -215,17 +215,14 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeSearchTriggerBar(
-    onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
+private fun HomeSearchTriggerBar(onOpenSearch: () -> Unit, onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Non-editable docked trigger pill avoids an IME focus flash before QuickJumpSearchView opens.
         Surface(
@@ -238,26 +235,26 @@ private fun HomeSearchTriggerBar(
                 .height(SearchBarDefaults.InputFieldHeight)
                 .semantics {
                     contentDescription = "打开快速跳转搜索"
-                },
+                }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "搜索节目、拼音或日期 (xwlb)…",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -266,7 +263,7 @@ private fun HomeSearchTriggerBar(
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = "设置",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -280,7 +277,7 @@ private fun HomeLoadingSkeleton() {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         userScrollEnabled = false,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -288,13 +285,13 @@ private fun HomeLoadingSkeleton() {
                     modifier = Modifier
                         .fillMaxWidth(0.32f)
                         .height(20.dp),
-                    cornerRadius = 6.dp,
+                    cornerRadius = 6.dp
                 )
                 ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(184.dp),
-                    cornerRadius = 16.dp,
+                    cornerRadius = 16.dp
                 )
             }
         }
@@ -305,7 +302,7 @@ private fun HomeLoadingSkeleton() {
                     .padding(top = 8.dp)
                     .fillMaxWidth(0.28f)
                     .height(20.dp),
-                cornerRadius = 6.dp,
+                cornerRadius = 6.dp
             )
         }
 
@@ -315,14 +312,14 @@ private fun HomeLoadingSkeleton() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f),
-                    cornerRadius = 12.dp,
+                    cornerRadius = 12.dp
                 )
                 Spacer(modifier = Modifier.height(0.dp))
                 ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .height(14.dp),
-                    cornerRadius = 4.dp,
+                    cornerRadius = 4.dp
                 )
             }
         }
