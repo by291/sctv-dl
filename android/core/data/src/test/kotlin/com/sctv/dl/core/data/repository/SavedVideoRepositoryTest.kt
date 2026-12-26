@@ -1,7 +1,7 @@
 package com.sctv.dl.core.data.repository
 
-import com.sctv.dl.core.database.dao.SavedVideoDao
-import com.sctv.dl.core.database.entity.SavedVideoEntity
+import com.sctv.dl.core.data.database.dao.SavedVideoDao
+import com.sctv.dl.core.data.database.entity.SavedVideoEntity
 import com.sctv.dl.core.model.SavedVideoEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,14 +29,14 @@ class SavedVideoRepositoryTest {
         override fun observeIsSaved(contentId: String): Flow<Boolean> =
             rows.map { list -> list.any { it.contentId == contentId } }
 
-        override suspend fun getByContentId(contentId: String): SavedVideoEntity? =
+        override suspend fun getByContentIdInternal(contentId: String): SavedVideoEntity? =
             rows.value.firstOrNull { it.contentId == contentId }
 
-        override suspend fun upsert(entry: SavedVideoEntity) {
+        override suspend fun upsertInternal(entry: SavedVideoEntity) {
             rows.value = rows.value.filterNot { it.contentId == entry.contentId } + entry
         }
 
-        override suspend fun trimToLimit(maxEntries: Int) {
+        override suspend fun trimToLimitInternal(maxEntries: Int) {
             rows.value = rows.value
                 .sortedWith(
                     compareByDescending<SavedVideoEntity> { it.savedAtEpochMs }

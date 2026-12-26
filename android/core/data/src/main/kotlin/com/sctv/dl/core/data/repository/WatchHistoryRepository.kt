@@ -1,9 +1,9 @@
 package com.sctv.dl.core.data.repository
 
-import com.sctv.dl.core.database.dao.WatchHistoryDao
-import com.sctv.dl.core.database.entity.WatchHistoryEntity
-import com.sctv.dl.core.database.entity.toDomain
-import com.sctv.dl.core.database.entity.toEntity
+import com.sctv.dl.core.data.database.dao.WatchHistoryDao
+import com.sctv.dl.core.data.database.entity.WatchHistoryEntity
+import com.sctv.dl.core.data.database.entity.toDomain
+import com.sctv.dl.core.data.database.entity.toEntity
 import com.sctv.dl.core.model.WatchHistoryEntry
 import javax.inject.Inject
 import javax.inject.Singleton

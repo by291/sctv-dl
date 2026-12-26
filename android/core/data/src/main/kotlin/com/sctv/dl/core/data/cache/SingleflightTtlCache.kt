@@ -10,19 +10,16 @@ import kotlinx.coroutines.async
 /**
  * Bounded in-memory LRU TTL cache with singleflight request coalescing.
  *
- * Key invariants (aligned with `packages/server/src/cache/ttl-cache.ts`):
+ * Key invariants:
  * - Concurrent non-refresh misses for the same key share a single in-flight [Deferred] hosted on
  *   [scope], so cancelling one waiting caller never aborts the upstream request for siblings.
- * - [LinkedHashMap] insertion order tracks recency (head = LRU, tail = MRU). Every unexpired cache
- *   hit promotes its entry to the tail; capacity enforcement purges expired entries before LRU
- *   eviction so dead entries never displace live hot keys.
- * - Failed loads are never cached, allowing subsequent callers to retry immediately.
+ * - Uses a monotonic millisecond clock ([nowMs]) so NTP or manual wall-clock shifts never corrupt
+ *   TTLs.
+ * - Starts newly registered in-flight `Deferred`s immediately after slot registration while still
+ *   non-blocking (dispatched onto [scope]) so a caller cancelled right before `await()` can never
+ *   leave an orphaned unstarted `LAZY` entry parked in `inFlight`.
  * - A monotonic `sequence` version and `clearEpoch` prevent slower older loads from overwriting
  *   newer entries, clearing newer in-flight slots, or repopulating the cache after [clear].
- *
- * A fine-grained in-memory monitor lock protects only nanosecond map transitions (never holding
- * the lock across `loader()` or `Deferred.await()`), allowing [clear] and [snapshotValues] to
- * remain synchronous and atomic without `runBlocking`.
  */
 class SingleflightTtlCache<K, V> internal constructor(
     private val maxEntries: Int,
@@ -33,7 +30,7 @@ class SingleflightTtlCache<K, V> internal constructor(
 
     constructor(
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
-        nowMs: () -> Long = System::currentTimeMillis,
+        nowMs: () -> Long = { System.nanoTime() / NANOS_PER_MILLISECOND },
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     ) : this(
         maxEntries = maxEntries,
@@ -55,13 +52,6 @@ class SingleflightTtlCache<K, V> internal constructor(
     /**
      * Returns an unexpired cached value for [key], joins an active in-flight load for the same
      * key, or launches [loader] on [scope] and caches the resolved result for [ttlMs].
-     *
-     * When [forceRefresh] is `true`, both cached entries and active in-flight loads are bypassed
-     * so a fresh upstream fetch runs immediately.
-     *
-     * Optional [onCommit] executes on [scope] strictly after a fresh load commits into the cache
-     * (never on cache hits or superseded/cleared loads), keeping secondary index updates off the
-     * caller's thread.
      */
     suspend fun getOrLoad(
         key: K,
@@ -71,58 +61,13 @@ class SingleflightTtlCache<K, V> internal constructor(
         loader: suspend () -> V,
     ): V {
         val selected = synchronized(lock) {
-            val currentTime = nowMs()
-
-            if (!forceRefresh) {
-                val cached = entries[key]
-                if (cached != null) {
-                    if (cached.expiresAtMs > currentTime) {
-                        // Promote to the MRU tail so active keys survive eviction.
-                        entries.remove(key)
-                        entries[key] = cached
-                        return@synchronized LookupResult.Hit(cached.value)
-                    }
-                    entries.remove(key)
-                }
-
-                val active = inFlight[key]
-                if (active != null) {
-                    return@synchronized LookupResult.Joined(active.deferred)
-                }
-            }
-
-            val version = ++sequence
-            val epoch = clearEpoch
-
-            // Start lazily so the in-flight slot is registered before loader() runs or throws.
-            val deferred = scope.async(start = CoroutineStart.LAZY) {
-                try {
-                    val value = loader()
-                    val committed = synchronized(lock) {
-                        commitIfLatest(
-                            key = key,
-                            value = value,
-                            ttlMs = ttlMs,
-                            version = version,
-                            epoch = epoch,
-                        )
-                    }
-                    if (committed) {
-                        onCommit?.invoke(value)
-                    }
-                    value
-                } finally {
-                    synchronized(lock) {
-                        // Only remove our own slot; a concurrent forceRefresh may have replaced it.
-                        if (inFlight[key]?.version == version) {
-                            inFlight.remove(key)
-                        }
-                    }
-                }
-            }
-
-            inFlight[key] = InFlightEntry(deferred = deferred, version = version)
-            LookupResult.Started(deferred)
+            selectOrCreateLocked(
+                key = key,
+                ttlMs = ttlMs,
+                forceRefresh = forceRefresh,
+                onCommit = onCommit,
+                loader = loader,
+            )
         }
 
         return when (selected) {
@@ -132,10 +77,7 @@ class SingleflightTtlCache<K, V> internal constructor(
                 onJoinInFlight?.invoke(key)
                 selected.deferred.await()
             }
-            is LookupResult.Started -> {
-                selected.deferred.start()
-                selected.deferred.await()
-            }
+            is LookupResult.Started -> selected.deferred.await()
         }
     }
 
@@ -169,6 +111,70 @@ class SingleflightTtlCache<K, V> internal constructor(
         }
 
         snapshot
+    }
+
+    private fun selectOrCreateLocked(
+        key: K,
+        ttlMs: Long,
+        forceRefresh: Boolean,
+        onCommit: ((V) -> Unit)?,
+        loader: suspend () -> V,
+    ): LookupResult<V> {
+        val currentTime = nowMs()
+
+        if (!forceRefresh) {
+            val cached = entries[key]
+            if (cached != null) {
+                if (cached.expiresAtMs > currentTime) {
+                    // Promote to the MRU tail so active keys survive eviction.
+                    entries.remove(key)
+                    entries[key] = cached
+                    return LookupResult.Hit(cached.value)
+                }
+                entries.remove(key)
+            }
+
+            val active = inFlight[key]
+            if (active != null) {
+                return LookupResult.Joined(active.deferred)
+            }
+        }
+
+        val version = ++sequence
+        val epoch = clearEpoch
+
+        // Register the in-flight slot before starting so fast completions always find their slot,
+        // and call `start()` immediately while holding the lock so caller cancellation can never
+        // leave an unstarted LAZY Deferred stranded in `inFlight`.
+        val deferred = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val value = loader()
+                val committed = synchronized(lock) {
+                    commitIfLatest(
+                        key = key,
+                        value = value,
+                        ttlMs = ttlMs,
+                        version = version,
+                        epoch = epoch,
+                    )
+                }
+                if (committed) {
+                    onCommit?.invoke(value)
+                }
+                value
+            } finally {
+                synchronized(lock) {
+                    // Only remove our own slot; a concurrent forceRefresh may have replaced it.
+                    if (inFlight[key]?.version == version) {
+                        inFlight.remove(key)
+                    }
+                }
+            }
+        }
+
+        inFlight[key] = InFlightEntry(deferred = deferred, version = version)
+        deferred.start()
+        return LookupResult.Started(deferred)
     }
 
     private fun commitIfLatest(
@@ -244,5 +250,6 @@ class SingleflightTtlCache<K, V> internal constructor(
     companion object {
         /** Default upper bound on retained cache entries. */
         const val DEFAULT_MAX_ENTRIES = 512
+        private const val NANOS_PER_MILLISECOND = 1_000_000L
     }
 }

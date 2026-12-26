@@ -1,8 +1,8 @@
 package com.sctv.dl.core.download
 
-import com.sctv.dl.core.database.dao.DownloadTaskDao
-import com.sctv.dl.core.database.dao.DownloadTaskStatusRow
-import com.sctv.dl.core.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.dao.DownloadTaskStatusRow
+import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.ProgrammeContent
@@ -161,6 +161,17 @@ class DownloadActionReceiverTest {
             getActiveError?.let { throw it }
             return activeTasks
         }
+
+        override suspend fun getInProgressOrPausedTasks(): List<DownloadTaskEntity> = emptyList()
+        override suspend fun cancelTaskAtomic(contentId: String, updatedAtEpochMs: Long) = Unit
+        override suspend fun retryTaskAtomic(
+            contentId: String,
+            resetProgress: Boolean,
+            updatedAtEpochMs: Long,
+        ) = Unit
+        override suspend fun pauseAllActive(updatedAtEpochMs: Long): Int = 0
+        override suspend fun resumeAllPaused(updatedAtEpochMs: Long): Int = 0
+        override suspend fun cancelAllActive(updatedAtEpochMs: Long): Int = 0
 
         override suspend fun upsert(task: DownloadTaskEntity) = Unit
         override suspend fun upsertAll(tasks: List<DownloadTaskEntity>) = Unit

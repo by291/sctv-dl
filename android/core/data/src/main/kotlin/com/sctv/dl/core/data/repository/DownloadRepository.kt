@@ -2,9 +2,11 @@ package com.sctv.dl.core.data.repository
 
 import android.content.Context
 import android.net.Uri
-import com.sctv.dl.core.database.dao.DownloadTaskDao
-import com.sctv.dl.core.database.entity.DownloadTaskEntity
-import com.sctv.dl.core.database.entity.toDomain
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.database.entity.toDomain
+import com.sctv.dl.core.data.media.LiveTransferProgressStore
+import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileNotFoundException
@@ -14,6 +16,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -78,50 +81,47 @@ class ContentResolverUriAvailabilityChecker @Inject constructor(
 }
 
 /**
- * Read-oriented repository exposing persisted download tasks, completed offline entries, and local
- * URI readability checks.
+ * Read-oriented repository exposing persisted download tasks, live transfer progress overlays,
+ * completed offline entries, and local URI readability checks.
  */
 interface DownloadRepository {
 
     /**
-     * Streams all download tasks ordered newest-created first.
+     * Streams all download tasks ordered newest-created first, overlaid with in-memory live
+     * transfer progress for active downloads.
      */
     fun observeAllTasks(): Flow<List<DownloadTask>>
 
     /**
-     * Streams completed download tasks ordered most-recently-updated first.
+     * Streams all download tasks directly from Room without high-frequency in-memory byte ticks
+     * (used by screens such as Watch that only care about status/completion transitions).
      */
+    fun observePersistedTasks(): Flow<List<DownloadTask>> = observeAllTasks()
+
+    /** Streams completed download tasks ordered most-recently-updated first. */
     fun observeCompletedTasks(): Flow<List<DownloadTask>>
 
-    /**
-     * Streams the count of tasks currently queued or downloading.
-     */
+    /** Streams the count of tasks currently queued or downloading. */
     fun observeActiveCount(): Flow<Int>
 
-    /**
-     * Streams the download task for [contentId], emitting `null` when absent.
-     */
+    /** Streams the download task for [contentId], emitting `null` when absent. */
     fun observeTask(contentId: String): Flow<DownloadTask?>
 
-    /**
-     * Returns the download task for [contentId], or `null` when absent.
-     */
+    /** Returns the download task for [contentId], or `null` when absent. */
     suspend fun getTask(contentId: String): DownloadTask?
 
-    /**
-     * Checks whether [uri] points to an existing, readable local file without crashing on deleted
-     * MediaStore entries or revoked grants.
-     */
+    /** Checks whether [uri] points to an existing, readable local file without crashing. */
     suspend fun isLocalFileReadable(uri: String?): Boolean
 }
 
 /**
- * Room-backed [DownloadRepository] delegating local URI probes onto [ioDispatcher].
+ * Room-backed [DownloadRepository] merging persisted rows with [LiveTransferProgressStore].
  */
 @Singleton
 class DefaultDownloadRepository internal constructor(
     private val downloadTaskDao: DownloadTaskDao,
     private val uriAvailabilityChecker: LocalUriAvailabilityChecker,
+    private val liveProgressStore: LiveTransferProgressStore,
     private val ioDispatcher: CoroutineDispatcher,
 ) : DownloadRepository {
 
@@ -129,13 +129,38 @@ class DefaultDownloadRepository internal constructor(
     constructor(
         downloadTaskDao: DownloadTaskDao,
         uriAvailabilityChecker: LocalUriAvailabilityChecker,
+        liveProgressStore: LiveTransferProgressStore,
     ) : this(
         downloadTaskDao = downloadTaskDao,
         uriAvailabilityChecker = uriAvailabilityChecker,
+        liveProgressStore = liveProgressStore,
         ioDispatcher = Dispatchers.IO,
     )
 
     override fun observeAllTasks(): Flow<List<DownloadTask>> =
+        combine(
+            observePersistedTasks(),
+            liveProgressStore.progressByContentId,
+        ) { tasks, liveMap ->
+            if (liveMap.isEmpty()) {
+                tasks
+            } else {
+                tasks.map { task ->
+                    val live = liveMap[task.contentId]
+                    if (task.status == DownloadStatus.DOWNLOADING && live != null) {
+                        task.copy(
+                            downloadedBytes = live.downloadedBytes,
+                            totalBytes = live.totalBytes,
+                            speedBytesPerSec = live.speedBytesPerSec,
+                        )
+                    } else {
+                        task
+                    }
+                }
+            }
+        }
+
+    override fun observePersistedTasks(): Flow<List<DownloadTask>> =
         downloadTaskDao.observeAll().map { entities ->
             entities.map(DownloadTaskEntity::toDomain)
         }
@@ -149,8 +174,19 @@ class DefaultDownloadRepository internal constructor(
         downloadTaskDao.observeActiveCount().distinctUntilChanged()
 
     override fun observeTask(contentId: String): Flow<DownloadTask?> =
-        downloadTaskDao.observeByContentId(contentId).map { entity ->
-            entity?.toDomain()
+        combine(
+            downloadTaskDao.observeByContentId(contentId).map { it?.toDomain() },
+            liveProgressStore.progressByContentId.map { it[contentId] }.distinctUntilChanged(),
+        ) { task, live ->
+            if (task != null && task.status == DownloadStatus.DOWNLOADING && live != null) {
+                task.copy(
+                    downloadedBytes = live.downloadedBytes,
+                    totalBytes = live.totalBytes,
+                    speedBytesPerSec = live.speedBytesPerSec,
+                )
+            } else {
+                task
+            }
         }
 
     override suspend fun getTask(contentId: String): DownloadTask? =

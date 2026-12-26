@@ -1,9 +1,9 @@
 package com.sctv.dl.core.data.repository
 
-import com.sctv.dl.core.database.dao.SavedVideoDao
-import com.sctv.dl.core.database.entity.SavedVideoEntity
-import com.sctv.dl.core.database.entity.toDomain
-import com.sctv.dl.core.database.entity.toEntity
+import com.sctv.dl.core.data.database.dao.SavedVideoDao
+import com.sctv.dl.core.data.database.entity.SavedVideoEntity
+import com.sctv.dl.core.data.database.entity.toDomain
+import com.sctv.dl.core.data.database.entity.toEntity
 import com.sctv.dl.core.model.SavedVideoEntry
 import javax.inject.Inject
 import javax.inject.Singleton

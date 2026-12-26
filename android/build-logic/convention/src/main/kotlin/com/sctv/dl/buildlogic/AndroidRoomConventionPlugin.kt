@@ -1,27 +1,20 @@
 package com.sctv.dl.buildlogic
 
-import androidx.room.gradle.RoomExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 
 /**
- * Convention plugin configuring Room persistence with KSP and exported schema JSONs.
+ * Convention plugin configuring Room persistence with KSP.
  *
- * Exports schemas under `$projectDir/schemas` so schema diffs and future migrations stay
- * tracked in version control.
+ * Schema export is intentionally omitted (`exportSchema = false` on the v1 database) until a
+ * public release locks a long-term migration history.
  */
 class AndroidRoomConventionPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
         with(target) {
             pluginManager.apply("com.google.devtools.ksp")
-            pluginManager.apply("androidx.room")
-
-            extensions.configure<RoomExtension> {
-                schemaDirectory("$projectDir/schemas")
-            }
 
             dependencies {
                 "implementation"(libs.findLibrary("androidx-room-runtime").get())

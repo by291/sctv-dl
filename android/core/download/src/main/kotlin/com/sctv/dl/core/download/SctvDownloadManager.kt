@@ -9,13 +9,13 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
-import com.sctv.dl.core.database.dao.DownloadTaskDao
-import com.sctv.dl.core.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.network.ENTITY_ID_PATTERN
+import com.sctv.dl.core.data.network.isTrustedMediaUrl
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
-import com.sctv.dl.core.model.ENTITY_ID_PATTERN
 import com.sctv.dl.core.model.ProgrammeContent
-import com.sctv.dl.core.model.isTrustedMediaUrl
 import com.sctv.dl.core.model.sanitizeVideoFilename
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File

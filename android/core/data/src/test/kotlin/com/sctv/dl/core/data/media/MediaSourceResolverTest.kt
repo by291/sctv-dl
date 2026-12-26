@@ -178,7 +178,8 @@ class MediaSourceResolverTest {
     }
 
     @Test
-    fun `initial load falls back to standardVideoUrl when videoUrl is null and still plays local for unplayable row`() = runTest {
+    fun `initial load falls back to standardVideoUrl and keeps local playback for unplayable row`() =
+        runTest {
         val localUri = "content://media/external/video/media/88"
         val downloadRepo = FakeDownloadRepository(
             tasks = listOf(

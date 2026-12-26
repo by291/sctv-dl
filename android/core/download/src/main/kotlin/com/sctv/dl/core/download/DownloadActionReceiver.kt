@@ -3,7 +3,7 @@ package com.sctv.dl.core.download
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.sctv.dl.core.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException

@@ -6,7 +6,7 @@ import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.search.QuickJumpEngine
 import com.sctv.dl.core.model.search.QuickJumpGroupKind
-import com.sctv.dl.core.network.UpstreamProgrammeDataSource
+import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
@@ -170,6 +170,24 @@ class ProgrammeRepositoryTest {
         fakeUpstream.contentInterceptor = null
         repository.getProgrammes()
         assertEquals(2, fakeUpstream.programmeCalls.get())
+    }
+
+    @Test
+    fun `pruneExpiredSearchClips removes clips once contents TTL expires`() = runTest {
+        val now = AtomicLong(1_000L)
+        val fakeUpstream = FakeUpstreamProgrammeDataSource().apply {
+            programmes = listOf(Programme(id = "p1", name = "四川新闻联播", coverUrl = null))
+            datesByProgramme["p1"] = listOf(BroadcastDate(id = "d1", date = "2026-12-25"))
+            contentsByKey["p1" to "d1"] = listOf(sampleContent(id = "c1", title = "限时新闻"))
+        }
+        val repository = createRepository(fakeUpstream, now)
+
+        repository.getContents("p1", "d1")
+        assertEquals(1, repository.cachedSearchClips.value.size)
+
+        now.set(1_000L + DefaultProgrammeRepository.CONTENTS_TTL_MS + 1L)
+        repository.pruneExpiredSearchClips()
+        assertTrue(repository.cachedSearchClips.value.isEmpty())
     }
 
     private fun createRepository(

@@ -19,8 +19,8 @@ complexity:
     active: true
     allowedFunctionsPerFile: 25
     allowedFunctionsPerClass: 25
-    allowedFunctionsPerInterface: 20
-    allowedFunctionsPerObject: 20
+    allowedFunctionsPerInterface: 25
+    allowedFunctionsPerObject: 25
   CyclomaticComplexMethod:
     active: true
     allowedComplexity: 20
@@ -51,6 +51,9 @@ style:
     active: true
     max: 6
     excludeGuardClauses: true
+  ThrowsCount:
+    active: true
+    max: 6
   WildcardImport:
     active: false
   UnusedPrivateFunction:

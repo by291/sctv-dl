@@ -1,13 +1,16 @@
 package com.sctv.dl.core.data.repository
 
 import com.sctv.dl.core.data.cache.SingleflightTtlCache
+import com.sctv.dl.core.data.di.ApplicationScope
+import com.sctv.dl.core.data.di.MonotonicClock
+import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.search.CachedSearchClip
-import com.sctv.dl.core.network.UpstreamProgrammeDataSource
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,40 +21,30 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 interface ProgrammeRepository {
 
-    /**
-     * Loads the programme catalogue (cached for 5 minutes).
-     */
+    /** Loads the programme catalogue (cached for 5 minutes). */
     suspend fun getProgrammes(forceRefresh: Boolean = false): List<Programme>
 
-    /**
-     * Loads broadcast editions for [programmeId] (cached for 2 minutes).
-     */
+    /** Loads broadcast editions for [programmeId] (cached for 2 minutes). */
     suspend fun getDates(programmeId: String, forceRefresh: Boolean = false): List<BroadcastDate>
 
-    /**
-     * Loads clips/episodes for [programmeId] and [dateId] (cached for 1 minute) and publishes them
-     * into [cachedSearchClips] using known programme name and broadcast date metadata.
-     */
+    /** Loads clips/episodes for [programmeId] and [dateId] (cached for 1 minute). */
     suspend fun getContents(
         programmeId: String,
         dateId: String,
         forceRefresh: Boolean = false,
     ): List<ProgrammeContent>
 
-    /**
-     * Snapshot of currently cached broadcast clips ordered most-recently-accessed edition first.
-     */
+    /** Snapshot of currently unexpired cached broadcast clips ordered most-recently-accessed first. */
     val cachedSearchClips: StateFlow<List<CachedSearchClip>>
 
-    /**
-     * Clears all in-memory metadata caches and empties [cachedSearchClips].
-     */
+    /** Purges expired TTL entries from [cachedSearchClips] so Quick Jump never serves stale clips. */
+    fun pruneExpiredSearchClips() = Unit
+
+    /** Clears all in-memory metadata caches and empties [cachedSearchClips]. */
     fun clearMetadataCache()
 }
 
-/**
- * Composite cache key preserving distinct broadcast editions that share the same calendar date.
- */
+/** Composite cache key preserving distinct broadcast editions that share the same calendar date. */
 internal data class ContentsCacheKey(
     val programmeId: String,
     val dateId: String,
@@ -59,7 +52,7 @@ internal data class ContentsCacheKey(
 
 /**
  * Default [ProgrammeRepository] backed by [UpstreamProgrammeDataSource] and per-resource
- * [SingleflightTtlCache] instances.
+ * [SingleflightTtlCache] instances sharing `@ApplicationScope` and [MonotonicClock].
  */
 @Singleton
 class DefaultProgrammeRepository internal constructor(
@@ -72,8 +65,7 @@ class DefaultProgrammeRepository internal constructor(
     private val metadataLock = Any()
     private val programmeNames = HashMap<String, String>()
 
-    // Bounded LRU map (`programmeId -> (dateId -> YYYY-MM-DD)`) sized to match `datesCache` so
-    // date metadata stays O(1) to look up without growing unboundedly across long sessions.
+    // Bounded LRU map (`programmeId -> (dateId -> YYYY-MM-DD)`) sized to match `datesCache`.
     private val dateMapsByProgramme = object : LinkedHashMap<String, Map<String, String>>(
         /* initialCapacity = */ 16,
         /* loadFactor = */ 0.75f,
@@ -94,11 +86,25 @@ class DefaultProgrammeRepository internal constructor(
     @Inject
     constructor(
         upstreamDataSource: UpstreamProgrammeDataSource,
+        @ApplicationScope applicationScope: CoroutineScope,
+        monotonicClock: MonotonicClock,
     ) : this(
         upstreamDataSource = upstreamDataSource,
-        programmesCache = SingleflightTtlCache(maxEntries = PROGRAMMES_CACHE_MAX_ENTRIES),
-        datesCache = SingleflightTtlCache(maxEntries = DATES_CACHE_MAX_ENTRIES),
-        contentsCache = SingleflightTtlCache(maxEntries = CONTENTS_CACHE_MAX_ENTRIES),
+        programmesCache = SingleflightTtlCache(
+            maxEntries = PROGRAMMES_CACHE_MAX_ENTRIES,
+            nowMs = monotonicClock::elapsedMs,
+            scope = applicationScope,
+        ),
+        datesCache = SingleflightTtlCache(
+            maxEntries = DATES_CACHE_MAX_ENTRIES,
+            nowMs = monotonicClock::elapsedMs,
+            scope = applicationScope,
+        ),
+        contentsCache = SingleflightTtlCache(
+            maxEntries = CONTENTS_CACHE_MAX_ENTRIES,
+            nowMs = monotonicClock::elapsedMs,
+            scope = applicationScope,
+        ),
     )
 
     override suspend fun getProgrammes(forceRefresh: Boolean): List<Programme> {
@@ -107,7 +113,6 @@ class DefaultProgrammeRepository internal constructor(
             key = PROGRAMMES_CACHE_KEY,
             ttlMs = PROGRAMMES_TTL_MS,
             forceRefresh = forceRefresh,
-            // Run metadata updates strictly on cache miss on the cache's IO scope, never on hits.
             onCommit = { programmes ->
                 synchronized(metadataLock) {
                     if (epoch != metadataEpoch) {
@@ -135,7 +140,6 @@ class DefaultProgrammeRepository internal constructor(
             key = programmeId,
             ttlMs = DATES_TTL_MS,
             forceRefresh = forceRefresh,
-            // Index 3,400+ rows on Dispatchers.IO only on cache miss — zero work on Main cache hits.
             onCommit = { dates ->
                 val dateById = HashMap<String, String>(dates.size)
                 for (broadcastDate in dates) {
@@ -148,8 +152,6 @@ class DefaultProgrammeRepository internal constructor(
                     }
                     dateMapsByProgramme[programmeId] = dateById
 
-                    // Only rebuild cached search clips if cached entries for this programme gain
-                    // previously-missing or updated broadcast date metadata.
                     val existingClips = _cachedSearchClips.value
                     val needsRebuild = existingClips.any { clip ->
                         clip.programmeId == programmeId &&
@@ -176,7 +178,6 @@ class DefaultProgrammeRepository internal constructor(
             key = key,
             ttlMs = CONTENTS_TTL_MS,
             forceRefresh = forceRefresh,
-            // Rebuild search clips on IO only when contentsCache commits a new or refreshed edition.
             onCommit = {
                 synchronized(metadataLock) {
                     if (epoch == metadataEpoch) {
@@ -186,6 +187,14 @@ class DefaultProgrammeRepository internal constructor(
             },
         ) {
             upstreamDataSource.fetchContents(programmeId, dateId)
+        }
+    }
+
+    override fun pruneExpiredSearchClips() {
+        synchronized(metadataLock) {
+            if (_cachedSearchClips.value.isNotEmpty()) {
+                rebuildCachedSearchClipsLocked()
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 package com.sctv.dl.core.download
 
-import com.sctv.dl.core.model.isTrustedMediaUrl
-import com.sctv.dl.core.network.MediaOkHttp
+import com.sctv.dl.core.data.di.MediaOkHttp
+import com.sctv.dl.core.data.network.isTrustedMediaUrl
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException

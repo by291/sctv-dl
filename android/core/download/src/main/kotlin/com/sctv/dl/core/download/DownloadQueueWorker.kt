@@ -5,10 +5,10 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.sctv.dl.core.database.dao.DownloadTaskDao
-import com.sctv.dl.core.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
 import com.sctv.dl.core.model.DownloadStatus
-import com.sctv.dl.core.model.isTrustedMediaUrl
+import com.sctv.dl.core.data.network.isTrustedMediaUrl
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.File

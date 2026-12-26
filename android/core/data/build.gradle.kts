@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.sctv.android.library)
     alias(libs.plugins.sctv.android.hilt)
+    alias(libs.plugins.sctv.android.room)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -9,12 +11,14 @@ android {
 
 dependencies {
     api(projects.core.model)
-    implementation(projects.core.network)
-    implementation(projects.core.database)
-    implementation(projects.core.datastore)
+    api(libs.okhttp)
+    api(libs.okhttp.coroutines)
 
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.datastore.preferences)
 
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
 }

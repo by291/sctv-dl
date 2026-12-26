@@ -2,9 +2,9 @@ package com.sctv.dl.core.download
 
 import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
-import com.sctv.dl.core.database.dao.DownloadTaskDao
-import com.sctv.dl.core.database.dao.DownloadTaskStatusRow
-import com.sctv.dl.core.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.database.dao.DownloadTaskDao
+import com.sctv.dl.core.data.database.dao.DownloadTaskStatusRow
+import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.ProgrammeContent
@@ -726,6 +726,127 @@ class SctvDownloadManagerTest {
 
         override suspend fun deleteByContentId(contentId: String) {
             rows.update { it - contentId }
+        }
+
+        override suspend fun getInProgressOrPausedTasks(): List<DownloadTaskEntity> =
+            rows.value.values.filter {
+                it.status in setOf(
+                    DownloadStatus.QUEUED.name,
+                    DownloadStatus.DOWNLOADING.name,
+                    DownloadStatus.PAUSED.name,
+                )
+            }
+
+        override suspend fun cancelTaskAtomic(contentId: String, updatedAtEpochMs: Long) {
+            rows.update { current ->
+                val existing = current[contentId] ?: return@update current
+                current + (
+                    contentId to existing.copy(
+                        status = DownloadStatus.CANCELED.name,
+                        downloadedBytes = 0L,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        eTag = null,
+                        lastModified = null,
+                        stagingPath = null,
+                        errorMessage = null,
+                        updatedAtEpochMs = updatedAtEpochMs,
+                    )
+                    )
+            }
+        }
+
+        override suspend fun retryTaskAtomic(
+            contentId: String,
+            resetProgress: Boolean,
+            updatedAtEpochMs: Long,
+        ) {
+            rows.update { current ->
+                val existing = current[contentId] ?: return@update current
+                current + (
+                    contentId to existing.copy(
+                        status = DownloadStatus.QUEUED.name,
+                        downloadedBytes = if (resetProgress) 0L else existing.downloadedBytes,
+                        totalBytes = if (resetProgress) -1L else existing.totalBytes,
+                        eTag = if (resetProgress) null else existing.eTag,
+                        lastModified = if (resetProgress) null else existing.lastModified,
+                        stagingPath = if (resetProgress) null else existing.stagingPath,
+                        errorMessage = null,
+                        speedBytesPerSec = 0L,
+                        updatedAtEpochMs = updatedAtEpochMs,
+                    )
+                    )
+            }
+        }
+
+        override suspend fun pauseAllActive(updatedAtEpochMs: Long): Int {
+            var count = 0
+            rows.update { current ->
+                current.mapValues { (_, row) ->
+                    if (row.status == DownloadStatus.QUEUED.name || row.status == DownloadStatus.DOWNLOADING.name) {
+                        count += 1
+                        row.copy(
+                            status = DownloadStatus.PAUSED.name,
+                            errorMessage = null,
+                            speedBytesPerSec = 0L,
+                            updatedAtEpochMs = updatedAtEpochMs,
+                        )
+                    } else {
+                        row
+                    }
+                }
+            }
+            return count
+        }
+
+        override suspend fun resumeAllPaused(updatedAtEpochMs: Long): Int {
+            var count = 0
+            rows.update { current ->
+                current.mapValues { (_, row) ->
+                    if (row.status == DownloadStatus.PAUSED.name) {
+                        count += 1
+                        row.copy(
+                            status = DownloadStatus.QUEUED.name,
+                            errorMessage = null,
+                            speedBytesPerSec = 0L,
+                            updatedAtEpochMs = updatedAtEpochMs,
+                        )
+                    } else {
+                        row
+                    }
+                }
+            }
+            return count
+        }
+
+        override suspend fun cancelAllActive(updatedAtEpochMs: Long): Int {
+            var count = 0
+            rows.update { current ->
+                current.mapValues { (_, row) ->
+                    if (row.status in setOf(
+                            DownloadStatus.QUEUED.name,
+                            DownloadStatus.DOWNLOADING.name,
+                            DownloadStatus.PAUSED.name,
+                        )
+                    ) {
+                        count += 1
+                        row.copy(
+                            status = DownloadStatus.CANCELED.name,
+                            downloadedBytes = 0L,
+                            totalBytes = -1L,
+                            speedBytesPerSec = 0L,
+                            eTag = null,
+                            lastModified = null,
+                            stagingPath = null,
+                            errorMessage = null,
+                            updatedAtEpochMs = updatedAtEpochMs,
+                        )
+                    } else {
+                        row
+                    }
+                }
+            }
+            return count
         }
     }
 }

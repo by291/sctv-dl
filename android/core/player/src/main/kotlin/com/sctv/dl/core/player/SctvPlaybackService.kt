@@ -34,7 +34,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.sctv.dl.core.data.media.ResolvedPlaybackSource
-import com.sctv.dl.core.network.MediaOkHttp
+import com.sctv.dl.core.data.di.MediaOkHttp
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.HttpURLConnection

@@ -11,9 +11,6 @@ android {
 
 dependencies {
     implementation(projects.core.model)
-    implementation(projects.core.network)
-    implementation(projects.core.database)
-    implementation(projects.core.datastore)
     implementation(projects.core.data)
     implementation(projects.core.download)
     implementation(projects.core.player)
