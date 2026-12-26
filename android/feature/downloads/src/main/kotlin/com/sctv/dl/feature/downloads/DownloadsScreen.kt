@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,15 +40,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -176,8 +179,18 @@ fun DownloadsScreen(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
-                                fadeOut(animationSpec = tween(durationMillis = 120))
+                            fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = 190,
+                                    delayMillis = 60,
+                                    easing = LinearOutSlowInEasing,
+                                ),
+                            ) togetherWith fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 80,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                            )
                         },
                         modifier = Modifier.weight(1f),
                         label = "downloads_tab_transition",
@@ -565,12 +578,19 @@ private fun CompletedDownloadsTab(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "completed_header") {
             SectionHeader(
                 title = "离线视频",
                 count = items.size,
+                trailingContent = {
+                    Text(
+                        text = MediaStoreVideoPublisher.RELATIVE_DIRECTORY,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
             )
         }
 
@@ -606,6 +626,12 @@ private fun CompletedDownloadCard(
     val task = item.task
     val extraColors = SctvTheme.extraColors
     val displayBytes = if (task.totalBytes > 0L) task.totalBytes else task.downloadedBytes
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val metadataLine = listOfNotNull(
+        task.programmeName.takeIf(String::isNotBlank),
+        task.broadcastDate?.takeIf(String::isNotBlank),
+    ).joinToString(" · ")
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -616,144 +642,154 @@ private fun CompletedDownloadCard(
             .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onOpen),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(modifier = Modifier.width(116.dp)) {
-                    PosterImage(
-                        url = task.coverUrl,
-                        title = task.title,
-                        seedKey = task.programmeId,
-                        cornerRadius = 10.dp,
-                        aspectRatio = 16f / 9f,
-                        modifier = Modifier.fillMaxWidth(),
+            Box(modifier = Modifier.width(120.dp)) {
+                PosterImage(
+                    url = task.coverUrl,
+                    title = task.title,
+                    seedKey = task.programmeId,
+                    cornerRadius = 10.dp,
+                    aspectRatio = 16f / 9f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (item.isFileMissing) {
+                            Icons.Rounded.BrokenImage
+                        } else {
+                            Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
                     )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.56f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (item.isFileMissing) {
-                                Icons.Rounded.BrokenImage
-                            } else {
-                                Icons.Rounded.PlayArrow
-                            },
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                if (!item.isFileMissing && displayBytes > 0L) {
                     Text(
-                        text = task.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        text = formatBytes(displayBytes),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (item.isFileMissing) {
+                    Text(
+                        text = "本地文件已移除 · 点击重新下载",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extraColors.statusDanger,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-
+                } else if (metadataLine.isNotBlank()) {
                     Text(
-                        text = task.sanitizedFilename,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = metadataLine,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 2.dp),
-                    ) {
-                        Text(
-                            text = formatBytes(displayBytes),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = MediaStoreVideoPublisher.RELATIVE_DIRECTORY,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (item.isFileMissing) {
-                    FilledTonalButton(
-                        onClick = onRedownload,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "文件已移除 · 重新下载")
-                    }
-                } else {
-                    Text(
-                        text = "点击离线播放",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (!item.isFileMissing) {
-                        IconButton(onClick = onShare) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "分享视频",
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "删除下载记录",
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    if (item.isFileMissing) {
+                        DropdownMenuItem(
+                            text = { Text(text = "重新下载") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onRedownload()
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(text = "分享视频") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onShare()
+                            },
                         )
                     }
+
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "删除记录",
+                                color = extraColors.statusDanger,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = extraColors.statusDanger,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
                 }
             }
         }
