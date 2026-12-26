@@ -353,7 +353,9 @@ void main() {
         expect(find.text('12月24日重点新闻回顾'), findsWidgets);
 
         // Open 10-year historical calendar sheet.
-        await tester.tap(find.text('历史日历'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('watch-calendar-button')),
+        );
         await tester.pumpAndSettle();
 
         // Both 2026 and 2017 years are selectable.
@@ -718,7 +720,9 @@ void main() {
         );
 
         final pauseCallsBefore = fakeEngine.pauseCalls;
-        await tester.tap(find.text('12-25'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('watch-prev-date-button')),
+        );
         await tester.pumpAndSettle();
 
         expect(fakeEngine.pauseCalls, greaterThan(pauseCallsBefore));

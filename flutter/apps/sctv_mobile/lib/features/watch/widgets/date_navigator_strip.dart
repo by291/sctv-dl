@@ -3,14 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
-import '../watch_controller.dart';
-
-/// Horizontal recent broadcast date pill strip with a pinned `历史日历` button
-/// and inline multi-edition (`第 1 档 / 第 2 档`) selector chips when applicable.
+/// Compact broadcast-date stepper pairing `< 上一期` / `下一期 >` buttons around
+/// a centered calendar pill (`📅 2026-12-25`) that opens the 10-year archive
+/// sheet, plus inline `第 1 档 / 第 2 档` chips on multi-edition days.
 class DateNavigatorStrip extends StatelessWidget {
-  /// Maximum number of recent date pills rendered inline before using the calendar.
-  static const int maxRecentPills = 20;
-
   /// Creates a [DateNavigatorStrip].
   const DateNavigatorStrip({
     super.key,
@@ -31,104 +27,108 @@ class DateNavigatorStrip extends StatelessWidget {
   /// Currently active broadcast edition ID.
   final String? selectedEditionId;
 
-  /// Called when the user taps a date pill.
+  /// Called when the user steps to the previous or next broadcast date.
   final ValueChanged<String> onSelectDate;
 
   /// Called when the user taps an edition chip on a multi-edition day.
   final ValueChanged<String> onSelectEdition;
 
-  /// Called when the user taps `历史日历`.
+  /// Called when the user taps the centered calendar pill.
   final VoidCallback onOpenCalendar;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
     final isCupertino = isCupertinoPlatform(context);
 
-    final ordered = dateIndex.orderedUniqueDates;
-    if (ordered.isEmpty) {
+    if (dateIndex.orderedUniqueDates.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    final newestDate = ordered.first;
-    final visibleDates = ordered.take(maxRecentPills).toList();
-    // Surface an older selected historical date at the front so the user always
-    // sees which archive day is active without opening the calendar again.
-    if (selectedDate != null &&
-        dateIndex.availableDates.contains(selectedDate) &&
-        !visibleDates.contains(selectedDate)) {
-      visibleDates.insert(0, selectedDate!);
-    }
-
-    final editions = selectedDate != null
-        ? dateIndex.editionsForDate(selectedDate!)
+    final currentDate = selectedDate;
+    final prevDate =
+        currentDate != null ? dateIndex.previousDateOf(currentDate) : null;
+    final nextDate =
+        currentDate != null ? dateIndex.nextDateOf(currentDate) : null;
+    final editions = currentDate != null
+        ? dateIndex.editionsForDate(currentDate)
         : const <BroadcastDate>[];
+    final activeEditionIndex = editions.indexWhere(
+      (edition) => edition.id == selectedEditionId,
+    );
+    final pillLabel = _buildDatePillLabel(
+      isoDate: currentDate,
+      editionCount: editions.length,
+      activeEditionNumber: activeEditionIndex >= 0 ? activeEditionIndex + 1 : 1,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Row(
           children: <Widget>[
+            _StepperButton(
+              key: const ValueKey<String>('watch-prev-date-button'),
+              label: '上一期',
+              leadingIcon: isCupertino
+                  ? CupertinoIcons.chevron_left
+                  : Icons.chevron_left_rounded,
+              enabled: prevDate != null,
+              onPressed: prevDate != null ? () => onSelectDate(prevDate) : null,
+            ),
+            const SizedBox(width: 6),
             Expanded(
-              child: SizedBox(
-                height: 34,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: adaptiveScrollPhysics(context),
-                  padding: const EdgeInsets.only(right: 8),
-                  itemCount: visibleDates.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final isoDate = visibleDates[index];
-                    final isSelected = isoDate == selectedDate;
-                    return _DatePill(
-                      label: formatDatePillLabel(
-                        isoDate,
-                        referenceDate: newestDate,
+              child: AdaptivePressCard(
+                key: const ValueKey<String>('watch-calendar-button'),
+                borderRadius: BorderRadius.circular(999),
+                color: colorScheme.surfaceContainerHigh,
+                onTap: onOpenCalendar,
+                semanticLabel: '历史日历，$pillLabel',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Icon(
+                        isCupertino
+                            ? CupertinoIcons.calendar
+                            : Icons.calendar_month_rounded,
+                        size: 16,
+                        color: colorScheme.primary,
                       ),
-                      selected: isSelected,
-                      onTap: () => onSelectDate(isoDate),
-                    );
-                  },
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          pillLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurface,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            Container(
-              width: 1,
-              height: 18,
-              color: extraColors.dividerHairline,
-            ),
-            const SizedBox(width: 8),
-            AdaptivePressCard(
-              borderRadius: BorderRadius.circular(17),
-              color: extraColors.subtleSurface,
-              onTap: onOpenCalendar,
-              semanticLabel: '历史日历',
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      isCupertino
-                          ? CupertinoIcons.calendar
-                          : Icons.calendar_month_rounded,
-                      size: 15,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '历史日历',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            const SizedBox(width: 6),
+            _StepperButton(
+              key: const ValueKey<String>('watch-next-date-button'),
+              label: '下一期',
+              trailingIcon: isCupertino
+                  ? CupertinoIcons.chevron_right
+                  : Icons.chevron_right_rounded,
+              enabled: nextDate != null,
+              onPressed: nextDate != null ? () => onSelectDate(nextDate) : null,
             ),
           ],
         ),
@@ -154,41 +154,70 @@ class DateNavigatorStrip extends StatelessWidget {
       ],
     );
   }
+
+  static String _buildDatePillLabel({
+    required String? isoDate,
+    required int editionCount,
+    required int activeEditionNumber,
+  }) {
+    if (isoDate == null || isoDate.trim().isEmpty) {
+      return '选择日期';
+    }
+    if (editionCount > 1) {
+      return '$isoDate · 第 $activeEditionNumber 档';
+    }
+    return isoDate;
+  }
 }
 
-class _DatePill extends StatelessWidget {
-  const _DatePill({
+class _StepperButton extends StatelessWidget {
+  const _StepperButton({
+    super.key,
     required this.label,
-    required this.selected,
-    required this.onTap,
+    required this.enabled,
+    required this.onPressed,
+    this.leadingIcon,
+    this.trailingIcon,
   });
 
   final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  final bool enabled;
+  final VoidCallback? onPressed;
+  final IconData? leadingIcon;
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
+    final foreground = enabled
+        ? colorScheme.primary
+        : colorScheme.onSurfaceVariant.withValues(alpha: 0.42);
 
     return AdaptivePressCard(
-      borderRadius: BorderRadius.circular(17),
-      color: selected ? colorScheme.primary : extraColors.subtleSurface,
-      onTap: onTap,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
+      borderRadius: BorderRadius.circular(10),
+      onTap: enabled ? onPressed : null,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (leadingIcon != null) ...<Widget>[
+            Icon(leadingIcon, size: 17, color: foreground),
+            const SizedBox(width: 2),
+          ],
+          Text(
             label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: selected ? colorScheme.onPrimary : colorScheme.onSurface,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+            maxLines: 1,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ),
+          if (trailingIcon != null) ...<Widget>[
+            const SizedBox(width: 2),
+            Icon(trailingIcon, size: 17, color: foreground),
+          ],
+        ],
       ),
     );
   }
@@ -209,20 +238,18 @@ class _EditionChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
 
     return AdaptivePressCard(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(999),
       color: selected
           ? colorScheme.primaryContainer
-          : extraColors.subtleSurface,
+          : colorScheme.surfaceContainerHigh,
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Text(
           label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontSize: 12,
+          style: theme.textTheme.labelMedium?.copyWith(
             color: selected
                 ? colorScheme.onPrimaryContainer
                 : colorScheme.onSurfaceVariant,

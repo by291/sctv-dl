@@ -718,11 +718,21 @@ class _PortraitOverlay extends StatelessWidget {
           ),
         ),
         Positioned(
-          left: 10,
-          right: 10,
+          left: 12,
+          right: 6,
           bottom: 4,
           child: Row(
             children: <Widget>[
+              Text(
+                formatPlaybackDuration(effectivePos),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: _CompactScrubber(
                   position: effectivePos,
@@ -732,12 +742,13 @@ class _PortraitOverlay extends StatelessWidget {
                   onScrubEnd: onScrubEnd,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
-                '${formatPlaybackDuration(effectivePos)} / ${formatPlaybackDuration(state.duration)}',
+                formatPlaybackDuration(state.duration),
                 style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
+                  color: Colors.white70,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
                   fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
                 ),
               ),
@@ -1068,12 +1079,13 @@ class _CompactScrubber extends StatelessWidget {
       height: 28,
       child: SliderTheme(
         data: SliderThemeData(
-          trackHeight: 2.5,
+          trackHeight: 4.0,
           activeTrackColor: SctvColors.darkPrimary,
-          inactiveTrackColor: Colors.white30,
-          thumbColor: Colors.white,
-          overlayColor: SctvColors.darkPrimary.withValues(alpha: 0.24),
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          inactiveTrackColor: Colors.white.withValues(alpha: 0.34),
+          thumbColor: SctvColors.darkPrimary,
+          overlayColor: SctvColors.darkPrimary.withValues(alpha: 0.22),
+          trackShape: const _ExpressiveGapTrackShape(),
+          thumbShape: const _VerticalBarThumbShape(),
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
         ),
         child: Slider(
@@ -1087,6 +1099,131 @@ class _CompactScrubber extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Custom Material 3 Expressive-inspired vertical bar thumb (`3.5 × 15`) matching
+/// the restrained proportions tuned on the native Android player.
+class _VerticalBarThumbShape extends SliderComponentShape {
+  const _VerticalBarThumbShape();
+
+  static const double _width = 3.5;
+  static const double _height = 15.0;
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
+      const Size(_width, _height);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final paint = Paint()
+      ..color = sliderTheme.thumbColor ?? SctvColors.darkPrimary
+      ..style = PaintingStyle.fill;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: _width, height: _height),
+      const Radius.circular(_width / 2),
+    );
+    context.canvas.drawRRect(rect, paint);
+  }
+}
+
+/// Rounded track shape leaving a tight `3px` breathing gap on either side of the
+/// vertical-bar thumb so current progress reads crisply over bright video frames.
+class _ExpressiveGapTrackShape extends SliderTrackShape
+    with BaseSliderTrackShape {
+  const _ExpressiveGapTrackShape();
+
+  static const double _thumbGap = 4.0;
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final trackHeight = sliderTheme.trackHeight ?? 4.0;
+    final trackLeft = offset.dx + 4.0;
+    final trackTop =
+        offset.dy + (parentBox.size.height - trackHeight) / 2.0;
+    final trackWidth = (parentBox.size.width - 8.0).clamp(0.0, double.infinity);
+    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
+  }
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+  }) {
+    final trackRect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    if (trackRect.width <= 0) {
+      return;
+    }
+
+    final radius = Radius.circular(trackRect.height / 2);
+    final activePaint = Paint()
+      ..color = sliderTheme.activeTrackColor ?? SctvColors.darkPrimary;
+    final inactivePaint = Paint()
+      ..color =
+          sliderTheme.inactiveTrackColor ?? Colors.white.withValues(alpha: 0.34);
+
+    final activeRight =
+        (thumbCenter.dx - _thumbGap).clamp(trackRect.left, trackRect.right);
+    if (activeRight - trackRect.left > 1.0) {
+      context.canvas.drawRRect(
+        RRect.fromLTRBR(
+          trackRect.left,
+          trackRect.top,
+          activeRight,
+          trackRect.bottom,
+          radius,
+        ),
+        activePaint,
+      );
+    }
+
+    final inactiveLeft =
+        (thumbCenter.dx + _thumbGap).clamp(trackRect.left, trackRect.right);
+    if (trackRect.right - inactiveLeft > 1.0) {
+      context.canvas.drawRRect(
+        RRect.fromLTRBR(
+          inactiveLeft,
+          trackRect.top,
+          trackRect.right,
+          trackRect.bottom,
+          radius,
+        ),
+        inactivePaint,
+      );
+    }
   }
 }
 

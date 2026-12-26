@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sctv_domain/sctv_domain.dart';
@@ -76,70 +75,51 @@ class EpisodesListSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
-
     return Column(
       key: const ValueKey<String>('watch-episodes-section'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              isBatchSelecting ? '已选 ${selectedBatchIds.length} 项' : '本期节目',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (!isBatchSelecting && contents.isNotEmpty) ...<Widget>[
-              const SizedBox(width: 8),
-              Text(
-                '${contents.length} 条',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const Spacer(),
-            if (isBatchSelecting) ...<Widget>[
-              TextButton(
-                onPressed: hasPlayableItems ? onToggleSelectAll : null,
-                child: Text(allPlayableSelected ? '取消全选' : '全选'),
-              ),
-              TextButton(
-                onPressed: onExitBatchSelect,
-                child: const Text('取消'),
-              ),
-            ] else if (hasPlayableItems)
-              TextButton.icon(
-                onPressed: onEnterBatchSelect,
-                icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
-                label: const Text('批量下载'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
+        SctvSectionHeader(
+          title: isBatchSelecting
+              ? '已选 ${selectedBatchIds.length} 项'
+              : '本期节目',
+          count: (!isBatchSelecting && contents.isNotEmpty)
+              ? contents.length
+              : null,
+          actionLabel:
+              (!isBatchSelecting && hasPlayableItems) ? '批量下载' : null,
+          onAction: (!isBatchSelecting && hasPlayableItems)
+              ? onEnterBatchSelect
+              : null,
+          trailing: isBatchSelecting
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextButton(
+                      onPressed: hasPlayableItems ? onToggleSelectAll : null,
+                      child: Text(allPlayableSelected ? '取消全选' : '全选'),
+                    ),
+                    TextButton(
+                      onPressed: onExitBatchSelect,
+                      child: const Text('取消'),
+                    ),
+                  ],
+                )
+              : null,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         if (contents.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 28),
+            padding: EdgeInsets.symmetric(vertical: 20),
             child: StateMessageView(
               icon: Icons.video_library_outlined,
               title: '本期暂无节目内容',
+              compact: true,
             ),
           )
         else
           for (var i = 0; i < contents.length; i++) ...<Widget>[
-            if (i > 0)
-              Divider(
-                height: 1,
-                indent: isBatchSelecting ? 36 : 0,
-                color: extraColors.dividerHairline,
-              ),
+            if (i > 0) const SizedBox(height: 8),
             _EpisodeRow(
               key: ValueKey<String>('episode-row-${contents[i].id}'),
               content: contents[i],
@@ -155,7 +135,6 @@ class EpisodesListSection extends StatelessWidget {
                       onLongPressPlayable(contents[i].id);
                     }
                   : null,
-              onTapDownload: () => onTapRowDownload(i),
             ),
           ],
       ],
@@ -174,7 +153,6 @@ class _EpisodeRow extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     required this.onLongPress,
-    required this.onTapDownload,
   });
 
   final ProgrammeContent content;
@@ -185,30 +163,33 @@ class _EpisodeRow extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final VoidCallback onTapDownload;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
-    final timestamp = formatEpisodeTimestamp(content.pubTime);
+    final isDark = theme.brightness == Brightness.dark;
+    final timestamp = content.pubTime?.trim().isNotEmpty == true
+        ? content.pubTime!.trim()
+        : formatEpisodeTimestamp(content.pubTime);
     final progress = (history != null && history!.durationMs > 0)
         ? (history!.positionMs / history!.durationMs).clamp(0.0, 1.0)
         : null;
 
+    final cardColor = isBatchSelecting && isSelected
+        ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+        : isPlaying
+            ? colorScheme.primaryContainer.withValues(alpha: 0.35)
+            : colorScheme.surfaceContainerLow;
+
     return AdaptivePressCard(
-      borderRadius: BorderRadius.circular(10),
-      color: isSelected
-          ? colorScheme.primaryContainer.withValues(alpha: 0.35)
-          : isPlaying
-              ? colorScheme.primaryContainer.withValues(alpha: 0.18)
-              : Colors.transparent,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      borderRadius: BorderRadius.circular(12),
+      color: cardColor,
+      padding: const EdgeInsets.all(10),
       onTap: onTap,
       onLongPress: onLongPress,
       child: Opacity(
-        opacity: content.playable ? 1.0 : 0.56,
+        opacity: content.playable ? 1.0 : 0.52,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
@@ -231,64 +212,31 @@ class _EpisodeRow extends StatelessWidget {
               ),
               const SizedBox(width: 6),
             ],
-            Stack(
-              children: <Widget>[
-                Container(
-                  width: 112,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    border: isPlaying
-                        ? Border.all(color: colorScheme.primary, width: 1.5)
-                        : null,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(isPlaying ? 6.5 : 8),
-                    child: Stack(
-                      children: <Widget>[
-                        SctvPosterImage(
-                          imageUrl: content.coverUrl,
-                          fallbackSeed: content.id,
-                          width: 112,
-                          aspectRatio: 16 / 9,
-                        ),
-                        if (isPlaying)
-                          Positioned(
-                            left: 5,
-                            top: 5,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: const Text(
-                                '播放中',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (progress != null && progress > 0)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: ProgressOverlayBar(
-                              progress: progress,
-                              height: 3,
-                            ),
-                          ),
-                      ],
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 104,
+                child: Stack(
+                  children: <Widget>[
+                    SctvPosterImage(
+                      imageUrl: content.coverUrl,
+                      fallbackSeed: content.id,
+                      width: 104,
+                      aspectRatio: 16 / 9,
                     ),
-                  ),
+                    if (progress != null && progress > 0)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: ProgressOverlayBar(
+                          progress: progress,
+                          height: 3,
+                        ),
+                      ),
+                  ],
                 ),
-              ],
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -300,143 +248,147 @@ class _EpisodeRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isPlaying ? FontWeight.w600 : FontWeight.w500,
                       color: isPlaying
                           ? colorScheme.primary
                           : colorScheme.onSurface,
-                      height: 1.3,
+                      height: 1.32,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: <Widget>[
+                      if (isPlaying)
+                        _EpisodeStatusChip(
+                          label: '播放中',
+                          icon: Icons.graphic_eq_rounded,
+                          tint: colorScheme.primary,
+                          background: colorScheme.primaryContainer,
+                        ),
+                      if (!content.playable)
+                        _EpisodeStatusChip(
+                          label: '暂无视频',
+                          icon: Icons.block_rounded,
+                          tint: colorScheme.onSurfaceVariant,
+                          background: colorScheme.surfaceContainerHigh,
+                        )
+                      else if (downloadTask?.status ==
+                          DownloadStatus.completed)
+                        _EpisodeStatusChip(
+                          label: '已下载',
+                          icon: Icons.check_circle_rounded,
+                          tint: isDark
+                              ? const Color(0xFF34D399)
+                              : const Color(0xFF16A34A),
+                          background: isDark
+                              ? const Color(0x2934D399)
+                              : const Color(0x1F16A34A),
+                        )
+                      else if (downloadTask?.status ==
+                          DownloadStatus.downloading)
+                        _EpisodeStatusChip(
+                          label: _downloadingLabel(downloadTask!),
+                          icon: Icons.downloading_rounded,
+                          tint: colorScheme.tertiary,
+                          background: colorScheme.tertiaryContainer,
+                        )
+                      else if (downloadTask?.status == DownloadStatus.queued)
+                        _EpisodeStatusChip(
+                          label: '等待中',
+                          icon: Icons.schedule_rounded,
+                          tint: colorScheme.tertiary,
+                          background: colorScheme.tertiaryContainer,
+                        )
+                      else if (downloadTask?.status == DownloadStatus.paused)
+                        _EpisodeStatusChip(
+                          label: '已暂停',
+                          icon: Icons.pause_circle_outline_rounded,
+                          tint: isDark
+                              ? const Color(0xFFFBBF24)
+                              : const Color(0xFFD97706),
+                          background: isDark
+                              ? const Color(0x29FBBF24)
+                              : const Color(0x21D97706),
+                        ),
                       if (timestamp.isNotEmpty)
-                        Flexible(
-                          child: Text(
-                            timestamp,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontFeatures: const <FontFeature>[
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                        Text(
+                          timestamp,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
                           ),
                         ),
-                      if (!content.playable) ...<Widget>[
-                        if (timestamp.isNotEmpty) const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: extraColors.subtleSurface,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '暂无视频',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ],
               ),
             ),
-            if (!isBatchSelecting && content.playable) ...<Widget>[
-              const SizedBox(width: 4),
-              _TrailingDownloadIndicator(
-                task: downloadTask,
-                onTap: onTapDownload,
-              ),
-            ],
           ],
         ),
       ),
     );
   }
+
+  static String _downloadingLabel(DownloadTaskRecord task) {
+    if (task.totalBytes <= 0) {
+      return '下载中';
+    }
+    final pct = ((task.downloadedBytes / task.totalBytes) * 100)
+        .round()
+        .clamp(0, 100);
+    return '下载中 $pct%';
+  }
 }
 
-class _TrailingDownloadIndicator extends StatelessWidget {
-  const _TrailingDownloadIndicator({
-    required this.task,
-    required this.onTap,
+class _EpisodeStatusChip extends StatelessWidget {
+  const _EpisodeStatusChip({
+    required this.label,
+    required this.icon,
+    required this.tint,
+    required this.background,
   });
 
-  final DownloadTaskRecord? task;
-  final VoidCallback onTap;
+  final String label;
+  final IconData icon;
+  final Color tint;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isCupertino = isCupertinoPlatform(context);
-
-    Widget icon;
-    String tooltip;
-
-    switch (task?.status) {
-      case DownloadStatus.completed:
-        icon = Icon(
-          isCupertino
-              ? CupertinoIcons.checkmark_circle_fill
-              : Icons.download_done_rounded,
-          size: 19,
-          color: colorScheme.primary,
-        );
-        tooltip = '已下载';
-      case DownloadStatus.downloading:
-        final total = task!.totalBytes;
-        final fraction = total > 0
-            ? (task!.downloadedBytes / total).clamp(0.0, 1.0)
-            : null;
-        icon = SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(
-            value: fraction,
-            strokeWidth: 2.2,
-            color: colorScheme.primary,
-          ),
-        );
-        tooltip = '暂停下载';
-      case DownloadStatus.queued:
-        icon = Icon(
-          Icons.schedule_rounded,
-          size: 19,
-          color: colorScheme.onSurfaceVariant,
-        );
-        tooltip = '排队中';
-      case DownloadStatus.paused:
-        icon = Icon(
-          Icons.pause_circle_outline_rounded,
-          size: 19,
-          color: colorScheme.onSurfaceVariant,
-        );
-        tooltip = '继续下载';
-      case DownloadStatus.failed:
-      case DownloadStatus.canceled:
-      case null:
-        icon = Icon(
-          isCupertino
-              ? CupertinoIcons.arrow_down_to_line
-              : Icons.download_rounded,
-          size: 19,
-          color: colorScheme.onSurfaceVariant,
-        );
-        tooltip = '下载';
-    }
-
-    return IconButton(
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      onPressed: onTap,
-      icon: icon,
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 12, color: tint),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: tint,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

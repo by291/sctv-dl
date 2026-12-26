@@ -223,13 +223,13 @@ class _ActionButtonSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     return AdaptivePressCard(
       color: backgroundColor,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       semanticLabel: label,
       child: SizedBox(
         height: 44,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
@@ -245,14 +245,14 @@ class _ActionButtonSlot extends StatelessWidget {
                 )
               else
                 Icon(icon, size: 17, color: foregroundColor),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: foregroundColor,
                     fontFeatures: const <FontFeature>[
