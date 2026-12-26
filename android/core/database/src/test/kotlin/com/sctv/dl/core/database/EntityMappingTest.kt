@@ -1,13 +1,16 @@
 package com.sctv.dl.core.database
 
+import com.sctv.dl.core.database.dao.SavedVideoDao
 import com.sctv.dl.core.database.dao.WatchHistoryDao
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.database.entity.SavedVideoEntity
 import com.sctv.dl.core.database.entity.WatchHistoryEntity
 import com.sctv.dl.core.database.entity.toDomain
 import com.sctv.dl.core.database.entity.toEntity
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -157,9 +160,37 @@ class EntityMappingTest {
     }
 
     @Test
-    fun `default watch history LRU cap is 100 and database name is stable`() {
+    fun `default retention caps, migration versions, and database name are stable`() {
         assertEquals(100, WatchHistoryDao.DEFAULT_MAX_ENTRIES)
+        assertEquals(500, SavedVideoDao.DEFAULT_MAX_ENTRIES)
+        assertEquals(1, SctvDatabase.MIGRATION_1_2.startVersion)
+        assertEquals(2, SctvDatabase.MIGRATION_1_2.endVersion)
         assertEquals("sctv_dl.db", SctvDatabase.DATABASE_NAME)
+    }
+
+    @Test
+    fun `saved video entry round-trips all fields including nullable metadata and 19-digit IDs`() {
+        val full = SavedVideoEntry(
+            contentId = "1890123456789012345",
+            programmeId = "1890000000000000001",
+            programmeName = "四川新闻联播",
+            dateId = "1890111111111111111",
+            broadcastDate = "2026-12-26",
+            title = "20261226 四川新闻联播 完整版",
+            coverUrl = "https://kscgc.scgchc.com/cover.jpg",
+            savedAtMs = 1_798_260_000_000L,
+        )
+
+        val entity: SavedVideoEntity = full.toEntity()
+        assertEquals(full.contentId, entity.contentId)
+        assertEquals(full.savedAtMs, entity.savedAtEpochMs)
+        assertEquals(full, entity.toDomain())
+
+        val minimal = full.copy(broadcastDate = null, coverUrl = null)
+        val roundTripped = minimal.toEntity().toDomain()
+        assertNull(roundTripped.broadcastDate)
+        assertNull(roundTripped.coverUrl)
+        assertEquals(minimal, roundTripped)
     }
 
     private fun sampleDownloadEntity(

@@ -6,11 +6,13 @@ import com.sctv.dl.core.data.repository.ContentResolverUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.DefaultDownloadRepository
 import com.sctv.dl.core.data.repository.DefaultPreferencesRepository
 import com.sctv.dl.core.data.repository.DefaultProgrammeRepository
+import com.sctv.dl.core.data.repository.DefaultSavedVideoRepository
 import com.sctv.dl.core.data.repository.DefaultWatchHistoryRepository
 import com.sctv.dl.core.data.repository.DownloadRepository
 import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import dagger.Binds
 import dagger.Module
@@ -37,6 +39,12 @@ abstract class DataModule {
     abstract fun bindWatchHistoryRepository(
         impl: DefaultWatchHistoryRepository,
     ): WatchHistoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSavedVideoRepository(
+        impl: DefaultSavedVideoRepository,
+    ): SavedVideoRepository
 
     @Binds
     @Singleton

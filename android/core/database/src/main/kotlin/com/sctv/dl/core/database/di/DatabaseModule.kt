@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.sctv.dl.core.database.SctvDatabase
 import com.sctv.dl.core.database.dao.DownloadTaskDao
+import com.sctv.dl.core.database.dao.SavedVideoDao
 import com.sctv.dl.core.database.dao.WatchHistoryDao
 import dagger.Module
 import dagger.Provides
@@ -15,15 +16,15 @@ import javax.inject.Singleton
 /**
  * Provides the singleton [SctvDatabase] and its DAOs across the application graph.
  *
- * Destructive fallback is intentionally omitted so future schema bumps must supply explicit
- * migrations rather than wiping user watch history or download records.
+ * Destructive fallback is intentionally omitted so schema bumps always supply explicit
+ * migrations rather than wiping user watch history, bookmarks, or download records.
  */
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
     /**
-     * Builds the singleton on-device Room database instance.
+     * Builds the singleton on-device Room database instance with explicit schema migrations.
      */
     @Provides
     @Singleton
@@ -33,7 +34,9 @@ object DatabaseModule {
         context,
         SctvDatabase::class.java,
         SctvDatabase.DATABASE_NAME,
-    ).build()
+    )
+        .addMigrations(SctvDatabase.MIGRATION_1_2)
+        .build()
 
     /**
      * Exposes [WatchHistoryDao] from the shared database instance.
@@ -46,4 +49,10 @@ object DatabaseModule {
      */
     @Provides
     fun provideDownloadTaskDao(database: SctvDatabase): DownloadTaskDao = database.downloadTaskDao()
+
+    /**
+     * Exposes [SavedVideoDao] from the shared database instance.
+     */
+    @Provides
+    fun provideSavedVideoDao(database: SctvDatabase): SavedVideoDao = database.savedVideoDao()
 }
