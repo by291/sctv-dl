@@ -116,8 +116,8 @@
 
   /* Layout metrics */
   --header-height: 64px;
-  --container-max: 1360px;
-  --page-gutter: clamp(20px, 3vw, 40px);
+  --container-max: 1560px;
+  --page-gutter: clamp(20px, 2.5vw, 36px);
 
   /* Z-index layers */
   --z-base: 0;

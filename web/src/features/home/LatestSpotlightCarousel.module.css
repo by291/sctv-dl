@@ -59,13 +59,13 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 396px) minmax(0, 1fr) minmax(0, 316px);
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr) minmax(0, 340px);
   gap: var(--space-6);
   align-items: center;
   /* Reserve 60px side gutters so the 34px prev/next arrows never touch or cover
    * the 16:9 thumbnail or right-hand clip list. */
   padding: var(--space-6) 60px var(--space-10);
-  min-height: 288px;
+  min-height: 296px;
 }
 
 .leadMediaButton {
@@ -384,9 +384,9 @@
 
 /* On compact laptops and narrower viewports, collapse the 3-item side queue so the
  * spotlight breathes as a clean 2-column hero instead of wrapping below and crowding the fold. */
-@media (max-width: 1380px) {
+@media (max-width: 1360px) {
   .slideGrid {
-    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
     gap: var(--space-6);
     padding: var(--space-6) 58px var(--space-10);
     min-height: 280px;
