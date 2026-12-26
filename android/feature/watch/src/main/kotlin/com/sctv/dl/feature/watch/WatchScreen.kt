@@ -483,6 +483,7 @@ fun WatchScreen(
             isOfflineMode = uiState.isOfflineMode,
             onSelectQuality = viewModel::selectQuality,
             onSelectSpeed = viewModel::selectSpeed,
+            onToggleAutoPlay = viewModel::setAutoPlay,
             onToggleAutoPlayNext = viewModel::setAutoPlayNext,
             onDismiss = viewModel::closeSettingsSheet,
         )

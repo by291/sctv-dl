@@ -34,7 +34,7 @@ private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
  * Portrait playback settings bottom sheet launched from the in-player `⋮` button.
  *
  * Exposes stream quality (`原画 / 标清`) only when an online standard-definition variant is
- * available, playback speed chips (`0.75x..2.0x`), and the `自动连播` toggle.
+ * available, playback speed chips (`0.75x..2.0x`), plus the `自动播放` and `自动连播` toggles.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -43,6 +43,7 @@ fun PlaybackSettingsSheet(
     isOfflineMode: Boolean,
     onSelectQuality: (DownloadQuality) -> Unit,
     onSelectSpeed: (Float) -> Unit,
+    onToggleAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayNext: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -133,6 +134,35 @@ fun PlaybackSettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "自动播放",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "打开或切换视频时自动开始播放",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = playbackState.autoPlay,
+                    onCheckedChange = onToggleAutoPlay,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(12.dp))
 

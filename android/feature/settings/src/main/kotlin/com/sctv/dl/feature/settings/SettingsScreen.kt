@@ -208,6 +208,15 @@ fun SettingsScreen(
                         SettingsDivider()
 
                         SettingsSwitchRow(
+                            title = "自动播放",
+                            subtitle = "进入播放页或切换视频时自动开始播放",
+                            checked = prefs.autoPlay,
+                            onCheckedChange = viewModel::setAutoPlay,
+                        )
+
+                        SettingsDivider()
+
+                        SettingsSwitchRow(
                             title = "自动连播下一集",
                             subtitle = "当前分集播放完成后自动进入下一集",
                             checked = prefs.autoPlayNext,

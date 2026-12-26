@@ -1148,6 +1148,10 @@ class WatchViewModelTest {
 
         override fun setTemporarySpeed(speed: Float?) {}
 
+        override suspend fun setAutoPlay(enabled: Boolean) {
+            _playbackState.update { it.copy(autoPlay = enabled) }
+        }
+
         override suspend fun setAutoPlayNext(enabled: Boolean) {
             _playbackState.update { it.copy(autoPlayNext = enabled) }
         }

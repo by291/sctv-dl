@@ -129,6 +129,13 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Toggles whether opening or switching videos starts playback automatically. */
+    fun setAutoPlay(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoPlay(enabled)
+        }
+    }
+
     /** Toggles automatic advance to the next episode on completion. */
     fun setAutoPlayNext(enabled: Boolean) {
         viewModelScope.launch {

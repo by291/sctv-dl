@@ -79,6 +79,7 @@ internal interface WatchPlaybackController {
     suspend fun switchQuality(quality: DownloadQuality)
     suspend fun setSpeed(speed: Float)
     fun setTemporarySpeed(speed: Float?)
+    suspend fun setAutoPlay(enabled: Boolean)
     suspend fun setAutoPlayNext(enabled: Boolean)
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
@@ -111,6 +112,9 @@ private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackContro
 
         override fun setTemporarySpeed(speed: Float?) =
             this@asWatchPlaybackController.setTemporarySpeed(speed)
+
+        override suspend fun setAutoPlay(enabled: Boolean) =
+            this@asWatchPlaybackController.setAutoPlay(enabled)
 
         override suspend fun setAutoPlayNext(enabled: Boolean) =
             this@asWatchPlaybackController.setAutoPlayNext(enabled)
@@ -859,6 +863,13 @@ class WatchViewModel internal constructor(
     /** Temporarily overrides speed during press-and-hold without mutating saved preferences. */
     fun setTemporarySpeed(speed: Float?) {
         playbackController.setTemporarySpeed(speed)
+    }
+
+    /** Updates auto-play-on-open preference and applies it to the active session. */
+    fun setAutoPlay(enabled: Boolean) {
+        viewModelScope.launch {
+            playbackController.setAutoPlay(enabled)
+        }
     }
 
     /** Updates auto-play-next preference and applies it to the active session. */
