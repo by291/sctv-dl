@@ -70,6 +70,7 @@ class SctvDownloadManager {
   static const String _standardQualityLabel = '标清';
   static const String _untrustedUrlMessage = '视频下载地址无效或不受信任';
   static const String _enqueueFailedMessage = '无法启动下载任务，请重试';
+  static const String _interruptedDownloadMessage = '下载已中断，请点击重试';
 
   static final RegExp _attemptTaskIdPattern = RegExp(r'^(.+)#[A-Za-z0-9_-]+$');
 
@@ -86,6 +87,7 @@ class SctvDownloadManager {
   final Map<String, String> _contentIdByEngineTaskId = <String, String>{};
   final Set<String> _supersededEngineTaskIds = <String>{};
   final Set<String> _activeIds = <String>{};
+  final Set<String> _hydratedDownloadingIds = <String>{};
   final Set<String> _pausedInEngineIds = <String>{};
   final Set<String> _exportingEngineTaskIds = <String>{};
   final List<String> _pendingQueue = <String>[];
@@ -97,6 +99,7 @@ class SctvDownloadManager {
   Future<void> _serialOp = Future<void>.value();
   int _attemptSequence = 0;
   bool _hydrated = false;
+  bool _reconciled = false;
   bool _engineInitialized = false;
   bool _notificationPermissionEnsured = false;
   bool _disposed = false;
@@ -124,29 +127,44 @@ class SctvDownloadManager {
   /// so updates replayed during startup (`trackTasksInGroup` /
   /// `resumeFromBackground`) queue behind initialization's lock instead of
   /// being dropped on the broadcast streams.
-  Future<void> initialize() {
-    return _runSerialized(() async {
+  Future<void> initialize() async {
+    await _runSerialized(() async {
       if (_disposed) {
         return;
       }
-      if (!_engineInitialized) {
-        final statusSub = _engine.statusEvents.listen(_onStatusEvent);
-        final progressSub = _engine.progressEvents.listen(_onProgressEvent);
-        try {
-          await _engine.initialize();
-        } catch (_) {
-          await statusSub.cancel();
-          await progressSub.cancel();
-          rethrow;
-        }
-        _statusSubscription = statusSub;
-        _progressSubscription = progressSub;
-        _engineInitialized = true;
-      }
+      await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
+      _emitSnapshot();
+    });
+    // Reconcile prior-session downloading rows in a follow-up serialized turn
+    // so status updates replayed during `_engine.initialize()` are applied
+    // first before checking whether any hydrated `downloading` row is orphaned.
+    await _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
+      await _reconcileOrphanedDownloadingTasksLocked();
       await _drainQueueLocked();
       _emitSnapshot();
     });
+  }
+
+  Future<void> _ensureEngineInitializedLocked() async {
+    if (_engineInitialized || _disposed) {
+      return;
+    }
+    final statusSub = _engine.statusEvents.listen(_onStatusEvent);
+    final progressSub = _engine.progressEvents.listen(_onProgressEvent);
+    try {
+      await _engine.initialize();
+    } catch (_) {
+      await statusSub.cancel();
+      await progressSub.cancel();
+      rethrow;
+    }
+    _statusSubscription = statusSub;
+    _progressSubscription = progressSub;
+    _engineInitialized = true;
   }
 
   /// Broadcast stream of all download task records ordered most-recently-updated
@@ -216,6 +234,7 @@ class SctvDownloadManager {
     ];
 
     return _runSerialized(() async {
+      await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       var changed = false;
 
@@ -295,6 +314,7 @@ class SctvDownloadManager {
   /// are already occupied.
   Future<void> resume(String contentId) {
     return _runSerialized(() async {
+      await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       final record = _tasks[contentId];
       if (record == null || record.status != DownloadStatus.paused) {
@@ -356,6 +376,7 @@ class SctvDownloadManager {
   /// [maxConcurrentDownloads] immediately.
   Future<void> resumeAll() {
     return _runSerialized(() async {
+      await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       final pausedTasks = _tasks.values
           .where((task) => task.status == DownloadStatus.paused)
@@ -396,6 +417,7 @@ class SctvDownloadManager {
   /// so late async `canceled` or progress callbacks cannot clobber the retry.
   Future<void> retry(String contentId) {
     return _runSerialized(() async {
+      await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       final existing = _tasks[contentId];
       if (existing == null) {
@@ -535,6 +557,7 @@ class SctvDownloadManager {
       _tasks[record.contentId] = record;
       if (record.status == DownloadStatus.downloading) {
         _activeIds.add(record.contentId);
+        _hydratedDownloadingIds.add(record.contentId);
       } else if (record.status == DownloadStatus.queued) {
         queued.add(record);
       } else if (record.status == DownloadStatus.paused) {
@@ -551,6 +574,93 @@ class SctvDownloadManager {
       }
     }
     _hydrated = true;
+  }
+
+  /// Reconciles prior-session `downloading` rows against the OS downloader's
+  /// active task list after replayed startup events have run.
+  ///
+  /// - Rows still running in the native engine have their exact prior-session
+  ///   task ID pinned immediately so Pause/Cancel work before the next tick.
+  /// - Orphaned rows whose OS worker no longer exists are marked `failed` and
+  ///   evicted from `_activeIds` so they never stay stuck at `0 B` or starve
+  ///   queued downloads.
+  Future<void> _reconcileOrphanedDownloadingTasksLocked() async {
+    if (_reconciled) {
+      return;
+    }
+    _reconciled = true;
+
+    final hydratedIds = List<String>.of(_hydratedDownloadingIds);
+    _hydratedDownloadingIds.clear();
+    if (hydratedIds.isEmpty) {
+      return;
+    }
+
+    final candidates = <DownloadTaskRecord>[];
+    for (final contentId in hydratedIds) {
+      final record = _tasks[contentId];
+      if (record == null ||
+          record.status != DownloadStatus.downloading ||
+          _activeEngineTaskIdByContentId.containsKey(contentId) ||
+          _isExportingContentLocked(contentId)) {
+        continue;
+      }
+      candidates.add(record);
+    }
+    if (candidates.isEmpty) {
+      return;
+    }
+
+    Set<String>? activeEngineTaskIds;
+    try {
+      activeEngineTaskIds = await _engine.listActiveEngineTaskIds();
+    } catch (_) {
+      activeEngineTaskIds = null;
+    }
+    if (activeEngineTaskIds == null) {
+      return;
+    }
+
+    for (final record in candidates) {
+      final matchedTaskId = _findMatchingEngineTaskId(
+        record.contentId,
+        activeEngineTaskIds,
+      );
+      if (matchedTaskId != null) {
+        _activeEngineTaskIdByContentId[record.contentId] = matchedTaskId;
+        _contentIdByEngineTaskId[matchedTaskId] = record.contentId;
+        continue;
+      }
+
+      _activeIds.remove(record.contentId);
+      _pausedInEngineIds.remove(record.contentId);
+      _lastProgressPersistMs.remove(record.contentId);
+      _supersedeCurrentAttemptLocked(record.contentId);
+      await _failTaskLocked(record, _interruptedDownloadMessage);
+    }
+  }
+
+  bool _isExportingContentLocked(String contentId) {
+    final currentEngineTaskId = _activeEngineTaskIdByContentId[contentId];
+    if (currentEngineTaskId != null &&
+        _exportingEngineTaskIds.contains(currentEngineTaskId)) {
+      return true;
+    }
+    return _exportingEngineTaskIds.any(
+      (taskId) => taskId == contentId || taskId.startsWith('$contentId#'),
+    );
+  }
+
+  String? _findMatchingEngineTaskId(
+    String contentId,
+    Set<String> activeEngineTaskIds,
+  ) {
+    for (final taskId in activeEngineTaskIds) {
+      if (taskId == contentId || taskId.startsWith('$contentId#')) {
+        return taskId;
+      }
+    }
+    return null;
   }
 
   /// Requests Android notification permission once per session on the first

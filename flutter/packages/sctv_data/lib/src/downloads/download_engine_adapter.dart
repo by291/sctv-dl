@@ -153,6 +153,11 @@ abstract interface class DownloadEngineAdapter {
   /// to [contentId], or returns `null` when no resumable record exists.
   Future<String?> findPausedEngineTaskId(String contentId);
 
+  /// Returns the set of engine task IDs currently active (`enqueued`,
+  /// `running`, or `waitingToRetry`) in the underlying OS downloader, or `null`
+  /// if the engine cannot be queried safely.
+  Future<Set<String>?> listActiveEngineTaskIds();
+
   /// Submits [task] to the underlying download engine.
   Future<bool> enqueue(DownloadEngineTask task);
 
@@ -252,12 +257,14 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
     if (_initialized) {
       return;
     }
-    _initialized = true;
 
     final downloader = _requireDownloader;
     await downloader.configure(
       globalConfig: (Config.requestTimeout, _requestTimeout),
-      androidConfig: (Config.runInForeground, Config.whenAble),
+      // background_downloader's Config.runInForeground accepts only
+      // Config.always, Config.never, or a bool (passing Config.whenAble
+      // throws an AssertionError and aborts callback registration).
+      androidConfig: (Config.runInForeground, Config.always),
     );
 
     downloader.configureNotificationForGroup(
@@ -283,6 +290,7 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
       markDownloadedComplete: true,
     );
     await downloader.resumeFromBackground();
+    _initialized = true;
   }
 
   @override
@@ -333,6 +341,26 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
       return newestMatch.taskId;
     } catch (_) {
       // Degrade cleanly to a fresh enqueue when prior-session DB lookup fails.
+      return null;
+    }
+  }
+
+  @override
+  Future<Set<String>?> listActiveEngineTaskIds() async {
+    try {
+      final tasks = await _requireDownloader.allTasks(
+        group: downloadGroup,
+        includeTasksWaitingToRetry: true,
+      );
+      final activeIds = <String>{};
+      for (final task in tasks) {
+        activeIds.add(task.taskId);
+        if (task is DownloadTask) {
+          _tasksById[task.taskId] = task;
+        }
+      }
+      return activeIds;
+    } catch (_) {
       return null;
     }
   }

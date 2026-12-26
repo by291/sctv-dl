@@ -40,6 +40,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Declare dataSync foregroundServiceType required on Android 14+ for background_downloader WorkManager transfers. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <!-- audio_service foreground media session service for background audio and lock-screen controls. -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"

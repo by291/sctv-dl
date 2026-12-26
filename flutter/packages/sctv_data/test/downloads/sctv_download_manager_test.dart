@@ -31,6 +31,7 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   final Map<String, DownloadEngineTask> tasksById = <String, DownloadEngineTask>{};
   final Map<String, String> latestTaskIdByContentId = <String, String>{};
   final Map<String, String> pausedEngineTaskIdByContentId = <String, String>{};
+  final Set<String> activeEngineTaskIds = <String>{};
   final Set<String> existingPaths = <String>{};
 
   int notificationPermissionCalls = 0;
@@ -41,6 +42,7 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   bool throwOnExport = false;
   bool throwOnNotificationPermission = false;
   bool resumeShouldFail = false;
+  bool returnNullActiveEngineTaskIds = false;
 
   Future<void> Function()? onInitialize;
   Completer<ExportedFileResult>? pendingExportCompleter;
@@ -75,6 +77,14 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   @override
   Future<String?> findPausedEngineTaskId(String contentId) async {
     return pausedEngineTaskIdByContentId[contentId];
+  }
+
+  @override
+  Future<Set<String>?> listActiveEngineTaskIds() async {
+    if (returnNullActiveEngineTaskIds) {
+      return null;
+    }
+    return Set<String>.of(activeEngineTaskIds);
   }
 
   @override
@@ -1242,6 +1252,137 @@ void main() {
       );
       expect(fakeEngine.enqueuedTasks, hasLength(1));
       expect(_contentIdOf(fakeEngine.enqueuedTasks.single.taskId), 'paused-expired');
+    });
+
+    test('reconciles orphaned prior-session downloading rows to failed and promotes queued tasks', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter()
+        ..activeEngineTaskIds.add('still-live#prev_7');
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+        nowMs: () => clockMs,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      await database.downloadTaskDao.upsert(
+        const DownloadTaskRecord(
+          contentId: 'orphaned-1',
+          programmeId: '1916834567890123456',
+          programmeName: '四川新闻联播',
+          dateId: '1916834567890123999',
+          broadcastDate: '2026-12-25',
+          title: '崩溃遗留任务',
+          coverUrl: null,
+          sourceUrl: 'https://fscgc.scgchc.com/sctv/orphan.mp4',
+          qualityLabel: '原画',
+          sanitizedFilename: '2026-12-25_崩溃遗留任务.mp4',
+          status: DownloadStatus.downloading,
+        ).toCompanion(),
+      );
+      await database.downloadTaskDao.upsert(
+        const DownloadTaskRecord(
+          contentId: 'still-live',
+          programmeId: '1916834567890123456',
+          programmeName: '四川新闻联播',
+          dateId: '1916834567890123999',
+          broadcastDate: '2026-12-25',
+          title: '仍在下载任务',
+          coverUrl: null,
+          sourceUrl: 'https://fscgc.scgchc.com/sctv/live.mp4',
+          qualityLabel: '原画',
+          sanitizedFilename: '2026-12-25_仍在下载任务.mp4',
+          status: DownloadStatus.downloading,
+        ).toCompanion(),
+      );
+      await database.downloadTaskDao.upsert(
+        const DownloadTaskRecord(
+          contentId: 'queued-waiting',
+          programmeId: '1916834567890123456',
+          programmeName: '四川新闻联播',
+          dateId: '1916834567890123999',
+          broadcastDate: '2026-12-25',
+          title: '排队等待任务',
+          coverUrl: null,
+          sourceUrl: 'https://fscgc.scgchc.com/sctv/queued.mp4',
+          qualityLabel: '原画',
+          sanitizedFilename: '2026-12-25_排队等待任务.mp4',
+          status: DownloadStatus.queued,
+        ).toCompanion(),
+      );
+
+      await repository.initialize();
+      await pumpEventQueue();
+
+      final orphanRow = await database.downloadTaskDao.getByContentId('orphaned-1');
+      expect(orphanRow?.status, DownloadStatus.failed.name);
+      expect(orphanRow?.errorMessage, '下载已中断，请点击重试');
+
+      final liveRow = await database.downloadTaskDao.getByContentId('still-live');
+      expect(liveRow?.status, DownloadStatus.downloading.name);
+
+      // Freed slot from orphaned-1 allowed queued-waiting to start immediately.
+      final queuedRow =
+          await database.downloadTaskDao.getByContentId('queued-waiting');
+      expect(queuedRow?.status, DownloadStatus.downloading.name);
+      expect(
+        fakeEngine.enqueuedTasks.map((t) => _contentIdOf(t.taskId)),
+        equals(<String>['queued-waiting']),
+      );
+
+      // Pausing still-live immediately targets its pinned prior-session engineTaskId.
+      await repository.pause('still-live');
+      expect(fakeEngine.pausedIds, equals(<String>['still-live#prev_7']));
+    });
+
+    test('auto-initializes engine on enqueue when initialize() was not called first', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter();
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+        nowMs: () => clockMs,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      expect(fakeEngine.initialized, isFalse);
+      await repository.enqueue(_buildRequest(contentId: 'lazy-init'));
+      expect(fakeEngine.initialized, isTrue);
+
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('lazy-init'),
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('lazy-init'))?.status,
+        DownloadStatus.completed.name,
+      );
     });
   });
 }
