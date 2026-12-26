@@ -1,4 +1,7 @@
-import 'package:sctv_mobile/core/model/programme_models.dart';
+import 'package:collection/collection.dart';
+
+import 'formatters.dart';
+import 'programme_models.dart';
 
 /// Precomputed immutable lookup index for a programme's full broadcast archive.
 ///
@@ -14,6 +17,8 @@ final class BroadcastDateIndex {
   final Set<int> _availableYearMonths;
   final int? _minYear;
   final int? _maxYear;
+  final int? _minYearMonth;
+  final int? _maxYearMonth;
   final Map<String, List<BroadcastDate>> _editionsByDate;
   final Map<String, int> _positionByDate;
 
@@ -24,22 +29,28 @@ final class BroadcastDateIndex {
     required Set<int> availableYearMonths,
     required int? minYear,
     required int? maxYear,
+    required int? minYearMonth,
+    required int? maxYearMonth,
     required Map<String, List<BroadcastDate>> editionsByDate,
     required Map<String, int> positionByDate,
-  })  : _orderedUniqueDates = orderedUniqueDates,
-        _availableDates = availableDates,
-        _availableYears = availableYears,
-        _availableYearMonths = availableYearMonths,
-        _minYear = minYear,
-        _maxYear = maxYear,
-        _editionsByDate = editionsByDate,
-        _positionByDate = positionByDate;
-
-  static final RegExp _isoDatePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+  }) : _orderedUniqueDates = orderedUniqueDates,
+       _availableDates = availableDates,
+       _availableYears = availableYears,
+       _availableYearMonths = availableYearMonths,
+       _minYear = minYear,
+       _maxYear = maxYear,
+       _minYearMonth = minYearMonth,
+       _maxYearMonth = maxYearMonth,
+       _editionsByDate = editionsByDate,
+       _positionByDate = positionByDate;
 
   /// Encodes a `(year, month)` pair (`month` in `1..12`) into a monotonically
   /// increasing integer key used by [availableYearMonths].
   static int encodeYearMonth(int year, int month) => year * 12 + (month - 1);
+
+  /// Decodes an integer key produced by [encodeYearMonth] back to `(year, month)`.
+  static ({int year, int month}) decodeYearMonth(int encoded) =>
+      (year: encoded ~/ 12, month: (encoded % 12) + 1);
 
   /// Builds an immutable [BroadcastDateIndex] from raw upstream [dates].
   ///
@@ -48,10 +59,6 @@ final class BroadcastDateIndex {
   /// indexed views. Distinct IDs sharing the same calendar date remain grouped
   /// in upstream order so callers map index `0` to `第 1 档`, index `1` to
   /// `第 2 档`, and so on.
-  ///
-  /// Years and `(year, month)` keys are precomputed during this single
-  /// validation pass so opening the historical calendar sheet reads them in
-  /// O(1) without re-parsing thousands of ISO strings.
   factory BroadcastDateIndex.fromDates(List<BroadcastDate> dates) {
     final seenIds = <String>{};
     final mutableByDate = <String, List<BroadcastDate>>{};
@@ -59,24 +66,34 @@ final class BroadcastDateIndex {
     final yearMonths = <int>{};
     int? minYear;
     int? maxYear;
+    int? minYearMonth;
+    int? maxYearMonth;
 
     for (final entry in dates) {
       if (entry.id.trim().isEmpty || !seenIds.add(entry.id)) {
         continue;
       }
 
-      final parsed = _parseStrictIsoDate(entry.date);
+      final parsed = parseStrictIsoDate(entry.date);
       if (parsed == null) {
         continue;
       }
 
+      final ym = encodeYearMonth(parsed.year, parsed.month);
       years.add(parsed.year);
-      yearMonths.add(encodeYearMonth(parsed.year, parsed.month));
+      yearMonths.add(ym);
+
       if (minYear == null || parsed.year < minYear) {
         minYear = parsed.year;
       }
       if (maxYear == null || parsed.year > maxYear) {
         maxYear = parsed.year;
+      }
+      if (minYearMonth == null || ym < minYearMonth) {
+        minYearMonth = ym;
+      }
+      if (maxYearMonth == null || ym > maxYearMonth) {
+        maxYearMonth = ym;
       }
 
       mutableByDate.putIfAbsent(entry.date, () => <BroadcastDate>[]).add(entry);
@@ -103,6 +120,8 @@ final class BroadcastDateIndex {
       availableYearMonths: Set<int>.unmodifiable(yearMonths),
       minYear: minYear,
       maxYear: maxYear,
+      minYearMonth: minYearMonth,
+      maxYearMonth: maxYearMonth,
       editionsByDate: editionsByDate,
       positionByDate: positionByDate,
     );
@@ -127,6 +146,12 @@ final class BroadcastDateIndex {
   /// Latest year present in the archive, or `null` when empty.
   int? get maxYear => _maxYear;
 
+  /// Earliest encoded `(year, month)` present in the archive, or `null` when empty.
+  int? get minYearMonth => _minYearMonth;
+
+  /// Latest encoded `(year, month)` present in the archive, or `null` when empty.
+  int? get maxYearMonth => _maxYearMonth;
+
   /// Returns all broadcast editions aired on [date] in upstream order, or an
   /// empty unmodifiable list when none exist.
   List<BroadcastDate> editionsForDate(String date) =>
@@ -146,20 +171,14 @@ final class BroadcastDateIndex {
   /// decrements the index by `-1`.
   String? nextDateOf(String date) => _adjacentDateOf(date, offset: -1);
 
-  /// Resolves [targetDate] when it exists in the archive, or snaps to the
-  /// nearest earlier broadcast date when that calendar day had no broadcast.
+  /// Resolves [targetDate] when it exists in the archive, or snaps in O(log N)
+  /// to the nearest earlier broadcast date when that calendar day had no broadcast.
   ///
   /// Falls back to the earliest archived date when [targetDate] precedes the
   /// entire archive. Returns `null` when the index is empty or [targetDate]
   /// fails strict `YYYY-MM-DD` calendar validation.
   String? findClosestBroadcastDate(String targetDate) {
-    if (_orderedUniqueDates.isEmpty) {
-      return null;
-    }
-
-    // Strict validation rejects impossible calendar inputs like `2025-02-30`
-    // rather than silently snapping them to another day.
-    if (_parseStrictIsoDate(targetDate) == null) {
+    if (_orderedUniqueDates.isEmpty || parseStrictIsoDate(targetDate) == null) {
       return null;
     }
 
@@ -167,15 +186,19 @@ final class BroadcastDateIndex {
       return targetDate;
     }
 
-    // `orderedUniqueDates` is sorted descending, so the first date strictly
-    // less than `targetDate` is the closest earlier broadcast day.
-    for (final isoDate in _orderedUniqueDates) {
-      if (isoDate.compareTo(targetDate) < 0) {
-        return isoDate;
-      }
+    // `_orderedUniqueDates` is sorted descending, so descending comparator
+    // `(a, b) => b.compareTo(a)` finds the first index where date < targetDate.
+    final insertionIndex = lowerBound<String>(
+      _orderedUniqueDates,
+      targetDate,
+      compare: (a, b) => b.compareTo(a),
+    );
+
+    if (insertionIndex >= _orderedUniqueDates.length) {
+      return _orderedUniqueDates.last;
     }
 
-    return _orderedUniqueDates.last;
+    return _orderedUniqueDates[insertionIndex];
   }
 
   String? _adjacentDateOf(String date, {required int offset}) {
@@ -190,29 +213,5 @@ final class BroadcastDateIndex {
     }
 
     return _orderedUniqueDates[targetIndex];
-  }
-
-  static DateTime? _parseStrictIsoDate(String value) {
-    final match = _isoDatePattern.firstMatch(value);
-    if (match == null) {
-      return null;
-    }
-
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-
-    if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) {
-      return null;
-    }
-
-    // Dart's DateTime constructor overflows invalid dates (e.g. Feb 30 -> Mar 2),
-    // so verify every component round-trips unchanged.
-    final probe = DateTime(year, month, day);
-    if (probe.year != year || probe.month != month || probe.day != day) {
-      return null;
-    }
-
-    return probe;
   }
 }

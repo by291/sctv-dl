@@ -1,12 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 
-/// Default connection timeout for upstream SCTV metadata requests.
-const Duration sctvConnectTimeout = Duration(seconds: 15);
-
-/// Default receive timeout for upstream SCTV metadata requests.
-const Duration sctvReceiveTimeout = Duration(seconds: 20);
-
 const String _refererHeaderName = 'Referer';
 const String _refererHeaderLower = 'referer';
 

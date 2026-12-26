@@ -7,9 +7,7 @@ export 'network/sctv_http_client.dart'
     show
         TrustedRefererInterceptor,
         buildTrustedRefererHeaders,
-        createSctvMetadataDio,
-        sctvConnectTimeout,
-        sctvReceiveTimeout;
+        createSctvMetadataDio;
 export 'network/upstream_programme_data_source.dart'
     show UpstreamProgrammeDataSource;
 export 'preferences/preferences_repository.dart' show PreferencesRepository;

@@ -12,9 +12,6 @@ const String sctvRefererOrigin = 'https://kscgc.scgchc.com/';
 /// Hard cap (2 MiB) on buffered upstream metadata responses before decoding.
 const int sctvMaxMetadataBytes = 2 * 1024 * 1024;
 
-/// Default timeout in milliseconds for upstream metadata requests.
-const int sctvDefaultRequestTimeoutMs = 20000;
-
 /// Conservative UTF-8 byte ceiling for generated `.mp4` filenames across filesystems.
 const int sctvMaxFilenameUtf8Bytes = 180;
 
@@ -30,7 +27,9 @@ const List<String> _trustedMediaRootDomains = <String>[
 
 final RegExp _entityIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 final RegExp _ipv4HostnamePattern = RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}$');
-final RegExp _dnsLabelPattern = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+final RegExp _dnsLabelPattern = RegExp(
+  r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$',
+);
 final RegExp _asciiControlPattern = RegExp(r'[\u0000-\u001F\u007F]');
 final RegExp _authorityTerminatorPattern = RegExp(r'[/?#]');
 final RegExp _controlCharsGlobal = RegExp(r'[\u0000-\u001F\u007F]');
@@ -53,7 +52,7 @@ bool validateEntityId(String id) => _entityIdPattern.hasMatch(id);
 /// injection, playback, and background download dispatch.
 ///
 /// Security invariants enforced:
-/// - Only `http` (required for legacy 2017 archives) and `https` schemes are allowed.
+/// - Only `http` (required for 2017 upstream archives) and `https` schemes are allowed.
 /// - `null`, empty strings, surrounding whitespace, and ASCII control chars are rejected.
 /// - Embedded userinfo (`@`), backslashes (`\`), percent-encoding (`%`), and empty ports
 ///   (`host:`) inside the raw authority segment are rejected before URI normalization.
@@ -103,7 +102,8 @@ bool isTrustedMediaUrl(String? rawUrl) {
     return false;
   }
 
-  final isDefaultPort = !parsed.hasPort ||
+  final isDefaultPort =
+      !parsed.hasPort ||
       (scheme == 'https' && parsed.port == 443) ||
       (scheme == 'http' && parsed.port == 80);
   if (!isDefaultPort) {
@@ -150,7 +150,9 @@ String? normalizeCoverUrl(String? rawUrl) {
     }
 
     final relativeUri = Uri.tryParse(trimmed);
-    if (relativeUri == null || relativeUri.hasScheme || relativeUri.hasAuthority) {
+    if (relativeUri == null ||
+        relativeUri.hasScheme ||
+        relativeUri.hasAuthority) {
       return null;
     }
 
@@ -189,6 +191,35 @@ String sanitizeVideoFilename({required String title, String? date}) {
   );
 }
 
+/// Clamps [text] to at most [maxBytes] UTF-8 bytes by iterating Unicode scalar
+/// values (`runes`), stripping unpaired UTF-16 surrogates and trailing dots/spaces
+/// so multi-byte characters and filenames remain valid across all filesystems.
+String clampToUtf8Bytes(String text, int maxBytes) {
+  if (maxBytes <= 0 || text.isEmpty) {
+    return '';
+  }
+
+  var usedBytes = 0;
+  final buffer = StringBuffer();
+
+  for (final rune in text.runes) {
+    // Skip lone UTF-16 surrogates so byte accounting never reflects U+FFFD output.
+    if (rune >= _surrogateMin && rune <= _surrogateMax) {
+      continue;
+    }
+
+    final charBytes = _utf8ByteLength(rune);
+    if (usedBytes + charBytes > maxBytes) {
+      break;
+    }
+
+    buffer.writeCharCode(rune);
+    usedBytes += charBytes;
+  }
+
+  return buffer.toString().replaceAll(_trailingDotsAndSpaces, '');
+}
+
 bool _hasSameOrigin(Uri candidate, Uri base) {
   final candidateScheme = candidate.scheme.toLowerCase();
   final baseScheme = base.scheme.toLowerCase();
@@ -224,34 +255,6 @@ String _stripUnpairedSurrogates(String raw) {
   return buffer.toString();
 }
 
-/// Clamps [text] to at most [maxBytes] UTF-8 bytes by iterating Unicode scalar
-/// values (`runes`), ensuring multi-byte sequences and surrogate pairs stay intact.
-String _clampToUtf8Bytes(String text, int maxBytes) {
-  if (maxBytes <= 0 || text.isEmpty) {
-    return '';
-  }
-
-  var usedBytes = 0;
-  final buffer = StringBuffer();
-
-  for (final rune in text.runes) {
-    // Skip lone UTF-16 surrogates so byte accounting never reflects U+FFFD output.
-    if (rune >= _surrogateMin && rune <= _surrogateMax) {
-      continue;
-    }
-
-    final charBytes = _utf8ByteLength(rune);
-    if (usedBytes + charBytes > maxBytes) {
-      break;
-    }
-
-    buffer.writeCharCode(rune);
-    usedBytes += charBytes;
-  }
-
-  return buffer.toString().replaceAll(_trailingDotsAndSpaces, '');
-}
-
 int _utf8ByteLength(int codePoint) {
   if (codePoint <= 0x7F) {
     return 1;
@@ -275,14 +278,19 @@ String _assembleBoundedFilename({
   // Reserve 1 byte for the underscore separator whenever a date prefix is included.
   final boundedDate = cleanedDate.isEmpty
       ? ''
-      : _clampToUtf8Bytes(cleanedDate, maxPrefixBytes > 1 ? maxPrefixBytes - 1 : 0);
+      : clampToUtf8Bytes(
+          cleanedDate,
+          maxPrefixBytes > 1 ? maxPrefixBytes - 1 : 0,
+        );
   final prefix = boundedDate.isEmpty ? '' : '${boundedDate}_';
 
   final stemBudget =
-      sctvMaxFilenameUtf8Bytes - utf8.encode(prefix).length - _extensionUtf8Bytes;
-  final clampedStem = _clampToUtf8Bytes(cleanedStem, stemBudget);
+      sctvMaxFilenameUtf8Bytes -
+      utf8.encode(prefix).length -
+      _extensionUtf8Bytes;
+  final clampedStem = clampToUtf8Bytes(cleanedStem, stemBudget);
   final stem = clampedStem.isEmpty
-      ? _clampToUtf8Bytes(_defaultFilenameStem, stemBudget)
+      ? clampToUtf8Bytes(_defaultFilenameStem, stemBudget)
       : clampedStem;
 
   return '$prefix$stem$_videoExtension';
