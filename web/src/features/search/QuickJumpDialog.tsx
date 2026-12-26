@@ -16,6 +16,8 @@ import type { KeyboardEvent } from 'react';
 
 import { programmeKeys } from '../../services/api/programme-queries.js';
 import { useFavoritesStore } from '../../services/storage/favorites-store.js';
+import { useSavedVideosStore } from '../../services/storage/saved-videos-store.js';
+import type { SavedVideoEntry } from '../../services/storage/saved-videos-store.js';
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { CoverImage } from '../../ui/CoverImage.js';
@@ -44,6 +46,8 @@ export interface QuickJumpDialogProps {
   onSelectAction: (action: QuickJumpAction) => void;
   /** Optional pinned IDs override for isolated tests (defaults to `useFavoritesStore`). */
   pinnedIds?: readonly string[] | undefined;
+  /** Optional saved videos override for isolated tests (defaults to `useSavedVideosStore`). */
+  savedVideos?: readonly SavedVideoEntry[] | undefined;
   /** Optional watch history override for isolated tests (defaults to `useWatchHistoryStore`). */
   historyEntries?: readonly WatchHistoryEntry[] | undefined;
 }
@@ -186,6 +190,7 @@ export function QuickJumpDialog({
   watchContext,
   onSelectAction,
   pinnedIds: pinnedIdsProp,
+  savedVideos: savedVideosProp,
   historyEntries: historyEntriesProp,
 }: QuickJumpDialogProps) {
   const queryClient = useQueryClient();
@@ -195,9 +200,11 @@ export function QuickJumpDialog({
 
   // Select stable store references under React 19 + Zustand v5.
   const storePinnedIds = useFavoritesStore((state) => state.ids);
+  const storeSavedVideos = useSavedVideosStore((state) => state.entries);
   const storeHistoryEntries = useWatchHistoryStore((state) => state.entries);
 
   const pinnedIds = pinnedIdsProp ?? storePinnedIds;
+  const savedVideos = savedVideosProp ?? storeSavedVideos;
   const historyEntries = historyEntriesProp ?? storeHistoryEntries;
 
   const [query, setQuery] = useState<string>('');
@@ -231,12 +238,22 @@ export function QuickJumpDialog({
             query,
             programmes,
             pinnedIds,
+            savedVideos,
             historyEntries,
             cachedClips,
             watchContext,
           })
         : [],
-    [open, query, programmes, pinnedIds, historyEntries, cachedClips, watchContext],
+    [
+      open,
+      query,
+      programmes,
+      pinnedIds,
+      savedVideos,
+      historyEntries,
+      cachedClips,
+      watchContext,
+    ],
   );
 
   const flatItems = useMemo(

@@ -1,5 +1,6 @@
 import type { Programme, ProgrammeContent } from '@sctv/core';
 
+import type { SavedVideoEntry } from '../../services/storage/saved-videos-store.js';
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { formatPublishTime } from '../../shared/format-time.js';
 import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
@@ -8,11 +9,13 @@ import { scoreTextMatch } from './pinyin-match.js';
 import { parseSearchQuery } from './query-parser.js';
 
 const MAX_DEFAULT_PROGRAMMES = 6;
+const MAX_DEFAULT_SAVED = 3;
 const MAX_DEFAULT_HISTORY = 3;
 const MAX_DATE_JUMP_ITEMS = 4;
 const MAX_CURRENT_CLIPS = 6;
 const MAX_PROGRAMME_MATCHES = 6;
 const MAX_PROGRAMME_WITH_DATE_MATCHES = 4;
+const MAX_SAVED_MATCHES = 4;
 const MAX_HISTORY_MATCHES = 4;
 const MAX_CACHED_CLIP_MATCHES = 5;
 
@@ -71,6 +74,7 @@ export type QuickJumpItemKind =
   | 'date-jump'
   | 'current-clip'
   | 'programme'
+  | 'saved'
   | 'history'
   | 'cached-clip';
 
@@ -93,7 +97,13 @@ export interface QuickJumpItem {
  * Named section of Quick Jump search results.
  */
 export interface QuickJumpGroup {
-  id: 'date-jump' | 'current-clips' | 'programmes' | 'history' | 'cached-clips';
+  id:
+    | 'date-jump'
+    | 'current-clips'
+    | 'programmes'
+    | 'saved'
+    | 'history'
+    | 'cached-clips';
   label: string;
   items: QuickJumpItem[];
 }
@@ -105,6 +115,7 @@ export interface QuickJumpEngineInput {
   query: string;
   programmes: readonly Programme[];
   pinnedIds: readonly string[];
+  savedVideos?: readonly SavedVideoEntry[] | undefined;
   historyEntries: readonly WatchHistoryEntry[];
   cachedClips: readonly CachedSearchClip[];
   watchContext: ActiveWatchContext | null;
@@ -169,6 +180,30 @@ function toProgrammeItem(
   };
 }
 
+function toSavedVideoItem(entry: SavedVideoEntry): QuickJumpItem {
+  const subtitleParts = [entry.programmeName];
+  if (entry.date) {
+    subtitleParts.push(entry.date);
+  }
+
+  return {
+    id: `saved:${entry.contentId}`,
+    kind: 'saved',
+    title: entry.title || entry.programmeName,
+    subtitle: subtitleParts.join(' · '),
+    coverUrl: entry.coverUrl,
+    badge: '已收藏',
+    badgeTone: 'accent',
+    disabled: false,
+    action: {
+      type: 'play-clip',
+      programmeId: entry.programmeId,
+      dateId: entry.dateId,
+      videoId: entry.contentId,
+    },
+  };
+}
+
 function toHistoryItem(entry: WatchHistoryEntry): QuickJumpItem {
   const progress = getWatchProgressSummary(entry);
   const subtitleParts = [entry.programmeName];
@@ -200,6 +235,7 @@ export function buildQuickJumpGroups(
     query,
     programmes,
     pinnedIds,
+    savedVideos = [],
     historyEntries,
     cachedClips,
     watchContext,
@@ -210,9 +246,11 @@ export function buildQuickJumpGroups(
   const orderedProgrammes = orderProgrammesWithPins(programmes, pinnedSet);
   const parsed = parseSearchQuery(query, referenceDate);
 
-  // Zero-query default view: immediately useful pinned/top programmes + top 3 history.
+  // Zero-query default view: pinned/top programmes, top 3 saved videos, and
+  // up to 3 non-duplicate recent watch history entries.
   if (parsed.raw.length === 0) {
     const groups: QuickJumpGroup[] = [];
+    const seenDefaultContentIds = new Set<string>();
 
     if (orderedProgrammes.length > 0) {
       groups.push({
@@ -230,11 +268,27 @@ export function buildQuickJumpGroups(
       });
     }
 
-    if (historyEntries.length > 0) {
+    if (savedVideos.length > 0) {
+      const topSaved = savedVideos.slice(0, MAX_DEFAULT_SAVED);
+      groups.push({
+        id: 'saved',
+        label: '我的收藏',
+        items: topSaved.map((entry) => {
+          seenDefaultContentIds.add(entry.contentId);
+          return toSavedVideoItem(entry);
+        }),
+      });
+    }
+
+    const defaultHistory = historyEntries
+      .filter((entry) => !seenDefaultContentIds.has(entry.contentId))
+      .slice(0, MAX_DEFAULT_HISTORY);
+
+    if (defaultHistory.length > 0) {
       groups.push({
         id: 'history',
         label: '最近观看',
-        items: historyEntries.slice(0, MAX_DEFAULT_HISTORY).map(toHistoryItem),
+        items: defaultHistory.map(toHistoryItem),
       });
     }
 
@@ -429,6 +483,45 @@ export function buildQuickJumpGroups(
           watchContext?.programmeId ?? null,
         ),
       ),
+    });
+  }
+
+  // Match explicitly bookmarked videos before watch history and cached clips,
+  // recording matched `contentId`s so downstream sections stay deduplicated.
+  const scoredSaved: Array<{
+    entry: SavedVideoEntry;
+    score: number;
+    order: number;
+  }> = [];
+
+  for (let i = 0; i < savedVideos.length; i += 1) {
+    const entry = savedVideos[i];
+    if (!entry || seenContentIds.has(entry.contentId)) {
+      continue;
+    }
+
+    const titleScore = scoreTextMatch(keyword, entry.title);
+    const programmeScore = scoreTextMatch(keyword, entry.programmeName);
+    const bestScore = Math.max(
+      titleScore,
+      programmeScore > 0 ? programmeScore - 10 : 0,
+    );
+
+    if (bestScore > 0) {
+      scoredSaved.push({ entry, score: bestScore, order: i });
+    }
+  }
+
+  scoredSaved.sort((a, b) => b.score - a.score || a.order - b.order);
+  const topSaved = scoredSaved.slice(0, MAX_SAVED_MATCHES);
+  if (topSaved.length > 0) {
+    groups.push({
+      id: 'saved',
+      label: '我的收藏',
+      items: topSaved.map(({ entry }) => {
+        seenContentIds.add(entry.contentId);
+        return toSavedVideoItem(entry);
+      }),
     });
   }
 

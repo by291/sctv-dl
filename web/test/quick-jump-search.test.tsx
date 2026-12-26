@@ -16,6 +16,7 @@ import {
 } from '../src/features/search/quick-jump-engine.js';
 import { QuickJumpDialog } from '../src/features/search/QuickJumpDialog.js';
 import { programmeApi } from '../src/services/api/programme-api.js';
+import type { SavedVideoEntry } from '../src/services/storage/saved-videos-store.js';
 import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
 
 describe('parseSearchQuery', () => {
@@ -198,6 +199,29 @@ const ENGINE_HISTORY: WatchHistoryEntry[] = [
   },
 ];
 
+const ENGINE_SAVED_VIDEOS: SavedVideoEntry[] = [
+  {
+    programmeId: '2',
+    programmeName: '早安四川',
+    dateId: 'd-2',
+    date: '2026-12-23',
+    contentId: 'h2',
+    title: '成都冬季文旅活动全面启动',
+    coverUrl: 'https://kscgc.scgchc.com/h2.jpg',
+    savedAt: 1_766_590_000_000,
+  },
+  {
+    programmeId: '4',
+    programmeName: '今日视点',
+    dateId: 'd-4',
+    date: '2026-12-22',
+    contentId: 's-only',
+    title: '蓉城非遗手艺专题纪录',
+    coverUrl: 'https://kscgc.scgchc.com/s-only.jpg',
+    savedAt: 1_766_585_000_000,
+  },
+];
+
 const ENGINE_CACHED_CLIPS: CachedSearchClip[] = [
   {
     programmeId: '2',
@@ -357,6 +381,70 @@ describe('buildQuickJumpGroups', () => {
       '成都灯会亮点抢先看',
     ]);
   });
+
+  it('surfaces saved videos in zero-query and keyword search while deduplicating against history and cached clips', () => {
+    // Zero-query view shows saved videos before recent history and drops duplicates from history.
+    const defaultGroups = buildQuickJumpGroups({
+      query: '',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: ['3'],
+      savedVideos: ENGINE_SAVED_VIDEOS,
+      historyEntries: ENGINE_HISTORY,
+      cachedClips: ENGINE_CACHED_CLIPS,
+      watchContext: null,
+      referenceDate,
+    });
+
+    expect(defaultGroups.map((group) => group.id)).toEqual([
+      'programmes',
+      'saved',
+      'history',
+    ]);
+    expect(defaultGroups[1]?.items.map((item) => item.title)).toEqual([
+      '成都冬季文旅活动全面启动',
+      '蓉城非遗手艺专题纪录',
+    ]);
+    expect(defaultGroups[1]?.items[0]?.badge).toBe('已收藏');
+    // `h2` is already in `saved`, so default `history` only keeps `c1`.
+    expect(defaultGroups[2]?.items.map((item) => item.title)).toEqual([
+      '聚焦成都铁路枢纽扩能改造',
+    ]);
+
+    // Keyword query matches saved videos by Chinese/pinyin and deduplicates downstream groups.
+    const keywordGroups = buildQuickJumpGroups({
+      query: 'cd',
+      programmes: ENGINE_PROGRAMMES,
+      pinnedIds: [],
+      savedVideos: ENGINE_SAVED_VIDEOS,
+      historyEntries: ENGINE_HISTORY,
+      cachedClips: ENGINE_CACHED_CLIPS,
+      watchContext: null,
+      referenceDate,
+    });
+
+    expect(keywordGroups.map((group) => group.id)).toEqual([
+      'saved',
+      'history',
+      'cached-clips',
+    ]);
+    expect(keywordGroups[0]?.items[0]).toMatchObject({
+      kind: 'saved',
+      title: '成都冬季文旅活动全面启动',
+      badge: '已收藏',
+      action: {
+        type: 'play-clip',
+        programmeId: '2',
+        dateId: 'd-2',
+        videoId: 'h2',
+      },
+    });
+    expect(keywordGroups[1]?.items.map((item) => item.title)).toEqual([
+      '聚焦成都铁路枢纽扩能改造',
+    ]);
+    expect(keywordGroups[2]?.items.map((item) => item.title)).toEqual([
+      '成都灯会亮点抢先看',
+    ]);
+  });
 });
 
 describe('QuickJumpDialog', () => {
@@ -378,6 +466,7 @@ describe('QuickJumpDialog', () => {
           onOpenChange={onOpenChange}
           programmes={overrides.programmes ?? ENGINE_PROGRAMMES}
           pinnedIds={overrides.pinnedIds ?? ['3']}
+          savedVideos={overrides.savedVideos ?? []}
           historyEntries={overrides.historyEntries ?? ENGINE_HISTORY}
           watchContext={overrides.watchContext ?? null}
           onSelectAction={onSelectAction}
@@ -505,6 +594,28 @@ describe('QuickJumpDialog', () => {
       programmeId: '3',
       dateId: 'd-3',
       videoId: 'cached-1',
+    });
+  });
+
+  it('finds saved videos via keyword search in QuickJumpDialog and plays on Enter', async () => {
+    const user = userEvent.setup();
+    const { onSelectAction } = renderPalette({
+      savedVideos: ENGINE_SAVED_VIDEOS,
+      historyEntries: [],
+    });
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, '非遗');
+
+    expect(screen.getByText('我的收藏')).toBeInTheDocument();
+    expect(screen.getByText('蓉城非遗手艺专题纪录')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(onSelectAction).toHaveBeenCalledWith({
+      type: 'play-clip',
+      programmeId: '4',
+      dateId: 'd-4',
+      videoId: 's-only',
     });
   });
 });
