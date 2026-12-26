@@ -175,10 +175,14 @@ class HomeViewModelTest {
             val programmeRepo = FakeProgrammeRepository(
                 programmes = catalogue,
                 datesByProgramme = mapOf(
+                    "p1" to listOf(BroadcastDate(id = "d1", date = "2026-12-25")),
+                    "p2" to listOf(BroadcastDate(id = "d2", date = "2026-12-25")),
                     "p3" to listOf(BroadcastDate(id = "d3", date = "2026-12-25")),
                     "p5" to listOf(BroadcastDate(id = "d5", date = "2026-12-25")),
                 ),
                 contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(clip("c1", "四川新闻联播最新", playable = true)),
+                    ("p2" to "d2") to listOf(clip("c2", "今日视线最新", playable = true)),
                     ("p3" to "d3") to listOf(clip("c3", "新闻现场最新", playable = true)),
                     ("p5" to "d5") to listOf(clip("c5", "川江纪事最新", playable = true)),
                 ),
@@ -194,8 +198,9 @@ class HomeViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(listOf("p3", "p5"), state.spotlightItems.map { it.programmeId })
-            assertTrue(state.spotlightItems.all { it.isPinned })
+            // Pinned programmes come first in catalogue order, filled up to 4 with top catalogue items.
+            assertEquals(listOf("p3", "p5", "p1", "p2"), state.spotlightItems.map { it.programmeId })
+            assertEquals(listOf(true, true, false, false), state.spotlightItems.map { it.isPinned })
             assertEquals(listOf("h1", "h2", "h3", "h4", "h5", "h6"), state.continueWatching.map { it.contentId })
         }
 
@@ -292,15 +297,30 @@ class HomeViewModelTest {
             val catalogue = listOf(
                 programme("p1", "四川新闻联播"),
                 programme("p2", "今日视线"),
+                programme("p3", "新闻现场"),
+                programme("p4", "蜀地观察"),
+                programme("p5", "川江纪事"),
             )
             val programmeRepo = FakeProgrammeRepository(
                 programmes = catalogue,
+                datesByProgramme = mapOf(
+                    "p2" to listOf(BroadcastDate("d2", "2026-12-25")),
+                    "p3" to listOf(BroadcastDate("d3", "2026-12-25")),
+                    "p4" to listOf(BroadcastDate("d4", "2026-12-25")),
+                ),
                 contentsByKey = mapOf(
                     ("p1" to "d1") to listOf(clip("c1", "旧版头条", playable = true)),
-                    ("p2" to "d2") to listOf(clip("c2", "新版头条", playable = true)),
+                    ("p2" to "d2") to listOf(clip("c2", "今日视线头条", playable = true)),
+                    ("p3" to "d3") to listOf(clip("c3", "新闻现场头条", playable = true)),
+                    ("p4" to "d4") to listOf(clip("c4", "蜀地观察头条", playable = true)),
+                    ("p5" to "d5") to listOf(clip("c5", "新版置顶头条", playable = true)),
                 ),
                 datesInterceptor = { programmeId, _ ->
-                    if (programmeId == "p1") firstGate.await() else secondGate.await()
+                    when (programmeId) {
+                        "p1" -> firstGate.await()
+                        "p5" -> secondGate.await()
+                        else -> emptyList()
+                    }
                 },
             )
             val preferencesRepo = FakePreferencesRepository(
@@ -320,31 +340,34 @@ class HomeViewModelTest {
                     assertFalse(awaitItem())
 
                     runCurrent()
-                    // Request #1 (p1) is now in flight.
+                    // Request #1 (p1 pinned + p2, p3, p4) is now in flight waiting on firstGate.
                     assertTrue(awaitItem())
 
-                    // Replace request #1 with request #2 (p2) while p1 is still suspended.
+                    // Replace request #1 by pinning p5 while p1 is still suspended.
                     preferencesRepo.togglePinnedProgramme("p1")
-                    preferencesRepo.togglePinnedProgramme("p2")
+                    preferencesRepo.togglePinnedProgramme("p5")
                     runCurrent()
 
                     // Must NOT emit a premature false when request #1 is cancelled.
                     expectNoEvents()
                     assertTrue(viewModel.uiState.value.isSpotlightLoading)
 
-                    // Release superseded gate; loading must remain true waiting for request #2.
+                    // Release superseded gate; loading must remain true waiting for request #2 (p5).
                     firstGate.complete(listOf(BroadcastDate("d1", "2026-12-24")))
                     runCurrent()
                     expectNoEvents()
                     assertTrue(viewModel.uiState.value.isSpotlightLoading)
 
                     // Complete latest request #2; only now should loading transition to false.
-                    secondGate.complete(listOf(BroadcastDate("d2", "2026-12-25")))
+                    secondGate.complete(listOf(BroadcastDate("d5", "2026-12-25")))
                     advanceUntilIdle()
 
                     assertFalse(awaitItem())
-                    assertEquals(listOf("p2"), viewModel.uiState.value.spotlightItems.map { it.programmeId })
-                    assertEquals("c2", viewModel.uiState.value.spotlightItems.single().videoId)
+                    assertEquals(
+                        listOf("p5", "p1", "p2", "p3"),
+                        viewModel.uiState.value.spotlightItems.map { it.programmeId },
+                    )
+                    assertEquals("c5", viewModel.uiState.value.spotlightItems.first().videoId)
                 }
         }
 
@@ -384,11 +407,11 @@ class HomeViewModelTest {
             assertEquals(5, viewModel.uiState.value.programmes.size)
             assertTrue(programmeRepo.dateForceRefreshCalls.isEmpty())
 
-            // Emit persisted pins; expect exactly one spotlight batch with forceRefresh = false.
+            // Emit persisted pins (p4, p2); expect pinned-first filled to 4: [p2, p4, p1, p3] with forceRefresh = false.
             delayedPrefs.emit(UserPreferences(pinnedProgrammeIds = listOf("p4", "p2")))
             advanceUntilIdle()
             assertEquals(
-                listOf("p2" to false, "p4" to false),
+                listOf("p2" to false, "p4" to false, "p1" to false, "p3" to false),
                 programmeRepo.dateForceRefreshCalls,
             )
 
@@ -396,22 +419,21 @@ class HomeViewModelTest {
             viewModel.refresh()
             advanceUntilIdle()
             assertEquals(
-                listOf("p2" to false, "p4" to false, "p2" to true, "p4" to true),
+                listOf(
+                    "p2" to false, "p4" to false, "p1" to false, "p3" to false,
+                    "p2" to true, "p4" to true, "p1" to true, "p3" to true,
+                ),
                 programmeRepo.dateForceRefreshCalls,
             )
 
-            // Subsequent pin toggle must not inherit forceRefresh = true from the previous refresh.
-            delayedPrefs.togglePinnedProgramme("p3")
+            // Subsequent pin toggle (p5) must reorder targets and NOT inherit forceRefresh = true.
+            delayedPrefs.togglePinnedProgramme("p5")
             advanceUntilIdle()
             assertEquals(
                 listOf(
-                    "p2" to false,
-                    "p4" to false,
-                    "p2" to true,
-                    "p4" to true,
-                    "p2" to false,
-                    "p3" to false,
-                    "p4" to false,
+                    "p2" to false, "p4" to false, "p1" to false, "p3" to false,
+                    "p2" to true, "p4" to true, "p1" to true, "p3" to true,
+                    "p2" to false, "p4" to false, "p5" to false, "p1" to false,
                 ),
                 programmeRepo.dateForceRefreshCalls,
             )

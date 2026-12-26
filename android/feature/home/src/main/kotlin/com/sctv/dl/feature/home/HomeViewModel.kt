@@ -393,10 +393,9 @@ class HomeViewModel @Inject constructor(
             return emptyList()
         }
 
-        // Highlight pinned programmes when present; fall back to the first flagship catalogue items.
-        val pinned = programmes.filter { it.id in pinnedIds }
-        val pool = if (pinned.isNotEmpty()) pinned else programmes
-        return pool.take(MAX_SPOTLIGHT_ITEMS)
+        // Mirror Web behavior: put pinned programmes first and fill remaining slots up to
+        // MAX_SPOTLIGHT_ITEMS with regular catalogue programmes in upstream order.
+        return orderProgrammesWithPins(programmes, pinnedIds).take(MAX_SPOTLIGHT_ITEMS)
     }
 
     companion object {
