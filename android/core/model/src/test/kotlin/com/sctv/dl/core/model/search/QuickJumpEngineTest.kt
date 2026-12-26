@@ -2,6 +2,7 @@ package com.sctv.dl.core.model.search
 
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -43,6 +44,23 @@ class QuickJumpEngineTest {
         positionMs = positionMs,
         durationMs = durationMs,
         watchedAtEpochMs = 1_700_000_000_000L,
+    )
+
+    private fun savedEntry(
+        contentId: String,
+        programmeId: String = "p1",
+        programmeName: String = "四川新闻联播",
+        title: String = "收藏头条",
+        broadcastDate: String? = "2026-12-24",
+    ) = SavedVideoEntry(
+        contentId = contentId,
+        programmeId = programmeId,
+        programmeName = programmeName,
+        dateId = "d-$contentId",
+        broadcastDate = broadcastDate,
+        title = title,
+        coverUrl = "https://img/$contentId.jpg",
+        savedAtMs = 1_700_000_500_000L,
     )
 
     private fun cachedClip(
@@ -370,5 +388,75 @@ class QuickJumpEngineTest {
             referenceDate = referenceDate,
         )
         assertTrue(emptyGroups.isEmpty())
+    }
+
+    @Test
+    fun `surfaces saved videos ahead of history in empty and keyword queries while deduplicating`() {
+        val saved = listOf(
+            savedEntry(contentId = "dup-1", title = "成都地铁新线开通"),
+            savedEntry(contentId = "s-2", programmeId = "p3", programmeName = "今日视线", title = "蓉城非遗手艺"),
+        )
+        val history = listOf(
+            historyEntry(contentId = "dup-1", title = "成都地铁新线开通"),
+            historyEntry(contentId = "h-2", title = "成都冬季文旅活动"),
+        )
+        val cached = listOf(
+            cachedClip(contentId = "dup-1", title = "成都地铁新线开通"),
+            cachedClip(contentId = "live-3", title = "成都灯会抢先看"),
+        )
+
+        val defaultGroups = QuickJumpEngine.search(
+            query = "",
+            programmes = sampleProgrammes,
+            pinnedIds = emptySet(),
+            savedVideos = saved,
+            historyEntries = history,
+            cachedClips = cached,
+            referenceDate = referenceDate,
+        )
+
+        assertEquals(
+            listOf(
+                QuickJumpGroupKind.PROGRAMME,
+                QuickJumpGroupKind.SAVED,
+                QuickJumpGroupKind.HISTORY,
+            ),
+            defaultGroups.map { it.kind },
+        )
+        assertEquals("我的收藏", defaultGroups[1].title)
+        assertEquals(listOf("saved:dup-1", "saved:s-2"), defaultGroups[1].items.map { it.id })
+        assertEquals("已收藏", defaultGroups[1].items[0].badge)
+        // `dup-1` is already listed in `我的收藏`, so default `最近观看` only keeps `h-2`.
+        assertEquals(listOf("history:h-2"), defaultGroups[2].items.map { it.id })
+
+        val keywordGroups = QuickJumpEngine.search(
+            query = "cd",
+            programmes = emptyList(),
+            pinnedIds = emptySet(),
+            savedVideos = saved,
+            historyEntries = history,
+            cachedClips = cached,
+            referenceDate = referenceDate,
+        )
+
+        assertEquals(
+            listOf(
+                QuickJumpGroupKind.SAVED,
+                QuickJumpGroupKind.HISTORY,
+                QuickJumpGroupKind.CACHED_CLIP,
+            ),
+            keywordGroups.map { it.kind },
+        )
+        assertEquals(listOf("saved:dup-1"), keywordGroups[0].items.map { it.id })
+        assertEquals(
+            QuickJumpAction.PlayClip(
+                programmeId = "p1",
+                dateId = "d-dup-1",
+                videoId = "dup-1",
+            ),
+            keywordGroups[0].items.single().action,
+        )
+        assertEquals(listOf("history:h-2"), keywordGroups[1].items.map { it.id })
+        assertEquals(listOf("cached-clip:p1:d1:live-3"), keywordGroups[2].items.map { it.id })
     }
 }

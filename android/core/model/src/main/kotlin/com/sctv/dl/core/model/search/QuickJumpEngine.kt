@@ -2,6 +2,7 @@ package com.sctv.dl.core.model.search
 
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
 import java.time.LocalDate
 import java.util.Locale
@@ -23,6 +24,7 @@ data class CachedSearchClip(
 enum class QuickJumpGroupKind {
     DATE_JUMP,
     PROGRAMME,
+    SAVED,
     HISTORY,
     CACHED_CLIP,
 }
@@ -78,10 +80,12 @@ data class QuickJumpGroup(
 object QuickJumpEngine {
 
     private const val MAX_DEFAULT_PROGRAMMES = 6
+    private const val MAX_DEFAULT_SAVED = 3
     private const val MAX_DEFAULT_HISTORY = 3
     private const val MAX_DATE_JUMP_ITEMS = 4
     private const val MAX_PROGRAMME_MATCHES = 6
     private const val MAX_PROGRAMME_WITH_DATE_MATCHES = 4
+    private const val MAX_SAVED_MATCHES = 4
     private const val MAX_HISTORY_MATCHES = 4
     private const val MAX_CACHED_CLIP_MATCHES = 5
 
@@ -99,13 +103,14 @@ object QuickJumpEngine {
     )
 
     /**
-     * Evaluates [query] against [programmes], [historyEntries], and [cachedClips] and returns
-     * ordered non-empty [QuickJumpGroup] sections.
+     * Evaluates [query] against [programmes], [savedVideos], [historyEntries], and [cachedClips]
+     * and returns ordered non-empty [QuickJumpGroup] sections.
      */
     fun search(
         query: String,
         programmes: List<Programme>,
         pinnedIds: Collection<String> = emptyList(),
+        savedVideos: List<SavedVideoEntry> = emptyList(),
         historyEntries: List<WatchHistoryEntry> = emptyList(),
         cachedClips: List<CachedSearchClip> = emptyList(),
         referenceDate: LocalDate = LocalDate.now(),
@@ -115,7 +120,12 @@ object QuickJumpEngine {
         val parsed = parseQuickJumpQuery(query, referenceDate)
 
         if (parsed.raw.isEmpty()) {
-            return buildEmptyQueryGroups(orderedProgrammes, pinnedSet, historyEntries)
+            return buildEmptyQueryGroups(
+                orderedProgrammes = orderedProgrammes,
+                pinnedSet = pinnedSet,
+                savedVideos = savedVideos,
+                historyEntries = historyEntries,
+            )
         }
 
         val dateIntent = parsed.dateIntent
@@ -132,6 +142,7 @@ object QuickJumpEngine {
             keyword = parsed.keyword,
             orderedProgrammes = orderedProgrammes,
             pinnedSet = pinnedSet,
+            savedVideos = savedVideos,
             historyEntries = historyEntries,
             cachedClips = cachedClips,
         )
@@ -140,9 +151,11 @@ object QuickJumpEngine {
     private fun buildEmptyQueryGroups(
         orderedProgrammes: List<Programme>,
         pinnedSet: Set<String>,
+        savedVideos: List<SavedVideoEntry>,
         historyEntries: List<WatchHistoryEntry>,
     ): List<QuickJumpGroup> {
         val groups = mutableListOf<QuickJumpGroup>()
+        val seenDefaultContentIds = HashSet<String>()
 
         if (orderedProgrammes.isNotEmpty()) {
             groups += QuickJumpGroup(
@@ -154,13 +167,25 @@ object QuickJumpEngine {
             )
         }
 
-        if (historyEntries.isNotEmpty()) {
+        if (savedVideos.isNotEmpty()) {
+            val topSaved = savedVideos.take(MAX_DEFAULT_SAVED)
+            topSaved.forEach { seenDefaultContentIds += it.contentId }
+            groups += QuickJumpGroup(
+                kind = QuickJumpGroupKind.SAVED,
+                title = "我的收藏",
+                items = topSaved.map(::toSavedVideoItem),
+            )
+        }
+
+        val dedupedHistory = historyEntries
+            .filter { it.contentId !in seenDefaultContentIds }
+            .take(MAX_DEFAULT_HISTORY)
+
+        if (dedupedHistory.isNotEmpty()) {
             groups += QuickJumpGroup(
                 kind = QuickJumpGroupKind.HISTORY,
                 title = "最近观看",
-                items = historyEntries
-                    .take(MAX_DEFAULT_HISTORY)
-                    .map(::toHistoryItem),
+                items = dedupedHistory.map(::toHistoryItem),
             )
         }
 
@@ -226,6 +251,7 @@ object QuickJumpEngine {
         keyword: String,
         orderedProgrammes: List<Programme>,
         pinnedSet: Set<String>,
+        savedVideos: List<SavedVideoEntry>,
         historyEntries: List<WatchHistoryEntry>,
         cachedClips: List<CachedSearchClip>,
     ): List<QuickJumpGroup> {
@@ -246,8 +272,50 @@ object QuickJumpEngine {
             )
         }
 
+        // Rank intentionally bookmarked videos ahead of passive watch history and cached clips.
+        val scoredSaved = mutableListOf<ScoredItem<SavedVideoEntry>>()
+        savedVideos.forEachIndexed { index, entry ->
+            val titleScore = PinyinMatcher.scoreMatch(keyword, entry.title)
+            val programmeScore = PinyinMatcher.scoreMatch(keyword, entry.programmeName)
+            val bestScore = maxOf(
+                titleScore,
+                if (programmeScore > 0) programmeScore - HISTORY_PROGRAMME_SCORE_PENALTY else 0,
+            )
+
+            if (bestScore > 0) {
+                scoredSaved += ScoredItem(value = entry, score = bestScore, originalIndex = index)
+            }
+        }
+
+        scoredSaved.sortWith(
+            compareByDescending<ScoredItem<SavedVideoEntry>> { it.score }
+                .thenBy { it.originalIndex },
+        )
+
+        val topSaved = mutableListOf<SavedVideoEntry>()
+        for (candidate in scoredSaved) {
+            if (topSaved.size >= MAX_SAVED_MATCHES) {
+                break
+            }
+            if (seenContentIds.add(candidate.value.contentId)) {
+                topSaved += candidate.value
+            }
+        }
+
+        if (topSaved.isNotEmpty()) {
+            groups += QuickJumpGroup(
+                kind = QuickJumpGroupKind.SAVED,
+                title = "我的收藏",
+                items = topSaved.map(::toSavedVideoItem),
+            )
+        }
+
         val scoredHistory = mutableListOf<ScoredItem<WatchHistoryEntry>>()
         historyEntries.forEachIndexed { index, entry ->
+            if (entry.contentId in seenContentIds) {
+                return@forEachIndexed
+            }
+
             val titleScore = PinyinMatcher.scoreMatch(keyword, entry.title)
             val programmeScore = PinyinMatcher.scoreMatch(keyword, entry.programmeName)
             val bestScore = maxOf(
@@ -405,6 +473,28 @@ object QuickJumpEngine {
         playable = true,
         action = QuickJumpAction.OpenProgramme(programme),
     )
+
+    private fun toSavedVideoItem(entry: SavedVideoEntry): QuickJumpItem {
+        val subtitle = listOfNotNull(
+            entry.programmeName,
+            entry.broadcastDate?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+
+        return QuickJumpItem(
+            id = "saved:${entry.contentId}",
+            kind = QuickJumpGroupKind.SAVED,
+            title = entry.title.ifBlank { entry.programmeName },
+            subtitle = subtitle,
+            coverUrl = entry.coverUrl,
+            badge = "已收藏",
+            playable = true,
+            action = QuickJumpAction.PlayClip(
+                programmeId = entry.programmeId,
+                dateId = entry.dateId,
+                videoId = entry.contentId,
+            ),
+        )
+    }
 
     private fun toHistoryItem(entry: WatchHistoryEntry): QuickJumpItem {
         val subtitle = listOfNotNull(
