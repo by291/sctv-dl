@@ -43,9 +43,7 @@ export function SectionHeader({
         <h2 id={titleId} className={styles.heading}>
           {title}
         </h2>
-        {count !== undefined && (
-          <span className={styles.countPill}>{count}</span>
-        )}
+        {count !== undefined && <span className={styles.countPill}>{count}</span>}
       </div>
 
       {action && <div className={styles.actionSlot}>{action}</div>}

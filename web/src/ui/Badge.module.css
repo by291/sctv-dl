@@ -1,0 +1,44 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.accent {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.neutral {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-secondary);
+}
+
+.muted {
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-tertiary);
+}
+
+.success {
+  background-color: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.warning {
+  background-color: var(--status-warning);
+  color: var(--text-on-accent);
+}
+
+.scrim {
+  background-color: var(--bg-scrim);
+  color: var(--text-on-accent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}

@@ -1,0 +1,14 @@
+.trigger {
+  color: var(--text-secondary);
+}
+
+.trigger:hover:not(:disabled) {
+  background-color: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.confirmGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

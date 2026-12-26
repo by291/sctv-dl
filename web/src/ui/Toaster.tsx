@@ -1,11 +1,5 @@
 import { Toast, Toaster, createToaster } from '@ark-ui/react/toast';
-import {
-  AlertCircle,
-  CheckCircle2,
-  Info,
-  Loader2,
-  X,
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import styles from './Toaster.module.css';
@@ -54,9 +48,7 @@ export function AppToaster() {
             <div className={styles.iconSlot}>{renderToastIcon(toast.type)}</div>
 
             <div className={styles.content}>
-              {toast.title && (
-                <Toast.Title className={styles.title}>{toast.title}</Toast.Title>
-              )}
+              {toast.title && <Toast.Title className={styles.title}>{toast.title}</Toast.Title>}
               {toast.description && (
                 <Toast.Description className={styles.description}>
                   {toast.description}

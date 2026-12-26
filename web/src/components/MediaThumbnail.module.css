@@ -1,0 +1,80 @@
+.root {
+  position: relative;
+}
+
+.playOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.24);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+/* Reveal play indicator when either the thumbnail or a parent interactive card is hovered/focused. */
+.root:hover .playOverlay,
+:global(a:hover) .playOverlay,
+:global(a:focus-visible) .playOverlay,
+:global(button:hover) .playOverlay,
+:global(button:focus-visible) .playOverlay {
+  opacity: 1;
+}
+
+.playCircle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  transform: scale(0.9);
+  transition: transform var(--duration-normal) var(--ease-spring);
+}
+
+.root:hover .playCircle,
+:global(a:hover) .playCircle,
+:global(a:focus-visible) .playCircle,
+:global(button:hover) .playCircle,
+:global(button:focus-visible) .playCircle {
+  transform: scale(1);
+}
+
+.playCircleDark {
+  width: 30px;
+  height: 30px;
+  padding-left: 2px;
+  background-color: rgba(15, 17, 24, 0.86);
+  color: #ffffff;
+}
+
+.playCircleLight {
+  width: 36px;
+  height: 36px;
+  padding-left: 2px;
+  background-color: rgba(255, 255, 255, 0.94);
+  color: #14151a;
+  box-shadow: var(--shadow-sm);
+}
+
+.playCircleReplay {
+  padding-left: 0;
+}
+
+.progressTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent) 0%, #ff6b78 100%);
+}
+
+.progressFillCompleted {
+  background: var(--status-success);
+}

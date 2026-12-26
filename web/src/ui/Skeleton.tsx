@@ -33,13 +33,7 @@ const RADIUS_CLASS: Record<SkeletonRadius, string | undefined> = {
 /**
  * Low-contrast shimmer placeholder mirroring content geometry during fetches.
  */
-export function Skeleton({
-  width,
-  height,
-  aspectRatio,
-  radius = 'md',
-  className,
-}: SkeletonProps) {
+export function Skeleton({ width, height, aspectRatio, radius = 'md', className }: SkeletonProps) {
   const inlineStyle: CSSProperties = {};
 
   if (width !== undefined) {

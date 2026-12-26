@@ -1,0 +1,12 @@
+.emptyState {
+  margin: var(--space-6) var(--space-2) 0;
+  border-style: dashed;
+  border-color: var(--border-default);
+  background-color: var(--bg-canvas);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}

@@ -1,25 +1,20 @@
 import clsx from 'clsx';
 import { Loader2 } from 'lucide-react';
-import { forwardRef } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 import styles from './Button.module.css';
 
 /** Visual emphasis levels for {@link Button}. */
-export type ButtonVariant =
-  | 'primary'
-  | 'secondary'
-  | 'ghost'
-  | 'danger'
-  | 'accent-soft';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-soft';
 
 /** Sizing presets for {@link Button}. */
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
 
 /**
- * Props accepted by {@link Button}.
+ * Props accepted by {@link Button}. Uses React 19 native `ref` prop.
  */
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement> | undefined;
   /** Visual variant. Defaults to `'secondary'`. */
   variant?: ButtonVariant | undefined;
   /** Size preset. Defaults to `'md'`. */
@@ -52,24 +47,21 @@ const SIZE_CLASS: Record<ButtonSize, string | undefined> = {
 /**
  * Shared accessible button primitive supporting media-app emphasis variants,
  * capsule pills, icon-only controls, and inline loading indicators.
- * Defaults `type` to `'button'` to prevent accidental form submissions.
  */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  {
-    variant = 'secondary',
-    size = 'md',
-    pill = false,
-    loading = false,
-    leftIcon,
-    rightIcon,
-    className,
-    disabled,
-    type = 'button',
-    children,
-    ...rest
-  },
+export function Button({
   ref,
-) {
+  variant = 'secondary',
+  size = 'md',
+  pill = false,
+  loading = false,
+  leftIcon,
+  rightIcon,
+  className,
+  disabled,
+  type = 'button',
+  children,
+  ...rest
+}: ButtonProps) {
   const isDisabled = Boolean(disabled || loading);
 
   return (
@@ -93,9 +85,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         leftIcon && <span className={styles.adornment}>{leftIcon}</span>
       )}
       {children}
-      {!loading && rightIcon && (
-        <span className={styles.adornment}>{rightIcon}</span>
-      )}
+      {!loading && rightIcon && <span className={styles.adornment}>{rightIcon}</span>}
     </button>
   );
-});
+}
