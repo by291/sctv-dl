@@ -36,19 +36,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,6 +92,7 @@ import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatBytes
 import com.sctv.dl.core.designsystem.util.formatSpeed
 import com.sctv.dl.core.download.MediaStoreVideoPublisher
+import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 
@@ -626,7 +625,10 @@ private fun CompletedDownloadCard(
     val task = item.task
     val extraColors = SctvTheme.extraColors
     val displayBytes = if (task.totalBytes > 0L) task.totalBytes else task.downloadedBytes
-    var menuExpanded by remember { mutableStateOf(false) }
+    val qualityLabel = when (task.quality) {
+        DownloadQuality.ORIGINAL -> "原画"
+        DownloadQuality.STANDARD -> "标清"
+    }
 
     val metadataLine = listOfNotNull(
         task.programmeName.takeIf(String::isNotBlank),
@@ -645,11 +647,11 @@ private fun CompletedDownloadCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(modifier = Modifier.width(120.dp)) {
+            Box(modifier = Modifier.width(124.dp)) {
                 PosterImage(
                     url = task.coverUrl,
                     title = task.title,
@@ -697,7 +699,7 @@ private fun CompletedDownloadCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = task.title,
@@ -707,15 +709,7 @@ private fun CompletedDownloadCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (item.isFileMissing) {
-                    Text(
-                        text = "本地文件已移除 · 点击重新下载",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extraColors.statusDanger,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else if (metadataLine.isNotBlank()) {
+                if (metadataLine.isNotBlank()) {
                     Text(
                         text = metadataLine,
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -726,70 +720,89 @@ private fun CompletedDownloadCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
 
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "更多操作",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (item.isFileMissing) {
-                        DropdownMenuItem(
-                            text = { Text(text = "重新下载") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onRedownload()
-                            },
+                        StatusPill(
+                            text = "文件已移除",
+                            textColor = extraColors.statusDanger,
+                            containerColor = extraColors.statusDangerContainer,
                         )
                     } else {
-                        DropdownMenuItem(
-                            text = { Text(text = "分享视频") },
-                            leadingIcon = {
+                        Surface(
+                            shape = CircleShape,
+                            color = extraColors.statusSuccessContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Share,
+                                    imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
+                                    tint = extraColors.statusSuccess,
+                                    modifier = Modifier.size(12.dp),
                                 )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onShare()
-                            },
-                        )
+                                Text(
+                                    text = qualityLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = extraColors.statusSuccess,
+                                )
+                            }
+                        }
                     }
 
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "删除记录",
-                                color = extraColors.statusDanger,
-                            )
-                        },
-                        leadingIcon = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (item.isFileMissing) {
+                            IconButton(
+                                onClick = onRedownload,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "重新下载",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onShare,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "分享视频",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(32.dp),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = extraColors.statusDanger,
+                                contentDescription = "删除下载记录",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
