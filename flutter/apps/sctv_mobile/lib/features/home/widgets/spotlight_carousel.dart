@@ -98,12 +98,17 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
     _autoAdvanceTimer?.cancel();
     _autoAdvanceTimer = null;
 
-    if (!_canLoop || !mounted) {
+    if (!mounted) {
       return;
     }
 
+    // Pause automatic slide advances whenever this subtree is hidden inside an
+    // inactive IndexedStack tab or covered by a pushed full-screen route (such
+    // as /watch). Reading TickerMode.valuesOf registers an inherited dependency
+    // so didChangeDependencies automatically resumes the timer on return.
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (disableAnimations || _userDragging) {
+    if (!_canLoop || !tickerEnabled || disableAnimations || _userDragging) {
       return;
     }
 
@@ -131,8 +136,16 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
     }
 
     final controller = _pageController;
-    final isWide = MediaQuery.sizeOf(context).width >= 600;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 600;
     final cardHeight = isWide ? 212.0 : 184.0;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cardLogicalWidth = screenWidth * (_lastViewportFraction ?? (isWide ? 0.56 : 0.84));
+    final posterCacheWidth = SctvPosterImage.resolveMemCacheWidth(
+      logicalWidth: cardLogicalWidth,
+      devicePixelRatio: dpr,
+      maxWidth: 960,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,6 +198,7 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
                       'spotlight-card-${entry.programmeId}',
                     ),
                     entry: entry,
+                    posterCacheWidth: posterCacheWidth,
                     onTap: () => widget.onTapEntry(entry),
                   ),
                 );
@@ -201,10 +215,12 @@ class _SpotlightCard extends StatelessWidget {
   const _SpotlightCard({
     super.key,
     required this.entry,
+    required this.posterCacheWidth,
     required this.onTap,
   });
 
   final SpotlightEntry entry;
+  final int posterCacheWidth;
   final VoidCallback onTap;
 
   @override
@@ -228,6 +244,7 @@ class _SpotlightCard extends StatelessWidget {
             fallbackSeed: entry.programmeId,
             fallbackLabel: entry.programmeName,
             fit: BoxFit.cover,
+            memCacheWidth: posterCacheWidth,
           ),
           const DecoratedBox(
             decoration: BoxDecoration(

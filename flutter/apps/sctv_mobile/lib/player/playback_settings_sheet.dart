@@ -121,7 +121,10 @@ class _FullscreenSpeedDrawerList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(sctvPlaybackControllerProvider);
+    // Watch only speed so open drawers never rebuild on playback position ticks.
+    final currentSpeed = ref.watch(
+      sctvPlaybackControllerProvider.select((s) => s.speed),
+    );
     final controller = ref.read(sctvPlaybackControllerProvider.notifier);
 
     return ListView(
@@ -130,7 +133,7 @@ class _FullscreenSpeedDrawerList extends ConsumerWidget {
         for (final speed in sctvPlaybackSpeeds)
           _FullscreenDrawerOptionTile(
             label: '${_formatPlaybackSpeed(speed)}x',
-            selected: (state.speed - speed).abs() < 0.01,
+            selected: (currentSpeed - speed).abs() < 0.01,
             enabled: true,
             onTap: () {
               unawaited(controller.setSpeed(speed));
@@ -149,26 +152,36 @@ class _FullscreenQualityDrawerList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(sctvPlaybackControllerProvider);
+    // Select only quality and source-availability fields so open drawers ignore
+    // playback position and buffer ticks.
+    final qualityState = ref.watch(
+      sctvPlaybackControllerProvider.select(
+        (s) => (
+          activeQuality: s.activeQuality,
+          isPlayingOfflineFile: s.isPlayingOfflineFile,
+          hasOriginalUrl: s.currentItem?.videoUrl?.isNotEmpty ?? false,
+          hasStandardUrl: s.currentItem?.standardVideoUrl?.isNotEmpty ?? false,
+        ),
+      ),
+    );
     final controller = ref.read(sctvPlaybackControllerProvider.notifier);
-    final currentItem = state.currentItem;
 
-    final canOriginal = (currentItem?.videoUrl?.isNotEmpty ?? false) ||
-        (state.isPlayingOfflineFile &&
-            state.activeQuality == DownloadQuality.original);
-    final canStandard = (currentItem?.standardVideoUrl?.isNotEmpty ?? false) ||
-        (state.isPlayingOfflineFile &&
-            state.activeQuality == DownloadQuality.standard);
+    final canOriginal = qualityState.hasOriginalUrl ||
+        (qualityState.isPlayingOfflineFile &&
+            qualityState.activeQuality == DownloadQuality.original);
+    final canStandard = qualityState.hasStandardUrl ||
+        (qualityState.isPlayingOfflineFile &&
+            qualityState.activeQuality == DownloadQuality.standard);
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       children: <Widget>[
         _FullscreenDrawerOptionTile(
-          label: state.isPlayingOfflineFile &&
-                  state.activeQuality == DownloadQuality.original
+          label: qualityState.isPlayingOfflineFile &&
+                  qualityState.activeQuality == DownloadQuality.original
               ? '原画 · 已离线'
               : '原画',
-          selected: state.activeQuality == DownloadQuality.original,
+          selected: qualityState.activeQuality == DownloadQuality.original,
           enabled: canOriginal,
           onTap: () {
             unawaited(controller.switchQuality(DownloadQuality.original));
@@ -176,11 +189,11 @@ class _FullscreenQualityDrawerList extends ConsumerWidget {
           },
         ),
         _FullscreenDrawerOptionTile(
-          label: state.isPlayingOfflineFile &&
-                  state.activeQuality == DownloadQuality.standard
+          label: qualityState.isPlayingOfflineFile &&
+                  qualityState.activeQuality == DownloadQuality.standard
               ? '标清 · 已离线'
               : '标清',
-          selected: state.activeQuality == DownloadQuality.standard,
+          selected: qualityState.activeQuality == DownloadQuality.standard,
           enabled: canStandard,
           onTap: () {
             unawaited(controller.switchQuality(DownloadQuality.standard));
@@ -267,19 +280,32 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(sctvPlaybackControllerProvider);
+    // Scope subscriptions to settings-only fields so an open playback settings
+    // sheet never rebuilds on playback position or buffer ticks.
+    final settings = ref.watch(
+      sctvPlaybackControllerProvider.select(
+        (s) => (
+          autoPlay: s.autoPlay,
+          autoPlayNext: s.autoPlayNext,
+          activeQuality: s.activeQuality,
+          isPlayingOfflineFile: s.isPlayingOfflineFile,
+          speed: s.speed,
+          hasOriginalUrl: s.currentItem?.videoUrl?.isNotEmpty ?? false,
+          hasStandardUrl: s.currentItem?.standardVideoUrl?.isNotEmpty ?? false,
+        ),
+      ),
+    );
     final controller = ref.read(sctvPlaybackControllerProvider.notifier);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
-    final currentItem = state.currentItem;
 
-    final canOriginal = (currentItem?.videoUrl?.isNotEmpty ?? false) ||
-        (state.isPlayingOfflineFile &&
-            state.activeQuality == DownloadQuality.original);
-    final canStandard = (currentItem?.standardVideoUrl?.isNotEmpty ?? false) ||
-        (state.isPlayingOfflineFile &&
-            state.activeQuality == DownloadQuality.standard);
+    final canOriginal = settings.hasOriginalUrl ||
+        (settings.isPlayingOfflineFile &&
+            settings.activeQuality == DownloadQuality.original);
+    final canStandard = settings.hasStandardUrl ||
+        (settings.isPlayingOfflineFile &&
+            settings.activeQuality == DownloadQuality.standard);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -290,14 +316,14 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
           _SwitchRow(
             label: '自动播放',
             subtitle: '打开或切换视频时立即开始播放',
-            value: state.autoPlay,
+            value: settings.autoPlay,
             onChanged: (value) => unawaited(controller.setAutoPlay(value)),
           ),
           Divider(height: 1, color: extraColors.dividerHairline),
           _SwitchRow(
             label: '自动连播',
             subtitle: '播完当前视频后自动播放下一集',
-            value: state.autoPlayNext,
+            value: settings.autoPlayNext,
             onChanged: (value) => unawaited(controller.setAutoPlayNext(value)),
           ),
           const SizedBox(height: 20),
@@ -314,21 +340,21 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
             runSpacing: 8,
             children: <Widget>[
               _OptionPill(
-                label: state.isPlayingOfflineFile &&
-                        state.activeQuality == DownloadQuality.original
+                label: settings.isPlayingOfflineFile &&
+                        settings.activeQuality == DownloadQuality.original
                     ? '原画 · 已离线'
                     : '原画',
-                selected: state.activeQuality == DownloadQuality.original,
+                selected: settings.activeQuality == DownloadQuality.original,
                 enabled: canOriginal,
                 onTap: () =>
                     unawaited(controller.switchQuality(DownloadQuality.original)),
               ),
               _OptionPill(
-                label: state.isPlayingOfflineFile &&
-                        state.activeQuality == DownloadQuality.standard
+                label: settings.isPlayingOfflineFile &&
+                        settings.activeQuality == DownloadQuality.standard
                     ? '标清 · 已离线'
                     : '标清',
-                selected: state.activeQuality == DownloadQuality.standard,
+                selected: settings.activeQuality == DownloadQuality.standard,
                 enabled: canStandard,
                 onTap: () =>
                     unawaited(controller.switchQuality(DownloadQuality.standard)),
@@ -351,7 +377,7 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
               for (final speed in sctvPlaybackSpeeds)
                 _OptionPill(
                   label: '${_formatPlaybackSpeed(speed)}x',
-                  selected: (state.speed - speed).abs() < 0.01,
+                  selected: (settings.speed - speed).abs() < 0.01,
                   enabled: true,
                   onTap: () => unawaited(controller.setSpeed(speed)),
                 ),

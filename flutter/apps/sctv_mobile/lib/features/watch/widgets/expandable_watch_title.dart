@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 /// switching between short and long titles never shifts the action bar or
 /// episode list vertically. When the title overflows 1 line, a trailing chevron
 /// appears and tapping toggles smooth expansion.
-class ExpandableWatchTitle extends StatelessWidget {
+///
+/// Caches the single-line `TextPainter` overflow measurement by
+/// `(title, maxWidth, textScaler, style, textDirection)` so parent rebuilds
+/// never re-allocate and re-layout a fresh `TextPainter`.
+class ExpandableWatchTitle extends StatefulWidget {
   /// Creates an [ExpandableWatchTitle].
   const ExpandableWatchTitle({
     super.key,
@@ -22,8 +26,20 @@ class ExpandableWatchTitle extends StatelessWidget {
   /// Invoked when the user taps an overflowing or expanded title.
   final VoidCallback onToggleExpanded;
 
+  @override
+  State<ExpandableWatchTitle> createState() => _ExpandableWatchTitleState();
+}
+
+class _ExpandableWatchTitleState extends State<ExpandableWatchTitle> {
   static const double _chevronWidth = 20.0;
   static const double _chevronSpacing = 4.0;
+
+  String? _cachedTitle;
+  double? _cachedMaxWidth;
+  TextScaler? _cachedTextScaler;
+  TextStyle? _cachedStyle;
+  TextDirection? _cachedTextDirection;
+  bool _cachedOverflows = false;
 
   @override
   Widget build(BuildContext context) {
@@ -34,20 +50,23 @@ class ExpandableWatchTitle extends StatelessWidget {
       height: 1.32,
       color: colorScheme.onSurface,
     );
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final overflows = _exceedsSingleLine(
-          context: context,
-          text: title,
+        final overflows = _resolveOverflows(
+          text: widget.title,
           style: style,
           maxWidth: constraints.maxWidth,
+          textDirection: textDirection,
+          textScaler: textScaler,
         );
-        final canToggle = isExpanded || overflows;
+        final canToggle = widget.isExpanded || overflows;
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: canToggle ? onToggleExpanded : null,
+          onTap: canToggle ? widget.onToggleExpanded : null,
           child: AnimatedSize(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOutCubic,
@@ -57,9 +76,9 @@ class ExpandableWatchTitle extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    title,
-                    maxLines: isExpanded ? null : 1,
-                    overflow: isExpanded
+                    widget.title,
+                    maxLines: widget.isExpanded ? null : 1,
+                    overflow: widget.isExpanded
                         ? TextOverflow.visible
                         : TextOverflow.ellipsis,
                     style: style,
@@ -70,7 +89,7 @@ class ExpandableWatchTitle extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: AnimatedRotation(
-                      turns: isExpanded ? 0.5 : 0.0,
+                      turns: widget.isExpanded ? 0.5 : 0.0,
                       duration: const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       child: Icon(
@@ -90,21 +109,39 @@ class ExpandableWatchTitle extends StatelessWidget {
     );
   }
 
-  bool _exceedsSingleLine({
-    required BuildContext context,
+  bool _resolveOverflows({
     required String text,
     required TextStyle? style,
     required double maxWidth,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
   }) {
-    if (!maxWidth.isFinite || maxWidth <= 0 || text.isEmpty) {
-      return false;
+    if (_cachedTitle == text &&
+        _cachedMaxWidth == maxWidth &&
+        _cachedTextScaler == textScaler &&
+        _cachedStyle == style &&
+        _cachedTextDirection == textDirection) {
+      return _cachedOverflows;
     }
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      maxLines: 1,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: maxWidth);
-    return painter.didExceedMaxLines;
+
+    bool overflows = false;
+    if (maxWidth.isFinite && maxWidth > 0 && text.isNotEmpty) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: 1,
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      overflows = painter.didExceedMaxLines;
+      painter.dispose();
+    }
+
+    _cachedTitle = text;
+    _cachedMaxWidth = maxWidth;
+    _cachedTextScaler = textScaler;
+    _cachedStyle = style;
+    _cachedTextDirection = textDirection;
+    _cachedOverflows = overflows;
+    return overflows;
   }
 }

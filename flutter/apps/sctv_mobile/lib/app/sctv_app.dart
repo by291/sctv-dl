@@ -26,15 +26,24 @@ class SctvApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final preferences =
-        ref.watch(userPreferencesProvider).value ?? UserPreferences.defaults;
+    // Select only theme-affecting preference fields so pinning programmes or
+    // toggling playback/download preferences never rebuilds MaterialApp.router.
+    final themePrefs = ref.watch(
+      userPreferencesProvider.select((asyncPrefs) {
+        final prefs = asyncPrefs.value ?? UserPreferences.defaults;
+        return (
+          themeMode: prefs.themeMode,
+          useDynamicColor: prefs.useDynamicColor,
+        );
+      }),
+    );
     final activeRouter = router ?? ref.watch(sctvRouterProvider);
-    final themeMode = _toThemeMode(preferences.themeMode);
+    final themeMode = _toThemeMode(themePrefs.themeMode);
 
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         // Wallpaper dynamic color is strictly an opt-in Android 12+ enhancement.
-        final enableDynamic = preferences.useDynamicColor &&
+        final enableDynamic = themePrefs.useDynamicColor &&
             defaultTargetPlatform == TargetPlatform.android;
 
         return MaterialApp.router(

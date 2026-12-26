@@ -169,9 +169,10 @@ class OfflineClipMetadataSection extends StatelessWidget {
   }
 }
 
-/// Offline playback queue (`已下载视频`) allowing zero-network clip switching.
+/// Virtualized offline playback queue sliver (`已下载视频`) allowing zero-network
+/// clip switching without eagerly building offscreen download rows.
 class OfflineQueueListSection extends StatelessWidget {
-  /// Creates an [OfflineQueueListSection].
+  /// Creates an [OfflineQueueListSection] sliver.
   const OfflineQueueListSection({
     super.key,
     required this.queue,
@@ -194,35 +195,46 @@ class OfflineQueueListSection extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              '已下载视频',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+    return SliverMainAxisGroup(
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Text(
+                    '已下载视频',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${queue.length} 条',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '${queue.length} 条',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < queue.length; i++) ...<Widget>[
-          if (i > 0) Divider(height: 1, color: extraColors.dividerHairline),
-          _OfflineQueueRow(
-            task: queue[i],
-            isPlaying: queue[i].contentId == activeContentId,
-            onTap: () => onTapIndex(i),
+              const SizedBox(height: 8),
+            ],
           ),
-        ],
+        ),
+        SliverList.separated(
+          itemCount: queue.length,
+          separatorBuilder: (_, _) =>
+              Divider(height: 1, color: extraColors.dividerHairline),
+          itemBuilder: (context, index) {
+            final task = queue[index];
+            return _OfflineQueueRow(
+              task: task,
+              isPlaying: task.contentId == activeContentId,
+              onTap: () => onTapIndex(index),
+            );
+          },
+        ),
       ],
     );
   }
@@ -342,9 +354,9 @@ class _OfflineQueueRow extends StatelessWidget {
   }
 }
 
-/// Complete stacked body used on portrait phones in Offline Watch Mode.
+/// Complete virtualized sliver body used on portrait phones in Offline Watch Mode.
 class OfflineWatchBody extends StatelessWidget {
-  /// Creates an [OfflineWatchBody].
+  /// Creates an [OfflineWatchBody] sliver.
   const OfflineWatchBody({
     super.key,
     required this.activeTask,
@@ -382,19 +394,25 @@ class OfflineWatchBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final extraColors = SctvExtraColors.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        OfflineClipMetadataSection(
-          task: activeTask,
-          isExpanded: isTitleExpanded,
-          onToggleExpanded: onToggleTitleExpanded,
-          onShare: onShare,
-          onOpenOnline: onOpenOnline,
+    return SliverMainAxisGroup(
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              OfflineClipMetadataSection(
+                task: activeTask,
+                isExpanded: isTitleExpanded,
+                onToggleExpanded: onToggleTitleExpanded,
+                onShare: onShare,
+                onOpenOnline: onOpenOnline,
+              ),
+              const SizedBox(height: 16),
+              Divider(height: 1, color: extraColors.dividerHairline),
+              const SizedBox(height: 14),
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
-        Divider(height: 1, color: extraColors.dividerHairline),
-        const SizedBox(height: 14),
         OfflineQueueListSection(
           queue: queue,
           activeContentId: activeTask.contentId,

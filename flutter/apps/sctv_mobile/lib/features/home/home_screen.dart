@@ -21,8 +21,6 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(homeControllerProvider);
-    final watchHistory =
-        ref.watch(homeWatchHistoryProvider).value ?? const <WatchHistoryEntry>[];
     final controller = ref.read(homeControllerProvider.notifier);
 
     Future<void> handleRefresh() async {
@@ -56,7 +54,6 @@ class HomeScreen extends ConsumerWidget {
               slivers: _buildBodySlivers(
                 context: context,
                 state: state,
-                watchHistory: watchHistory,
                 onRetry: handleRefresh,
                 onTapSpotlight: (entry) => context.push(
                   SctvRoutes.watch(
@@ -88,7 +85,6 @@ class HomeScreen extends ConsumerWidget {
   List<Widget> _buildBodySlivers({
     required BuildContext context,
     required HomeState state,
-    required List<WatchHistoryEntry> watchHistory,
     required VoidCallback onRetry,
     required ValueChanged<SpotlightEntry> onTapSpotlight,
     required ValueChanged<WatchHistoryEntry> onTapHistoryEntry,
@@ -146,14 +142,15 @@ class HomeScreen extends ConsumerWidget {
             onTapEntry: onTapSpotlight,
           ),
         ),
-      if (watchHistory.isNotEmpty)
-        SliverToBoxAdapter(
-          child: ContinueWatchingShelf(
-            entries: watchHistory,
-            onTapEntry: onTapHistoryEntry,
-            onTapSeeAll: onTapSeeAllHistory,
-          ),
+      // Keep watch-history subscriptions scoped inside ContinueWatchingShelf
+      // so 5-second playback progress writes never rebuild HomeScreen,
+      // SpotlightCarousel, or ProgrammeGrid in the background.
+      SliverToBoxAdapter(
+        child: ContinueWatchingShelf(
+          onTapEntry: onTapHistoryEntry,
+          onTapSeeAll: onTapSeeAllHistory,
         ),
+      ),
       ProgrammeGrid(
         programmes: state.sortedProgrammes,
         pinnedProgrammeIds: state.pinnedProgrammeIds,

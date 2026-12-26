@@ -109,16 +109,10 @@ class _HistoricalCalendarContentState
     _latestYear = int.parse(latestIso.substring(0, 4));
     _latestMonth = int.parse(latestIso.substring(5, 7));
 
-    final years = <int>{};
-    final yearMonths = <int>{};
-    for (final iso in widget.dateIndex.orderedUniqueDates) {
-      final y = int.parse(iso.substring(0, 4));
-      final m = int.parse(iso.substring(5, 7));
-      years.add(y);
-      yearMonths.add(_encodeYearMonth(y, m));
-    }
-    _availableYears = years;
-    _availableYearMonths = yearMonths;
+    // Read precomputed year and (year, month) sets in O(1) instead of
+    // re-parsing 3,400+ ISO date strings every time the calendar sheet opens.
+    _availableYears = widget.dateIndex.availableYears;
+    _availableYearMonths = widget.dateIndex.availableYearMonths;
 
     final now = DateTime.now();
     _todayIso = _formatIsoDate(now.year, now.month, now.day);
@@ -139,7 +133,8 @@ class _HistoricalCalendarContentState
     }
   }
 
-  int _encodeYearMonth(int year, int month) => year * 12 + (month - 1);
+  int _encodeYearMonth(int year, int month) =>
+      BroadcastDateIndex.encodeYearMonth(year, month);
 
   int _computeYearPageStart(int targetYear) {
     if (_latestYear - _earliestYear + 1 <= _yearPageSize) {

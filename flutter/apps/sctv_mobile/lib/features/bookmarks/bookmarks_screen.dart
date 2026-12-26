@@ -23,6 +23,21 @@ final bookmarksWatchHistoryProvider =
   return ref.watch(watchHistoryRepositoryProvider).watchAll();
 });
 
+/// Reactive map of `contentId -> WatchHistoryEntry` shared by bookmark rows so
+/// each card selects only its own entry and 5-second playback updates never
+/// rebuild `BookmarksScreen` or unrelated rows.
+final bookmarksWatchHistoryMapProvider =
+    Provider.autoDispose<Map<String, WatchHistoryEntry>>((ref) {
+  final entries =
+      ref.watch(bookmarksWatchHistoryProvider).value ?? const <WatchHistoryEntry>[];
+  if (entries.isEmpty) {
+    return const <String, WatchHistoryEntry>{};
+  }
+  return Map<String, WatchHistoryEntry>.unmodifiable(<String, WatchHistoryEntry>{
+    for (final entry in entries) entry.contentId: entry,
+  });
+});
+
 /// Single-video bookmarks tab (`我的收藏`).
 ///
 /// Intentionally omits any top-bar history shortcut per design guidelines.
@@ -35,12 +50,6 @@ class BookmarksScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bookmarksAsync = ref.watch(bookmarksListProvider);
-    final historyEntries =
-        ref.watch(bookmarksWatchHistoryProvider).value ??
-        const <WatchHistoryEntry>[];
-    final historyByContentId = <String, WatchHistoryEntry>{
-      for (final entry in historyEntries) entry.contentId: entry,
-    };
 
     final bookmarks = bookmarksAsync.value;
     final hasBookmarks = bookmarks != null && bookmarks.isNotEmpty;
@@ -107,11 +116,9 @@ class BookmarksScreen extends ConsumerWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final entry = entries[index];
-                    final linkedHistory = historyByContentId[entry.contentId];
 
                     return _BookmarkSwipeTile(
                       entry: entry,
-                      historyEntry: linkedHistory,
                       onTap: () => context.push(
                         SctvRoutes.watch(
                           programmeId: entry.programmeId,
@@ -211,21 +218,24 @@ class _BookmarksTopBar extends StatelessWidget {
   }
 }
 
-class _BookmarkSwipeTile extends StatelessWidget {
+class _BookmarkSwipeTile extends ConsumerWidget {
   const _BookmarkSwipeTile({
     required this.entry,
-    required this.historyEntry,
     required this.onTap,
     required this.onDismissed,
   });
 
   final SavedVideoEntry entry;
-  final WatchHistoryEntry? historyEntry;
   final VoidCallback onTap;
   final VoidCallback onDismissed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Scope history lookup to this tile's contentId so 5-second watch-history
+    // writes only touch the single matching bookmarked item (if present).
+    final historyEntry = ref.watch(
+      bookmarksWatchHistoryMapProvider.select((map) => map[entry.contentId]),
+    );
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);

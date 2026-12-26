@@ -278,6 +278,14 @@ class VideoPlayerEngine implements SctvVideoEngine {
   final ValueNotifier<VideoPlayerEngineHandle?> _activeHandleNotifier =
       ValueNotifier<VideoPlayerEngineHandle?>(null);
 
+  // Dedicated layout-only notifier updated strictly when initialization state
+  // or natural video dimensions change, shielding _VideoPlayerViewHost from
+  // rebuilding its Texture tree on every playback position/buffer tick.
+  final ValueNotifier<({bool isInitialized, Size size})> _viewLayoutNotifier =
+      ValueNotifier<({bool isInitialized, Size size})>(
+    (isInitialized: false, size: Size.zero),
+  );
+
   StreamSubscription<bool>? _pipSubscription;
   VideoPlayerEngineHandle? _currentHandle;
   VoidCallback? _currentListener;
@@ -470,6 +478,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
 
       _currentHandle = handle;
       _currentListener = listener;
+      _syncViewLayout(handle.value);
       _activeHandleNotifier.value = handle;
       _onHandleChanged(handle, generation);
     } catch (error) {
@@ -564,6 +573,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain}) {
     return _VideoPlayerViewHost(
       activeHandleNotifier: _activeHandleNotifier,
+      viewLayoutNotifier: _viewLayoutNotifier,
       fit: fit,
       onHostMounted: _onHostMounted,
       onHostUnmounted: _onHostUnmounted,
@@ -583,6 +593,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
     await _releaseCurrentHandle();
     await _pipAdapter.dispose();
     _activeHandleNotifier.dispose();
+    _viewLayoutNotifier.dispose();
     await _stateController.close();
   }
 
@@ -611,6 +622,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
     final listener = _currentListener;
     _currentHandle = null;
     _currentListener = null;
+    _viewLayoutNotifier.value = (isInitialized: false, size: Size.zero);
     if (_activeHandleNotifier.value != null) {
       _activeHandleNotifier.value = null;
     }
@@ -619,6 +631,13 @@ class VideoPlayerEngine implements SctvVideoEngine {
         handle.removeListener(listener);
       }
       await _safeDispose(handle);
+    }
+  }
+
+  void _syncViewLayout(VideoPlayerValue value) {
+    final next = (isInitialized: value.isInitialized, size: value.size);
+    if (_viewLayoutNotifier.value != next) {
+      _viewLayoutNotifier.value = next;
     }
   }
 
@@ -639,6 +658,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
     }
 
     final value = sourceHandle.value;
+    _syncViewLayout(value);
     if (value.isPlaying) {
       _hasPlayedCurrent = true;
     }
@@ -712,12 +732,14 @@ class VideoPlayerEngine implements SctvVideoEngine {
 class _VideoPlayerViewHost extends StatefulWidget {
   const _VideoPlayerViewHost({
     required this.activeHandleNotifier,
+    required this.viewLayoutNotifier,
     required this.fit,
     required this.onHostMounted,
     required this.onHostUnmounted,
   });
 
   final ValueListenable<VideoPlayerEngineHandle?> activeHandleNotifier;
+  final ValueListenable<({bool isInitialized, Size size})> viewLayoutNotifier;
   final BoxFit fit;
   final int Function() onHostMounted;
   final void Function(int hostToken) onHostUnmounted;
@@ -751,13 +773,13 @@ class _VideoPlayerViewHostState extends State<_VideoPlayerViewHost> {
           if (handle == null) {
             return const SizedBox.expand();
           }
-          return ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: handle.valueListenable,
-            builder: (context, value, _) {
-              if (!value.isInitialized) {
+          return ValueListenableBuilder<({bool isInitialized, Size size})>(
+            valueListenable: widget.viewLayoutNotifier,
+            builder: (context, layout, _) {
+              if (!layout.isInitialized) {
                 return const SizedBox.expand();
               }
-              final size = value.size;
+              final size = layout.size;
               final width = size.width > 0 ? size.width : 16.0;
               final height = size.height > 0 ? size.height : 9.0;
               return SizedBox.expand(

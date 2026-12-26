@@ -112,7 +112,7 @@ class QuickJumpSearchController extends Notifier<SearchState> {
       searchSavedVideosProvider,
       (_, next) {
         final nextSaved = next.value;
-        if (nextSaved != null) {
+        if (nextSaved != null && !listEquals(_savedVideos, nextSaved)) {
           _savedVideos = nextSaved;
           _recompute();
         }
@@ -123,7 +123,7 @@ class QuickJumpSearchController extends Notifier<SearchState> {
       searchWatchHistoryProvider,
       (_, next) {
         final nextHistory = next.value;
-        if (nextHistory != null) {
+        if (nextHistory != null && !listEquals(_watchHistory, nextHistory)) {
           _watchHistory = nextHistory;
           _recompute();
         }
@@ -134,7 +134,7 @@ class QuickJumpSearchController extends Notifier<SearchState> {
       searchCachedClipsProvider,
       (_, next) {
         final nextClips = next.value;
-        if (nextClips != null) {
+        if (nextClips != null && !listEquals(_cachedClips, nextClips)) {
           _cachedClips = nextClips;
           _recompute();
         }

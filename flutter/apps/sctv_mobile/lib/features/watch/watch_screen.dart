@@ -147,10 +147,10 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
         .selectEdition(selection.editionId, explicitDate: selection.date);
   }
 
-  Future<void> _openFullscreenEpisodesDrawer(
-    WatchState state,
-    SctvPlaybackState playback,
-  ) {
+  Future<void> _openFullscreenEpisodesDrawer(WatchState state) {
+    // Read the current playback queue snapshot on demand when opening the
+    // drawer so WatchScreen itself never subscribes to ticking playback state.
+    final playback = ref.read(sctvPlaybackControllerProvider);
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -342,25 +342,18 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   @override
   Widget build(BuildContext context) {
     final watchState = ref.watch(watchControllerProvider(_params));
-    final playback = ref.watch(sctvPlaybackControllerProvider);
-    final downloadTasks =
-        ref.watch(watchDownloadTasksProvider).value ??
-            const <DownloadTaskRecord>[];
-    final historyMap =
-        ref.watch(watchHistoryMapProvider).value ??
-            const <String, WatchHistoryEntry>{};
+    // Select only non-ticking playback metadata so WatchScreen never rebuilds
+    // on playback position/buffer ticks, watch-history writes, or download ticks.
+    final playbackMeta = ref.watch(
+      sctvPlaybackControllerProvider.select(
+        (s) => (
+          currentItem: s.currentItem,
+          hasQueue: s.queue.isNotEmpty,
+        ),
+      ),
+    );
 
-    final tasksById = <String, DownloadTaskRecord>{
-      for (final task in downloadTasks) task.contentId: task,
-    };
-
-    final activeItem = _resolveActiveItem(watchState, playback);
-    final activeContentId = activeItem?.contentId ?? '';
-    final isSaved =
-        ref.watch(watchIsSavedProvider(activeContentId)).value ?? false;
-    final activeTask = tasksById[activeContentId] ??
-        watchState.activeOfflineFallback;
-
+    final activeItem = _resolveActiveItem(watchState, playbackMeta.currentItem);
     final isTablet =
         !_isFullscreen && MediaQuery.sizeOf(context).width >= _tabletBreakpoint;
 
@@ -369,63 +362,64 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       // cinema-black top safe area on both light and dark app themes.
       value: SystemUiOverlayStyle.light,
       child: PopScope(
-      canPop: !_isFullscreen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          if (!_replacedWithOnline) {
-            _stopSessionOnce();
+        canPop: !_isFullscreen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) {
+            if (!_replacedWithOnline) {
+              _stopSessionOnce();
+            }
+            return;
           }
-          return;
-        }
-        if (_isFullscreen) {
-          setState(() => _isFullscreen = false);
-        }
-      },
-      child: Scaffold(
-        body: _isFullscreen
-            ? SctvVideoPlayerSurface(
-                key: _playerSurfaceKey,
-                isFullscreen: true,
-                onBack: _handleBack,
-                onToggleFullscreen: _toggleFullscreen,
-                onDownloadCurrent: activeItem != null && !watchState.isOfflineMode
-                    ? () => unawaited(_handleDownloadTap(activeItem, activeTask))
-                    : null,
-                onOpenEpisodesDrawer: playback.queue.isNotEmpty
-                    ? () => unawaited(
-                          _openFullscreenEpisodesDrawer(watchState, playback),
-                        )
-                    : null,
-              )
-            : isTablet
-                ? _buildTabletLayout(
-                    context,
-                    watchState: watchState,
-                    playback: playback,
-                    activeItem: activeItem,
-                    activeTask: activeTask,
-                    isSaved: isSaved,
-                    tasksById: tasksById,
-                    historyMap: historyMap,
-                  )
-                : _buildPortraitPhoneLayout(
-                    context,
-                    watchState: watchState,
-                    playback: playback,
-                    activeItem: activeItem,
-                    activeTask: activeTask,
-                    isSaved: isSaved,
-                    tasksById: tasksById,
-                    historyMap: historyMap,
-                  ),
-        // Placing the animated batch bar in bottomNavigationBar lets Material 3
-        // automatically float SnackBars above it while gliding in/out smoothly.
-        bottomNavigationBar: _AnimatedBatchDownloadBottomBar(
-          visible: !_isFullscreen && watchState.isBatchSelecting,
-          selectedCount: watchState.selectedBatchCount,
-          onEnqueue: () => unawaited(_handleEnqueueBatch()),
+          if (_isFullscreen) {
+            setState(() => _isFullscreen = false);
+          }
+        },
+        child: Scaffold(
+          body: _isFullscreen
+              ? SctvVideoPlayerSurface(
+                  key: _playerSurfaceKey,
+                  isFullscreen: true,
+                  onBack: _handleBack,
+                  onToggleFullscreen: _toggleFullscreen,
+                  onDownloadCurrent:
+                      activeItem != null && !watchState.isOfflineMode
+                          ? () => unawaited(
+                                _handleDownloadTap(
+                                  activeItem,
+                                  ref.read(
+                                        watchDownloadTaskForContentProvider(
+                                          activeItem.contentId,
+                                        ),
+                                      ) ??
+                                      watchState.activeOfflineFallback,
+                                ),
+                              )
+                          : null,
+                  onOpenEpisodesDrawer: playbackMeta.hasQueue
+                      ? () => unawaited(_openFullscreenEpisodesDrawer(watchState))
+                      : null,
+                )
+              : isTablet
+                  ? _buildTabletLayout(
+                      context,
+                      watchState: watchState,
+                      hasQueue: playbackMeta.hasQueue,
+                      activeItem: activeItem,
+                    )
+                  : _buildPortraitPhoneLayout(
+                      context,
+                      watchState: watchState,
+                      hasQueue: playbackMeta.hasQueue,
+                      activeItem: activeItem,
+                    ),
+          // Placing the animated batch bar in bottomNavigationBar lets Material 3
+          // automatically float SnackBars above it while gliding in/out smoothly.
+          bottomNavigationBar: _AnimatedBatchDownloadBottomBar(
+            visible: !_isFullscreen && watchState.isBatchSelecting,
+            selectedCount: watchState.selectedBatchCount,
+            onEnqueue: () => unawaited(_handleEnqueueBatch()),
+          ),
         ),
-      ),
       ),
     );
   }
@@ -433,9 +427,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   Widget _buildStickyPlayerBox(
     BuildContext context, {
     required WatchState watchState,
-    required SctvPlaybackState playback,
+    required bool hasQueue,
     required SctvPlaybackItem? activeItem,
-    required DownloadTaskRecord? activeTask,
   }) {
     final extraColors = SctvExtraColors.of(context);
 
@@ -452,12 +445,20 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
             onBack: _handleBack,
             onToggleFullscreen: _toggleFullscreen,
             onDownloadCurrent: activeItem != null && !watchState.isOfflineMode
-                ? () => unawaited(_handleDownloadTap(activeItem, activeTask))
-                : null,
-            onOpenEpisodesDrawer: playback.queue.isNotEmpty
                 ? () => unawaited(
-                      _openFullscreenEpisodesDrawer(watchState, playback),
+                      _handleDownloadTap(
+                        activeItem,
+                        ref.read(
+                              watchDownloadTaskForContentProvider(
+                                activeItem.contentId,
+                              ),
+                            ) ??
+                            watchState.activeOfflineFallback,
+                      ),
                     )
+                : null,
+            onOpenEpisodesDrawer: hasQueue
+                ? () => unawaited(_openFullscreenEpisodesDrawer(watchState))
                 : null,
           ),
         ),
@@ -468,12 +469,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   Widget _buildPortraitPhoneLayout(
     BuildContext context, {
     required WatchState watchState,
-    required SctvPlaybackState playback,
+    required bool hasQueue,
     required SctvPlaybackItem? activeItem,
-    required DownloadTaskRecord? activeTask,
-    required bool isSaved,
-    required Map<String, DownloadTaskRecord> tasksById,
-    required Map<String, WatchHistoryEntry> historyMap,
   }) {
     final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
 
@@ -482,20 +479,14 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
         _buildStickyPlayerBox(
           context,
           watchState: watchState,
-          playback: playback,
+          hasQueue: hasQueue,
           activeItem: activeItem,
-          activeTask: activeTask,
         ),
         Expanded(
           child: _buildBodyContent(
             context,
             watchState: watchState,
-            playback: playback,
             activeItem: activeItem,
-            activeTask: activeTask,
-            isSaved: isSaved,
-            tasksById: tasksById,
-            historyMap: historyMap,
             bottomClearance:
                 watchState.isBatchSelecting ? 16 : bottomClearance,
           ),
@@ -507,12 +498,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   Widget _buildTabletLayout(
     BuildContext context, {
     required WatchState watchState,
-    required SctvPlaybackState playback,
+    required bool hasQueue,
     required SctvPlaybackItem? activeItem,
-    required DownloadTaskRecord? activeTask,
-    required bool isSaved,
-    required Map<String, DownloadTaskRecord> tasksById,
-    required Map<String, WatchHistoryEntry> historyMap,
   }) {
     final extraColors = SctvExtraColors.of(context);
     final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
@@ -529,9 +516,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
               _buildStickyPlayerBox(
                 context,
                 watchState: watchState,
-                playback: playback,
+                hasQueue: hasQueue,
                 activeItem: activeItem,
-                activeTask: activeTask,
               ),
               Expanded(
                 child: ListView(
@@ -541,9 +527,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
                     context,
                     watchState: watchState,
                     activeItem: activeItem,
-                    activeTask: activeTask,
                     activeOfflineTask: activeOfflineTask,
-                    isSaved: isSaved,
                   ),
                 ),
               ),
@@ -565,8 +549,6 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
                     watchState: watchState,
                     activeItem: activeItem,
                     activeOfflineTask: activeOfflineTask,
-                    tasksById: tasksById,
-                    historyMap: historyMap,
                     bottomClearance:
                         watchState.isBatchSelecting ? 16 : bottomClearance,
                   ),
@@ -582,12 +564,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   Widget _buildBodyContent(
     BuildContext context, {
     required WatchState watchState,
-    required SctvPlaybackState playback,
     required SctvPlaybackItem? activeItem,
-    required DownloadTaskRecord? activeTask,
-    required bool isSaved,
-    required Map<String, DownloadTaskRecord> tasksById,
-    required Map<String, WatchHistoryEntry> historyMap,
     required double bottomClearance,
   }) {
     final extraColors = SctvExtraColors.of(context);
@@ -602,109 +579,116 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     }
 
     if (watchState.isOfflineMode && activeOfflineTask != null) {
-      return ListView(
+      return CustomScrollView(
         physics: adaptiveScrollPhysics(context),
-        padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
-        children: <Widget>[
-          OfflineWatchBody(
-            activeTask: activeOfflineTask,
-            queue: watchState.offlineQueue,
-            isTitleExpanded: _isTitleExpandedFor(activeOfflineTask.contentId),
-            onToggleTitleExpanded: () =>
-                _toggleTitleExpandedFor(activeOfflineTask.contentId),
-            onShare: (origin) => unawaited(
-              _handleShareTap(
-                activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
-                activeOfflineTask,
-                sharePositionOrigin: origin,
+        slivers: <Widget>[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+            sliver: OfflineWatchBody(
+              activeTask: activeOfflineTask,
+              queue: watchState.offlineQueue,
+              isTitleExpanded: _isTitleExpandedFor(activeOfflineTask.contentId),
+              onToggleTitleExpanded: () =>
+                  _toggleTitleExpandedFor(activeOfflineTask.contentId),
+              onShare: (origin) => unawaited(
+                _handleShareTap(
+                  activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
+                  activeOfflineTask,
+                  sharePositionOrigin: origin,
+                ),
               ),
+              onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
+                  ? () => _openOnlineFromOffline(activeOfflineTask)
+                  : null,
+              onTapQueueIndex: (index) =>
+                  unawaited(_playbackController.playIndex(index)),
             ),
-            onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
-                ? () => _openOnlineFromOffline(activeOfflineTask)
-                : null,
-            onTapQueueIndex: (index) =>
-                unawaited(_playbackController.playIndex(index)),
           ),
         ],
       );
     }
 
-    return ListView(
+    return CustomScrollView(
       physics: adaptiveScrollPhysics(context),
-      padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
-      children: <Widget>[
-        ..._buildMetadataWidgets(
-          context,
-          watchState: watchState,
-          activeItem: activeItem,
-          activeTask: activeTask,
-          activeOfflineTask: activeOfflineTask,
-          isSaved: isSaved,
-        ),
-        if (watchState.dateIndex != null) ...<Widget>[
-          const SizedBox(height: 16),
-          Divider(height: 1, color: extraColors.dividerHairline),
-          const SizedBox(height: 14),
-          DateNavigatorStrip(
-            dateIndex: watchState.dateIndex!,
-            selectedDate: watchState.selectedDate,
-            selectedEditionId: watchState.selectedEditionId,
-            onSelectDate: (isoDate) => unawaited(
-              ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .selectDate(isoDate),
-            ),
-            onSelectEdition: (editionId) => unawaited(
-              ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .selectEdition(editionId),
-            ),
-            onOpenCalendar: () => unawaited(_openCalendarSheet(watchState)),
+      slivers: <Widget>[
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            14,
+            16,
+            watchState.activeOfflineFallback == null ? 0 : bottomClearance,
           ),
-        ],
-        if (watchState.activeOfflineFallback == null) ...<Widget>[
-          const SizedBox(height: 16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                ..._buildMetadataWidgets(
+                  context,
+                  watchState: watchState,
+                  activeItem: activeItem,
+                  activeOfflineTask: activeOfflineTask,
+                ),
+                if (watchState.dateIndex != null) ...<Widget>[
+                  const SizedBox(height: 16),
+                  Divider(height: 1, color: extraColors.dividerHairline),
+                  const SizedBox(height: 14),
+                  DateNavigatorStrip(
+                    dateIndex: watchState.dateIndex!,
+                    selectedDate: watchState.selectedDate,
+                    selectedEditionId: watchState.selectedEditionId,
+                    onSelectDate: (isoDate) => unawaited(
+                      ref
+                          .read(watchControllerProvider(_params).notifier)
+                          .selectDate(isoDate),
+                    ),
+                    onSelectEdition: (editionId) => unawaited(
+                      ref
+                          .read(watchControllerProvider(_params).notifier)
+                          .selectEdition(editionId),
+                    ),
+                    onOpenCalendar: () =>
+                        unawaited(_openCalendarSheet(watchState)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (watchState.activeOfflineFallback == null)
           if (watchState.isLoadingEdition)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: CircularProgressIndicator.adaptive()),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, bottomClearance),
+              sliver: const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(child: CircularProgressIndicator.adaptive()),
+                ),
+              ),
             )
           else
-            EpisodesListSection(
-              contents: watchState.contents,
-              activeContentId: activeItem?.contentId,
-              historyByContentId: historyMap,
-              downloadTasksByContentId: tasksById,
-              isBatchSelecting: watchState.isBatchSelecting,
-              selectedBatchIds: watchState.selectedBatchContentIds,
-              allPlayableSelected: watchState.allPlayableSelected,
-              hasPlayableItems: watchState.playableContents.isNotEmpty,
-              onTapEpisode: (index) =>
-                  _onTapEpisodeRow(watchState, index),
-              onLongPressPlayable: (contentId) =>
-                  _handleLongPressPlayable(watchState, contentId),
-              onEnterBatchSelect: () => ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .enterBatchSelect(),
-              onExitBatchSelect: () => ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .exitBatchSelect(),
-              onToggleSelectAll: () => ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .toggleSelectAllPlayable(),
-              onTapRowDownload: (index) {
-                final content = watchState.contents[index];
-                final item = SctvPlaybackItem.fromContent(
-                  programmeId: watchState.programmeId,
-                  programmeName: watchState.programmeName,
-                  dateId: watchState.selectedEditionId ?? '',
-                  broadcastDate: watchState.selectedDate,
-                  content: content,
-                );
-                unawaited(_handleDownloadTap(item, tasksById[content.id]));
-              },
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, bottomClearance),
+              sliver: EpisodesListSection(
+                contents: watchState.contents,
+                activeContentId: activeItem?.contentId,
+                isBatchSelecting: watchState.isBatchSelecting,
+                selectedBatchIds: watchState.selectedBatchContentIds,
+                allPlayableSelected: watchState.allPlayableSelected,
+                hasPlayableItems: watchState.playableContents.isNotEmpty,
+                onTapEpisode: (index) => _onTapEpisodeRow(watchState, index),
+                onLongPressPlayable: (contentId) =>
+                    _handleLongPressPlayable(watchState, contentId),
+                onEnterBatchSelect: () => ref
+                    .read(watchControllerProvider(_params).notifier)
+                    .enterBatchSelect(),
+                onExitBatchSelect: () => ref
+                    .read(watchControllerProvider(_params).notifier)
+                    .exitBatchSelect(),
+                onToggleSelectAll: () => ref
+                    .read(watchControllerProvider(_params).notifier)
+                    .toggleSelectAllPlayable(),
+              ),
             ),
-        ],
       ],
     );
   }
@@ -714,8 +698,6 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     required WatchState watchState,
     required SctvPlaybackItem? activeItem,
     required DownloadTaskRecord? activeOfflineTask,
-    required Map<String, DownloadTaskRecord> tasksById,
-    required Map<String, WatchHistoryEntry> historyMap,
     required double bottomClearance,
   }) {
     if (watchState.isLoading) {
@@ -727,15 +709,17 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     }
 
     if (watchState.isOfflineMode && activeOfflineTask != null) {
-      return ListView(
+      return CustomScrollView(
         physics: adaptiveScrollPhysics(context),
-        padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
-        children: <Widget>[
-          OfflineQueueListSection(
-            queue: watchState.offlineQueue,
-            activeContentId: activeOfflineTask.contentId,
-            onTapIndex: (index) =>
-                unawaited(_playbackController.playIndex(index)),
+        slivers: <Widget>[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
+            sliver: OfflineQueueListSection(
+              queue: watchState.offlineQueue,
+              activeContentId: activeOfflineTask.contentId,
+              onTapIndex: (index) =>
+                  unawaited(_playbackController.playIndex(index)),
+            ),
           ),
         ],
       );
@@ -751,67 +735,74 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       );
     }
 
-    return ListView(
+    return CustomScrollView(
       physics: adaptiveScrollPhysics(context),
-      padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance),
-      children: <Widget>[
-        if (watchState.dateIndex != null) ...<Widget>[
-          DateNavigatorStrip(
-            dateIndex: watchState.dateIndex!,
-            selectedDate: watchState.selectedDate,
-            selectedEditionId: watchState.selectedEditionId,
-            onSelectDate: (isoDate) => unawaited(
-              ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .selectDate(isoDate),
+      slivers: <Widget>[
+        if (watchState.dateIndex != null)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            sliver: SliverToBoxAdapter(
+              child: DateNavigatorStrip(
+                dateIndex: watchState.dateIndex!,
+                selectedDate: watchState.selectedDate,
+                selectedEditionId: watchState.selectedEditionId,
+                onSelectDate: (isoDate) => unawaited(
+                  ref
+                      .read(watchControllerProvider(_params).notifier)
+                      .selectDate(isoDate),
+                ),
+                onSelectEdition: (editionId) => unawaited(
+                  ref
+                      .read(watchControllerProvider(_params).notifier)
+                      .selectEdition(editionId),
+                ),
+                onOpenCalendar: () => unawaited(_openCalendarSheet(watchState)),
+              ),
             ),
-            onSelectEdition: (editionId) => unawaited(
-              ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .selectEdition(editionId),
-            ),
-            onOpenCalendar: () => unawaited(_openCalendarSheet(watchState)),
           ),
-          const SizedBox(height: 16),
-        ],
         if (watchState.isLoadingEdition)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 28),
-            child: Center(child: CircularProgressIndicator.adaptive()),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              watchState.dateIndex != null ? 0 : 14,
+              16,
+              bottomClearance,
+            ),
+            sliver: const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(child: CircularProgressIndicator.adaptive()),
+              ),
+            ),
           )
         else
-          EpisodesListSection(
-            contents: watchState.contents,
-            activeContentId: activeItem?.contentId,
-            historyByContentId: historyMap,
-            downloadTasksByContentId: tasksById,
-            isBatchSelecting: watchState.isBatchSelecting,
-            selectedBatchIds: watchState.selectedBatchContentIds,
-            allPlayableSelected: watchState.allPlayableSelected,
-            hasPlayableItems: watchState.playableContents.isNotEmpty,
-            onTapEpisode: (index) => _onTapEpisodeRow(watchState, index),
-            onLongPressPlayable: (contentId) =>
-                _handleLongPressPlayable(watchState, contentId),
-            onEnterBatchSelect: () => ref
-                .read(watchControllerProvider(_params).notifier)
-                .enterBatchSelect(),
-            onExitBatchSelect: () => ref
-                .read(watchControllerProvider(_params).notifier)
-                .exitBatchSelect(),
-            onToggleSelectAll: () => ref
-                .read(watchControllerProvider(_params).notifier)
-                .toggleSelectAllPlayable(),
-            onTapRowDownload: (index) {
-              final content = watchState.contents[index];
-              final item = SctvPlaybackItem.fromContent(
-                programmeId: watchState.programmeId,
-                programmeName: watchState.programmeName,
-                dateId: watchState.selectedEditionId ?? '',
-                broadcastDate: watchState.selectedDate,
-                content: content,
-              );
-              unawaited(_handleDownloadTap(item, tasksById[content.id]));
-            },
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              watchState.dateIndex != null ? 0 : 14,
+              16,
+              bottomClearance,
+            ),
+            sliver: EpisodesListSection(
+              contents: watchState.contents,
+              activeContentId: activeItem?.contentId,
+              isBatchSelecting: watchState.isBatchSelecting,
+              selectedBatchIds: watchState.selectedBatchContentIds,
+              allPlayableSelected: watchState.allPlayableSelected,
+              hasPlayableItems: watchState.playableContents.isNotEmpty,
+              onTapEpisode: (index) => _onTapEpisodeRow(watchState, index),
+              onLongPressPlayable: (contentId) =>
+                  _handleLongPressPlayable(watchState, contentId),
+              onEnterBatchSelect: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .enterBatchSelect(),
+              onExitBatchSelect: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .exitBatchSelect(),
+              onToggleSelectAll: () => ref
+                  .read(watchControllerProvider(_params).notifier)
+                  .toggleSelectAllPlayable(),
+            ),
           ),
       ],
     );
@@ -821,9 +812,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     BuildContext context, {
     required WatchState watchState,
     required SctvPlaybackItem? activeItem,
-    required DownloadTaskRecord? activeTask,
     required DownloadTaskRecord? activeOfflineTask,
-    required bool isSaved,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -886,17 +875,16 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
           ),
         ],
         const SizedBox(height: 14),
-        WatchActionBar(
-          isSaved: isSaved,
-          downloadTask: activeTask,
-          downloadEnabled: activeItem.playable,
-          onDownloadTap: () =>
-              unawaited(_handleDownloadTap(activeItem, activeTask)),
+        _WatchActionBarHost(
+          activeItem: activeItem,
+          offlineFallbackTask: watchState.activeOfflineFallback,
+          onDownloadTap: (existingTask) =>
+              unawaited(_handleDownloadTap(activeItem, existingTask)),
           onBookmarkTap: () => unawaited(_handleBookmarkTap(activeItem)),
-          onShareTap: (origin) => unawaited(
+          onShareTap: (origin, existingTask) => unawaited(
             _handleShareTap(
               activeItem,
-              activeTask,
+              existingTask,
               sharePositionOrigin: origin,
             ),
           ),
@@ -941,13 +929,12 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   /// loaded edition or offline queue so prior routes cannot leak stale metadata.
   SctvPlaybackItem? _resolveActiveItem(
     WatchState watchState,
-    SctvPlaybackState playback,
+    SctvPlaybackItem? candidate,
   ) {
     if (watchState.isLoading || _hasFatalError(watchState)) {
       return null;
     }
 
-    final candidate = playback.currentItem;
     if (watchState.isOfflineMode) {
       if (candidate != null &&
           watchState.offlineQueue
@@ -1044,6 +1031,43 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   }
 }
 
+/// Scopes bookmark membership and active download progress subscriptions to
+/// [WatchActionBar] alone so bookmark toggles and download byte ticks never
+/// rebuild `WatchScreen` or the episode list.
+class _WatchActionBarHost extends ConsumerWidget {
+  const _WatchActionBarHost({
+    required this.activeItem,
+    required this.offlineFallbackTask,
+    required this.onDownloadTap,
+    required this.onBookmarkTap,
+    required this.onShareTap,
+  });
+
+  final SctvPlaybackItem activeItem;
+  final DownloadTaskRecord? offlineFallbackTask;
+  final ValueChanged<DownloadTaskRecord?> onDownloadTap;
+  final VoidCallback onBookmarkTap;
+  final void Function(Rect? origin, DownloadTaskRecord? existingTask) onShareTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isSaved =
+        ref.watch(watchIsSavedProvider(activeItem.contentId)).value ?? false;
+    final downloadTask =
+        ref.watch(watchDownloadTaskForContentProvider(activeItem.contentId)) ??
+            offlineFallbackTask;
+
+    return WatchActionBar(
+      isSaved: isSaved,
+      downloadTask: downloadTask,
+      downloadEnabled: activeItem.playable,
+      onDownloadTap: () => onDownloadTap(downloadTask),
+      onBookmarkTap: onBookmarkTap,
+      onShareTap: (origin) => onShareTap(origin, downloadTask),
+    );
+  }
+}
+
 class _NoticeBanner extends StatelessWidget {
   const _NoticeBanner({required this.message});
 
@@ -1103,7 +1127,7 @@ class _AnimatedBatchDownloadBottomBar extends StatelessWidget {
       transitionBuilder: (child, animation) {
         return SizeTransition(
           sizeFactor: animation,
-          axisAlignment: -1.0,
+          alignment: Alignment.topCenter,
           child: FadeTransition(
             opacity: animation,
             child: child,

@@ -37,6 +37,35 @@ final watchDownloadTasksProvider =
   return ref.watch(downloadRepositoryProvider).watchAll();
 });
 
+/// Single-pass `contentId -> DownloadTaskRecord` lookup shared across Watch
+/// action bar and episode rows so each consumer selects only its own item.
+final watchDownloadTasksMapProvider =
+    Provider.autoDispose<Map<String, DownloadTaskRecord>>((ref) {
+  final tasks =
+      ref.watch(watchDownloadTasksProvider).value ?? const <DownloadTaskRecord>[];
+  if (tasks.isEmpty) {
+    return const <String, DownloadTaskRecord>{};
+  }
+  return Map<String, DownloadTaskRecord>.unmodifiable(
+    <String, DownloadTaskRecord>{
+      for (final task in tasks) task.contentId: task,
+    },
+  );
+});
+
+/// Scoped download record selector for a single `contentId`, preventing
+/// in-flight download progress broadcasts from rebuilding `WatchScreen` or
+/// unrelated episode rows.
+final watchDownloadTaskForContentProvider =
+    Provider.autoDispose.family<DownloadTaskRecord?, String>((ref, contentId) {
+  if (contentId.isEmpty) {
+    return null;
+  }
+  return ref.watch(
+    watchDownloadTasksMapProvider.select((tasksById) => tasksById[contentId]),
+  );
+});
+
 /// Reactive map of `contentId -> WatchHistoryEntry` used to decorate episode rows.
 final watchHistoryMapProvider =
     StreamProvider.autoDispose<Map<String, WatchHistoryEntry>>((ref) {
@@ -45,6 +74,18 @@ final watchHistoryMapProvider =
       for (final entry in entries) entry.contentId: entry,
     });
   });
+});
+
+/// Scoped watch-history selector for a single `contentId` so 5-second progress
+/// writes rebuild only the single matching episode row.
+final watchHistoryForContentProvider =
+    Provider.autoDispose.family<WatchHistoryEntry?, String>((ref, contentId) {
+  if (contentId.isEmpty) {
+    return null;
+  }
+  return ref.watch(
+    watchHistoryMapProvider.select((asyncMap) => asyncMap.value?[contentId]),
+  );
 });
 
 /// Immutable route arguments keying a [WatchController] instance.

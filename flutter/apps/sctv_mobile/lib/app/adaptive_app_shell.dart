@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -184,47 +182,45 @@ class _CupertinoBottomTabBar extends StatelessWidget {
     final extraColors = SctvExtraColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: CupertinoTabBar(
-          currentIndex: currentIndex,
-          onTap: onTap,
-          activeColor: colorScheme.primary,
-          inactiveColor: colorScheme.onSurfaceVariant,
-          backgroundColor:
-              colorScheme.surfaceContainerLow.withValues(alpha: isDark ? 0.88 : 0.90),
-          border: Border(
-            top: BorderSide(
-              color: extraColors.dividerHairline,
-              width: 0.5,
-            ),
-          ),
-          items: _destinations
-              .asMap()
-              .entries
-              .map(
-                (entry) => BottomNavigationBarItem(
-                  icon: _buildCupertinoIcon(
-                    context: context,
-                    destination: entry.value,
-                    index: entry.key,
-                    selected: false,
-                    activeDownloadCount: activeDownloadCount,
-                  ),
-                  activeIcon: _buildCupertinoIcon(
-                    context: context,
-                    destination: entry.value,
-                    index: entry.key,
-                    selected: true,
-                    activeDownloadCount: activeDownloadCount,
-                  ),
-                  label: entry.value.label,
-                ),
-              )
-              .toList(growable: false),
+    // CupertinoTabBar already applies a native translucent BackdropFilter when
+    // backgroundColor has alpha < 1.0, so avoid wrapping it in a second outer
+    // BackdropFilter that would double the per-frame GPU blur pass.
+    return CupertinoTabBar(
+      currentIndex: currentIndex,
+      onTap: onTap,
+      activeColor: colorScheme.primary,
+      inactiveColor: colorScheme.onSurfaceVariant,
+      backgroundColor:
+          colorScheme.surfaceContainerLow.withValues(alpha: isDark ? 0.88 : 0.90),
+      border: Border(
+        top: BorderSide(
+          color: extraColors.dividerHairline,
+          width: 0.5,
         ),
       ),
+      items: _destinations
+          .asMap()
+          .entries
+          .map(
+            (entry) => BottomNavigationBarItem(
+              icon: _buildCupertinoIcon(
+                context: context,
+                destination: entry.value,
+                index: entry.key,
+                selected: false,
+                activeDownloadCount: activeDownloadCount,
+              ),
+              activeIcon: _buildCupertinoIcon(
+                context: context,
+                destination: entry.value,
+                index: entry.key,
+                selected: true,
+                activeDownloadCount: activeDownloadCount,
+              ),
+              label: entry.value.label,
+            ),
+          )
+          .toList(growable: false),
     );
   }
 }

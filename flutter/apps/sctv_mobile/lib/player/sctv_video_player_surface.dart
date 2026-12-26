@@ -51,8 +51,25 @@ class _PlatformBrightnessAdapter implements SctvBrightnessAdapter {
 }
 
 class _PlatformVolumeAdapter implements SctvVolumeAdapter {
+  // Suppress the native volume HUD once per session rather than invoking an
+  // extra platform channel call on every vertical pointer-move frame.
+  bool _systemUiHidden = false;
+
+  Future<void> _hideSystemUiOnce() async {
+    if (_systemUiHidden) {
+      return;
+    }
+    _systemUiHidden = true;
+    try {
+      await FlutterVolumeController.updateShowSystemUI(false);
+    } catch (_) {
+      _systemUiHidden = false;
+    }
+  }
+
   @override
   Future<double> getVolume() async {
+    unawaited(_hideSystemUiOnce());
     try {
       return await FlutterVolumeController.getVolume() ?? 0.5;
     } catch (_) {
@@ -63,7 +80,7 @@ class _PlatformVolumeAdapter implements SctvVolumeAdapter {
   @override
   Future<void> setVolume(double volume) async {
     try {
-      await FlutterVolumeController.updateShowSystemUI(false);
+      await _hideSystemUiOnce();
       await FlutterVolumeController.setVolume(volume.clamp(0.0, 1.0));
     } catch (_) {}
   }
@@ -122,22 +139,31 @@ class SctvVideoPlayerSurface extends ConsumerStatefulWidget {
 class _SctvVideoPlayerSurfaceState
     extends ConsumerState<SctvVideoPlayerSurface> {
   static const double _dragSensitivityPx = 220.0;
+  static const double _dragApplyThreshold = 0.01;
   static const Duration _seekStep = Duration(seconds: 10);
 
   bool _controlsVisible = true;
   bool _isScreenLocked = false;
   bool _isScrubbing = false;
-  bool _isLongPressSpeed = false;
-  double? _scrubValueMs;
   double _lastDoubleTapX = 0;
 
   _DragGestureMode _dragMode = _DragGestureMode.none;
   double _dragStartValue = 0.5;
   double _dragDelta = 0.0;
+  double? _lastAppliedDragValue;
   Duration _dragStartPosition = Duration.zero;
   Duration? _dragSeekTarget;
-  String? _hudText;
-  IconData? _hudIcon;
+
+  // Drive high-frequency transient UI (gesture HUD pill, scrubber drag preview,
+  // and temporary 2.0x speed badge) via localized ValueNotifiers so drags and
+  // scrubbing never trigger setState on the full player surface.
+  final ValueNotifier<({IconData icon, String label})?> _hudNotifier =
+      ValueNotifier<({IconData icon, String label})?>(null);
+  final ValueNotifier<double?> _scrubValueMsNotifier =
+      ValueNotifier<double?>(null);
+  final ValueNotifier<bool> _longPressSpeedNotifier =
+      ValueNotifier<bool>(false);
+
   Timer? _hudClearTimer;
   Timer? _autoHideTimer;
   bool _appliedImmersive = false;
@@ -170,6 +196,9 @@ class _SctvVideoPlayerSurfaceState
   void dispose() {
     _hudClearTimer?.cancel();
     _autoHideTimer?.cancel();
+    _hudNotifier.dispose();
+    _scrubValueMsNotifier.dispose();
+    _longPressSpeedNotifier.dispose();
     if (_appliedImmersive) {
       _exitImmersiveMode();
     }
@@ -224,17 +253,11 @@ class _SctvVideoPlayerSurfaceState
 
   void _showHud(IconData icon, String text, {bool autoClear = true}) {
     _hudClearTimer?.cancel();
-    setState(() {
-      _hudIcon = icon;
-      _hudText = text;
-    });
+    _hudNotifier.value = (icon: icon, label: text);
     if (autoClear) {
       _hudClearTimer = Timer(const Duration(milliseconds: 900), () {
         if (mounted) {
-          setState(() {
-            _hudIcon = null;
-            _hudText = null;
-          });
+          _hudNotifier.value = null;
         }
       });
     }
@@ -243,10 +266,7 @@ class _SctvVideoPlayerSurfaceState
   void _clearHud() {
     _hudClearTimer?.cancel();
     if (mounted) {
-      setState(() {
-        _hudIcon = null;
-        _hudText = null;
-      });
+      _hudNotifier.value = null;
     }
   }
 
@@ -291,6 +311,7 @@ class _SctvVideoPlayerSurfaceState
       return;
     }
     _dragStartValue = initialValue;
+    _lastAppliedDragValue = initialValue;
   }
 
   void _handleVerticalDragUpdate(DragUpdateDetails details) {
@@ -308,11 +329,26 @@ class _SctvVideoPlayerSurfaceState
         (_dragStartValue + _dragDelta / _dragSensitivityPx).clamp(0.0, 1.0);
     final percent = (nextValue * 100).round();
 
+    // Deduplicate and threshold platform channel writes to >= 1% steps (plus
+    // exact 0%/100% clamp boundaries) so 120Hz drags do not flood native IPC.
+    final hitBoundary = (nextValue == 0.0 || nextValue == 1.0) &&
+        _lastAppliedDragValue != nextValue;
+    final exceedsDelta = _lastAppliedDragValue == null ||
+        (nextValue - _lastAppliedDragValue!).abs() >= _dragApplyThreshold;
+
     if (_dragMode == _DragGestureMode.brightness) {
-      unawaited(ref.read(sctvBrightnessAdapterProvider).setBrightness(nextValue));
+      if (exceedsDelta || hitBoundary) {
+        _lastAppliedDragValue = nextValue;
+        unawaited(
+          ref.read(sctvBrightnessAdapterProvider).setBrightness(nextValue),
+        );
+      }
       _showHud(Icons.brightness_6_rounded, '亮度 $percent%', autoClear: false);
     } else {
-      unawaited(ref.read(sctvVolumeAdapterProvider).setVolume(nextValue));
+      if (exceedsDelta || hitBoundary) {
+        _lastAppliedDragValue = nextValue;
+        unawaited(ref.read(sctvVolumeAdapterProvider).setVolume(nextValue));
+      }
       _showHud(
         percent == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
         '音量 $percent%',
@@ -325,12 +361,13 @@ class _SctvVideoPlayerSurfaceState
     if (_dragMode == _DragGestureMode.brightness ||
         _dragMode == _DragGestureMode.volume) {
       _dragMode = _DragGestureMode.none;
+      _lastAppliedDragValue = null;
       _clearHud();
     }
   }
 
   void _handleHorizontalDragStart(DragStartDetails _) {
-    if (!widget.isFullscreen || _isScreenLocked) {
+    if (!widget.isFullscreen || _isScreenLocked || _isScrubbing) {
       return;
     }
     final state = ref.read(sctvPlaybackControllerProvider);
@@ -349,6 +386,7 @@ class _SctvVideoPlayerSurfaceState
   ) {
     if (!widget.isFullscreen ||
         _isScreenLocked ||
+        _isScrubbing ||
         _dragMode != _DragGestureMode.seek) {
       return;
     }
@@ -389,17 +427,17 @@ class _SctvVideoPlayerSurfaceState
       return;
     }
     unawaited(HapticFeedback.selectionClick());
-    setState(() => _isLongPressSpeed = true);
+    _longPressSpeedNotifier.value = true;
     unawaited(
       ref.read(sctvPlaybackControllerProvider.notifier).setTemporarySpeed(2.0),
     );
   }
 
   void _handleLongPressFinish() {
-    if (!_isLongPressSpeed) {
+    if (!_longPressSpeedNotifier.value) {
       return;
     }
-    setState(() => _isLongPressSpeed = false);
+    _longPressSpeedNotifier.value = false;
     unawaited(
       ref.read(sctvPlaybackControllerProvider.notifier).setTemporarySpeed(null),
     );
@@ -413,9 +451,50 @@ class _SctvVideoPlayerSurfaceState
     }
   }
 
+  void _handleScrubStart(double ms) {
+    _autoHideTimer?.cancel();
+    _isScrubbing = true;
+    _scrubValueMsNotifier.value = ms;
+  }
+
+  void _handleScrubUpdate(double ms) {
+    _scrubValueMsNotifier.value = ms;
+  }
+
+  void _handleScrubEnd(double ms) {
+    _isScrubbing = false;
+    _scrubValueMsNotifier.value = null;
+    unawaited(
+      ref
+          .read(sctvPlaybackControllerProvider.notifier)
+          .seekTo(Duration(milliseconds: ms.round())),
+    );
+    _scheduleAutoHide();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(sctvPlaybackControllerProvider);
+    // Select strictly non-ticking playback fields at the surface level so
+    // hidden controls perform zero work on every position/buffer tick. Live
+    // timeline updates are isolated to _PlayerScrubberRow when controls show.
+    final chromeState = ref.watch(
+      sctvPlaybackControllerProvider.select(
+        (s) => (
+          hasError: s.hasError,
+          errorMessage: s.errorMessage,
+          hasNext: s.hasNext,
+          status: s.status,
+          isPipSupported: s.isPipSupported,
+          resumeHint: s.resumeHint,
+          speed: s.speed,
+          qualityBadgeLabel: s.qualityBadgeLabel,
+          autoPlayNext: s.autoPlayNext,
+          title: s.currentItem?.title ?? '',
+          queueLength: s.queue.length,
+          currentIndex: s.currentIndex,
+        ),
+      ),
+    );
     final engine = ref.watch(sctvVideoEngineProvider);
     final controller = ref.read(sctvPlaybackControllerProvider.notifier);
     final isCupertino = isCupertinoPlatform(context);
@@ -440,17 +519,12 @@ class _SctvVideoPlayerSurfaceState
             onVerticalDragEnd:
                 widget.isFullscreen ? _handleVerticalDragEnd : null,
             onHorizontalDragStart:
-                widget.isFullscreen && !_isScrubbing
-                    ? _handleHorizontalDragStart
-                    : null,
-            onHorizontalDragUpdate:
-                widget.isFullscreen && !_isScrubbing
-                    ? (details) => _handleHorizontalDragUpdate(details, width)
-                    : null,
+                widget.isFullscreen ? _handleHorizontalDragStart : null,
+            onHorizontalDragUpdate: widget.isFullscreen
+                ? (details) => _handleHorizontalDragUpdate(details, width)
+                : null,
             onHorizontalDragEnd:
-                widget.isFullscreen && !_isScrubbing
-                    ? _handleHorizontalDragEnd
-                    : null,
+                widget.isFullscreen ? _handleHorizontalDragEnd : null,
             onLongPressStart:
                 widget.isFullscreen ? _handleLongPressStart : null,
             onLongPressEnd: widget.isFullscreen
@@ -477,137 +551,123 @@ class _SctvVideoPlayerSurfaceState
                     child: const SizedBox.expand(),
                   ),
                 ),
-              if (state.hasError)
-                _ErrorOverlay(
-                  message: state.errorMessage ?? '视频加载失败，请重试',
-                  hasNext: state.hasNext,
-                  onRetry: () => unawaited(controller.retryCurrent()),
-                  onNext: () => unawaited(controller.playNext()),
-                )
-              else if (_isScreenLocked && widget.isFullscreen)
-                _LockedControlsOverlay(
-                  visible: _controlsVisible,
-                  onUnlock: () {
-                    setState(() {
-                      _isScreenLocked = false;
-                      _controlsVisible = true;
-                    });
-                    _scheduleAutoHide();
-                  },
-                )
-              else if (_controlsVisible)
-                widget.isFullscreen
-                    ? _LandscapeOverlay(
-                        state: state,
-                        isCupertino: isCupertino,
-                        isScrubbing: _isScrubbing,
-                        scrubValueMs: _scrubValueMs,
-                        onBackToPortrait: widget.onToggleFullscreen,
-                        onDownloadCurrent: widget.onDownloadCurrent,
-                        onToggleLock: () {
-                          setState(() {
-                            _isScreenLocked = true;
-                            _controlsVisible = true;
-                          });
-                        },
-                        onTogglePlayPause: () =>
-                            unawaited(controller.togglePlayPause()),
-                        onNext: () => unawaited(controller.playNext()),
-                        onToggleAutoPlayNext: () => unawaited(
-                          controller.setAutoPlayNext(!state.autoPlayNext),
-                        ),
-                        onOpenQualityDrawer: () => unawaited(
-                          _openFullscreenDrawer(
-                            () => showFullscreenQualityDrawer(context),
+                if (chromeState.hasError)
+                  _ErrorOverlay(
+                    message: chromeState.errorMessage ?? '视频加载失败，请重试',
+                    hasNext: chromeState.hasNext,
+                    onRetry: () => unawaited(controller.retryCurrent()),
+                    onNext: () => unawaited(controller.playNext()),
+                  )
+                else if (_isScreenLocked && widget.isFullscreen)
+                  _LockedControlsOverlay(
+                    visible: _controlsVisible,
+                    onUnlock: () {
+                      setState(() {
+                        _isScreenLocked = false;
+                        _controlsVisible = true;
+                      });
+                      _scheduleAutoHide();
+                    },
+                  )
+                else if (_controlsVisible)
+                  widget.isFullscreen
+                      ? _LandscapeOverlay(
+                          status: chromeState.status,
+                          title: chromeState.title,
+                          queueLength: chromeState.queueLength,
+                          currentIndex: chromeState.currentIndex,
+                          hasNext: chromeState.hasNext,
+                          autoPlayNext: chromeState.autoPlayNext,
+                          qualityBadgeLabel: chromeState.qualityBadgeLabel,
+                          speed: chromeState.speed,
+                          isCupertino: isCupertino,
+                          scrubValueMsNotifier: _scrubValueMsNotifier,
+                          onBackToPortrait: widget.onToggleFullscreen,
+                          onDownloadCurrent: widget.onDownloadCurrent,
+                          onToggleLock: () {
+                            setState(() {
+                              _isScreenLocked = true;
+                              _controlsVisible = true;
+                            });
+                          },
+                          onTogglePlayPause: () =>
+                              unawaited(controller.togglePlayPause()),
+                          onNext: () => unawaited(controller.playNext()),
+                          onToggleAutoPlayNext: () => unawaited(
+                            controller.setAutoPlayNext(!chromeState.autoPlayNext),
                           ),
-                        ),
-                        onOpenSpeedDrawer: () => unawaited(
-                          _openFullscreenDrawer(
-                            () => showFullscreenSpeedDrawer(context),
+                          onOpenQualityDrawer: () => unawaited(
+                            _openFullscreenDrawer(
+                              () => showFullscreenQualityDrawer(context),
+                            ),
                           ),
+                          onOpenSpeedDrawer: () => unawaited(
+                            _openFullscreenDrawer(
+                              () => showFullscreenSpeedDrawer(context),
+                            ),
+                          ),
+                          onOpenEpisodesDrawer: widget.onOpenEpisodesDrawer,
+                          onScrubStart: _handleScrubStart,
+                          onScrubUpdate: _handleScrubUpdate,
+                          onScrubEnd: _handleScrubEnd,
+                          onExitFullscreen: widget.onToggleFullscreen,
+                        )
+                      : _PortraitOverlay(
+                          status: chromeState.status,
+                          isPipSupported: chromeState.isPipSupported,
+                          isCupertino: isCupertino,
+                          scrubValueMsNotifier: _scrubValueMsNotifier,
+                          onBack: widget.onBack,
+                          onEnterPip: () =>
+                              unawaited(controller.enterPictureInPicture()),
+                          onOpenSettings: () =>
+                              unawaited(showPlaybackSettingsSheet(context)),
+                          onTogglePlayPause: () =>
+                              unawaited(controller.togglePlayPause()),
+                          onScrubStart: _handleScrubStart,
+                          onScrubUpdate: _handleScrubUpdate,
+                          onScrubEnd: _handleScrubEnd,
+                          onEnterFullscreen: widget.onToggleFullscreen,
                         ),
-                        onOpenEpisodesDrawer: widget.onOpenEpisodesDrawer,
-                        onScrubStart: (ms) {
-                          _autoHideTimer?.cancel();
-                          setState(() {
-                            _isScrubbing = true;
-                            _scrubValueMs = ms;
-                          });
-                        },
-                        onScrubUpdate: (ms) =>
-                            setState(() => _scrubValueMs = ms),
-                        onScrubEnd: (ms) {
-                          setState(() {
-                            _isScrubbing = false;
-                            _scrubValueMs = null;
-                          });
-                          unawaited(
-                            controller.seekTo(
-                              Duration(milliseconds: ms.round()),
-                            ),
-                          );
-                          _scheduleAutoHide();
-                        },
-                        onExitFullscreen: widget.onToggleFullscreen,
-                      )
-                    : _PortraitOverlay(
-                        state: state,
-                        isCupertino: isCupertino,
-                        isScrubbing: _isScrubbing,
-                        scrubValueMs: _scrubValueMs,
-                        onBack: widget.onBack,
-                        onEnterPip: () =>
-                            unawaited(controller.enterPictureInPicture()),
-                        onOpenSettings: () =>
-                            unawaited(showPlaybackSettingsSheet(context)),
-                        onTogglePlayPause: () =>
-                            unawaited(controller.togglePlayPause()),
-                        onScrubStart: (ms) {
-                          _autoHideTimer?.cancel();
-                          setState(() {
-                            _isScrubbing = true;
-                            _scrubValueMs = ms;
-                          });
-                        },
-                        onScrubUpdate: (ms) =>
-                            setState(() => _scrubValueMs = ms),
-                        onScrubEnd: (ms) {
-                          setState(() {
-                            _isScrubbing = false;
-                            _scrubValueMs = null;
-                          });
-                          unawaited(
-                            controller.seekTo(
-                              Duration(milliseconds: ms.round()),
-                            ),
-                          );
-                          _scheduleAutoHide();
-                        },
-                        onEnterFullscreen: widget.onToggleFullscreen,
-                      ),
-              if (state.resumeHint != null && !state.hasError)
-                Positioned(
-                  left: 12,
-                  bottom: widget.isFullscreen ? 66 : 46,
-                  child: _ResumeHintBanner(
-                    hint: state.resumeHint!,
-                    onRestart: () =>
-                        unawaited(controller.restartFromBeginning()),
-                    onDismiss: controller.dismissResumeHint,
+                if (chromeState.resumeHint != null && !chromeState.hasError)
+                  Positioned(
+                    left: 12,
+                    bottom: widget.isFullscreen ? 66 : 46,
+                    child: _ResumeHintBanner(
+                      hint: chromeState.resumeHint!,
+                      onRestart: () =>
+                          unawaited(controller.restartFromBeginning()),
+                      onDismiss: controller.dismissResumeHint,
+                    ),
                   ),
-                ),
-              if (_isLongPressSpeed)
-                const Positioned(
+                Positioned(
                   top: 18,
                   left: 0,
                   right: 0,
-                  child: Center(child: _FastSpeedPill()),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _longPressSpeedNotifier,
+                    builder: (context, isFastSpeed, _) {
+                      if (!isFastSpeed) {
+                        return const SizedBox.shrink();
+                      }
+                      return const Center(child: _FastSpeedPill());
+                    },
+                  ),
                 ),
-              if (_hudText != null && _hudIcon != null)
-                Center(
-                  child: _GestureHudPill(
-                    icon: _hudIcon!,
-                    label: _hudText!,
+                IgnorePointer(
+                  child: Center(
+                    child: ValueListenableBuilder<({IconData icon, String label})?>(
+                      valueListenable: _hudNotifier,
+                      builder: (context, hud, _) {
+                        if (hud == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return _GestureHudPill(
+                          icon: hud.icon,
+                          label: hud.label,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -621,10 +681,10 @@ class _SctvVideoPlayerSurfaceState
 
 class _PortraitOverlay extends StatelessWidget {
   const _PortraitOverlay({
-    required this.state,
+    required this.status,
+    required this.isPipSupported,
     required this.isCupertino,
-    required this.isScrubbing,
-    required this.scrubValueMs,
+    required this.scrubValueMsNotifier,
     required this.onBack,
     required this.onEnterPip,
     required this.onOpenSettings,
@@ -635,10 +695,10 @@ class _PortraitOverlay extends StatelessWidget {
     required this.onEnterFullscreen,
   });
 
-  final SctvPlaybackState state;
+  final SctvPlaybackStatus status;
+  final bool isPipSupported;
   final bool isCupertino;
-  final bool isScrubbing;
-  final double? scrubValueMs;
+  final ValueNotifier<double?> scrubValueMsNotifier;
   final VoidCallback onBack;
   final VoidCallback onEnterPip;
   final VoidCallback onOpenSettings;
@@ -651,9 +711,6 @@ class _PortraitOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topSafe = MediaQuery.paddingOf(context).top;
-    final effectivePos = isScrubbing && scrubValueMs != null
-        ? Duration(milliseconds: scrubValueMs!.round())
-        : state.position;
 
     return Stack(
       fit: StackFit.expand,
@@ -706,7 +763,7 @@ class _PortraitOverlay extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (state.isPipSupported)
+              if (isPipSupported)
                 IconButton(
                   key: const ValueKey<String>('player-pip-button'),
                   color: Colors.white,
@@ -729,7 +786,7 @@ class _PortraitOverlay extends StatelessWidget {
         ),
         Center(
           child: _CenterPlayButton(
-            status: state.status,
+            status: status,
             onPressed: onTogglePlayPause,
           ),
         ),
@@ -739,33 +796,13 @@ class _PortraitOverlay extends StatelessWidget {
           bottom: 4,
           child: Row(
             children: <Widget>[
-              Text(
-                formatPlaybackDuration(effectivePos),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 8),
               Expanded(
-                child: _CompactScrubber(
-                  position: effectivePos,
-                  duration: state.duration,
+                child: _PlayerScrubberRow(
+                  scrubValueMsNotifier: scrubValueMsNotifier,
                   onScrubStart: onScrubStart,
                   onScrubUpdate: onScrubUpdate,
                   onScrubEnd: onScrubEnd,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                formatPlaybackDuration(state.duration),
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                  boldTimestamps: true,
                 ),
               ),
               const SizedBox(width: 4),
@@ -792,10 +829,16 @@ class _PortraitOverlay extends StatelessWidget {
 
 class _LandscapeOverlay extends StatelessWidget {
   const _LandscapeOverlay({
-    required this.state,
+    required this.status,
+    required this.title,
+    required this.queueLength,
+    required this.currentIndex,
+    required this.hasNext,
+    required this.autoPlayNext,
+    required this.qualityBadgeLabel,
+    required this.speed,
     required this.isCupertino,
-    required this.isScrubbing,
-    required this.scrubValueMs,
+    required this.scrubValueMsNotifier,
     required this.onBackToPortrait,
     required this.onDownloadCurrent,
     required this.onToggleLock,
@@ -811,10 +854,16 @@ class _LandscapeOverlay extends StatelessWidget {
     required this.onExitFullscreen,
   });
 
-  final SctvPlaybackState state;
+  final SctvPlaybackStatus status;
+  final String title;
+  final int queueLength;
+  final int currentIndex;
+  final bool hasNext;
+  final bool autoPlayNext;
+  final String qualityBadgeLabel;
+  final double speed;
   final bool isCupertino;
-  final bool isScrubbing;
-  final double? scrubValueMs;
+  final ValueNotifier<double?> scrubValueMsNotifier;
   final VoidCallback onBackToPortrait;
   final VoidCallback? onDownloadCurrent;
   final VoidCallback onToggleLock;
@@ -831,13 +880,8 @@ class _LandscapeOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectivePos = isScrubbing && scrubValueMs != null
-        ? Duration(milliseconds: scrubValueMs!.round())
-        : state.position;
-    final title = state.currentItem?.title ?? '';
-    final indexBadge = state.queue.isNotEmpty && state.currentIndex >= 0
-        ? '${state.currentIndex + 1}/${state.queue.length}'
-        : '';
+    final indexBadge =
+        queueLength > 0 && currentIndex >= 0 ? '${currentIndex + 1}/$queueLength' : '';
 
     return Stack(
       fit: StackFit.expand,
@@ -921,7 +965,7 @@ class _LandscapeOverlay extends StatelessWidget {
         ),
         Center(
           child: _CenterPlayButton(
-            status: state.status,
+            status: status,
             onPressed: onTogglePlayPause,
           ),
         ),
@@ -934,40 +978,12 @@ class _LandscapeOverlay extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Text(
-                      formatPlaybackDuration(effectivePos),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontFeatures: <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _CompactScrubber(
-                        position: effectivePos,
-                        duration: state.duration,
-                        onScrubStart: onScrubStart,
-                        onScrubUpdate: onScrubUpdate,
-                        onScrubEnd: onScrubEnd,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      formatPlaybackDuration(state.duration),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11.5,
-                        fontFeatures: <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                  ],
+                _PlayerScrubberRow(
+                  scrubValueMsNotifier: scrubValueMsNotifier,
+                  onScrubStart: onScrubStart,
+                  onScrubUpdate: onScrubUpdate,
+                  onScrubEnd: onScrubEnd,
+                  boldTimestamps: false,
                 ),
                 const SizedBox(height: 2),
                 Row(
@@ -980,7 +996,7 @@ class _LandscapeOverlay extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            if (state.hasNext)
+                            if (hasNext)
                               IconButton(
                                 color: Colors.white,
                                 tooltip: '下一集',
@@ -991,10 +1007,10 @@ class _LandscapeOverlay extends StatelessWidget {
                                 ),
                               ),
                             _LandscapeTextAction(
-                              label: state.autoPlayNext
+                              label: autoPlayNext
                                   ? '自动连播: 开'
                                   : '自动连播: 关',
-                              highlighted: state.autoPlayNext,
+                              highlighted: autoPlayNext,
                               onTap: onToggleAutoPlayNext,
                             ),
                           ],
@@ -1006,7 +1022,7 @@ class _LandscapeOverlay extends StatelessWidget {
                       key: const ValueKey<String>(
                         'player-landscape-quality-button',
                       ),
-                      label: state.qualityBadgeLabel,
+                      label: qualityBadgeLabel,
                       onTap: onOpenQualityDrawer,
                     ),
                     const SizedBox(width: 8),
@@ -1014,7 +1030,7 @@ class _LandscapeOverlay extends StatelessWidget {
                       key: const ValueKey<String>(
                         'player-landscape-speed-button',
                       ),
-                      label: '${state.speed}x',
+                      label: '${speed}x',
                       onTap: onOpenSpeedDrawer,
                     ),
                     if (onOpenEpisodesDrawer != null) ...<Widget>[
@@ -1039,6 +1055,86 @@ class _LandscapeOverlay extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Dedicated timeline widget isolating `position`, `bufferedPosition`, and
+/// `duration` ticks (plus local scrub previews) from the rest of the player
+/// chrome. Mounted only while playback controls are visible.
+class _PlayerScrubberRow extends ConsumerWidget {
+  const _PlayerScrubberRow({
+    required this.scrubValueMsNotifier,
+    required this.onScrubStart,
+    required this.onScrubUpdate,
+    required this.onScrubEnd,
+    required this.boldTimestamps,
+  });
+
+  final ValueNotifier<double?> scrubValueMsNotifier;
+  final ValueChanged<double> onScrubStart;
+  final ValueChanged<double> onScrubUpdate;
+  final ValueChanged<double> onScrubEnd;
+  final bool boldTimestamps;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timeline = ref.watch(
+      sctvPlaybackControllerProvider.select(
+        (s) => (
+          position: s.position,
+          bufferedPosition: s.bufferedPosition,
+          duration: s.duration,
+        ),
+      ),
+    );
+    final weight = boldTimestamps ? FontWeight.w500 : null;
+
+    return ValueListenableBuilder<double?>(
+      valueListenable: scrubValueMsNotifier,
+      builder: (context, scrubMs, _) {
+        final effectivePos = scrubMs != null
+            ? Duration(milliseconds: scrubMs.round())
+            : timeline.position;
+
+        return Row(
+          children: <Widget>[
+            Text(
+              formatPlaybackDuration(effectivePos),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: weight,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CompactScrubber(
+                position: effectivePos,
+                duration: timeline.duration,
+                onScrubStart: onScrubStart,
+                onScrubUpdate: onScrubUpdate,
+                onScrubEnd: onScrubEnd,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              formatPlaybackDuration(timeline.duration),
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 11.5,
+                fontWeight: weight,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

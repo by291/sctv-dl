@@ -440,6 +440,64 @@ void main() {
         expect(find.byType(SpotlightCarousel), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'SpotlightCarousel pauses auto-advance timer while TickerMode is disabled',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        addTearDown(() => _resetViewport(tester));
+        _setViewport(tester, const Size(412, 915));
+
+        final tickerEnabled = ValueNotifier<bool>(false);
+        addTearDown(tickerEnabled.dispose);
+        final entries = List<SpotlightEntry>.generate(
+          3,
+          (i) => SpotlightEntry(
+            programmeId: '${3000 + i}',
+            programmeName: '节目$i',
+            coverUrl: null,
+            dateId: 'd-$i',
+            broadcastDate: '2026-12-26',
+            videoId: 'v-$i',
+            headline: '头条$i',
+            isPinned: i == 0,
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: tickerEnabled,
+                builder: (context, enabled, _) => TickerMode(
+                  enabled: enabled,
+                  child: SpotlightCarousel(
+                    entries: entries,
+                    autoAdvanceInterval: const Duration(milliseconds: 600),
+                    onTapEntry: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final pageView = tester.widget<PageView>(find.byType(PageView));
+        final initialPage = pageView.controller!.page!.round();
+
+        // Advance well past autoAdvanceInterval while offscreen -> page stays still.
+        await tester.pump(const Duration(seconds: 2));
+        expect(pageView.controller!.page!.round(), equals(initialPage));
+
+        // Re-enabling TickerMode resumes automatic advancement.
+        tickerEnabled.value = true;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(pageView.controller!.page!.round(), greaterThan(initialPage));
+      },
+    );
   });
 }
 

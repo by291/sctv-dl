@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gal/gal.dart';
@@ -48,6 +50,82 @@ final downloadsListProvider =
   return ref.watch(downloadRepositoryProvider).watchAll();
 });
 
+/// Single-pass partition of [downloadsListProvider] into active vs completed
+/// task lists so UI selectors avoid scanning the task list multiple times per
+/// frame and completed-tab views stay completely idle during active transfer
+/// progress ticks.
+final downloadsPartitionedProvider = Provider.autoDispose<
+    AsyncValue<
+        ({
+          List<DownloadTaskRecord> active,
+          List<DownloadTaskRecord> completed,
+        })>>((ref) {
+  return ref.watch(downloadsListProvider).whenData((tasks) {
+    final active = <DownloadTaskRecord>[];
+    final completed = <DownloadTaskRecord>[];
+    for (final task in tasks) {
+      if (task.status == DownloadStatus.completed) {
+        completed.add(task);
+      } else {
+        active.add(task);
+      }
+    }
+    return (
+      active: List<DownloadTaskRecord>.unmodifiable(active),
+      completed: List<DownloadTaskRecord>.unmodifiable(completed),
+    );
+  });
+});
+
+@immutable
+final class _DownloadsViewModel {
+  const _DownloadsViewModel.loading()
+      : isLoading = true,
+        hasError = false,
+        activeCount = 0,
+        completedCount = 0,
+        visibleTasks = const <DownloadTaskRecord>[];
+
+  const _DownloadsViewModel.error()
+      : isLoading = false,
+        hasError = true,
+        activeCount = 0,
+        completedCount = 0,
+        visibleTasks = const <DownloadTaskRecord>[];
+
+  const _DownloadsViewModel.data({
+    required this.activeCount,
+    required this.completedCount,
+    required this.visibleTasks,
+  })  : isLoading = false,
+        hasError = false;
+
+  final bool isLoading;
+  final bool hasError;
+  final int activeCount;
+  final int completedCount;
+  final List<DownloadTaskRecord> visibleTasks;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _DownloadsViewModel &&
+          other.isLoading == isLoading &&
+          other.hasError == hasError &&
+          other.activeCount == activeCount &&
+          other.completedCount == completedCount &&
+          listEquals(other.visibleTasks, visibleTasks);
+
+  @override
+  int get hashCode => Object.hash(
+        isLoading,
+        hasError,
+        activeCount,
+        completedCount,
+        Object.hashAll(visibleTasks),
+      );
+}
+
 /// Offline downloads manager (`下载`) with adaptive segmented switching between
 /// `正在下载` and `已完成`, queue controls, share / iOS Save-to-Photos actions,
 /// and resilient verification of externally removed local files.
@@ -61,6 +139,10 @@ class DownloadsScreen extends ConsumerStatefulWidget {
 
 class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     with WidgetsBindingObserver {
+  // Bound concurrent filesystem stat calls during completed-list verification
+  // so large libraries avoid bursting dozens of parallel I/O tasks at once.
+  static const int _fileCheckConcurrency = 6;
+
   DownloadsTab _selectedTab = DownloadsTab.active;
 
   // Monotonic generation token so invalidations (resume/refresh) cleanly
@@ -68,15 +150,31 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   int _verificationEpoch = 0;
   final Map<String, bool> _fileExistsCache = <String, bool>{};
   final Map<String, String> _verifiedOrInFlightKey = <String, String>{};
+  late final ProviderSubscription<AsyncValue<List<DownloadTaskRecord>>>
+      _tasksSubscription;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Drive file-existence checks from a Riverpod listener rather than calling
+    // _scheduleFileChecks inside build() on every rebuild.
+    _tasksSubscription =
+        ref.listenManual<AsyncValue<List<DownloadTaskRecord>>>(
+      downloadsListProvider,
+      (_, next) {
+        final tasks = next.value;
+        if (tasks != null) {
+          _scheduleFileChecks(tasks);
+        }
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
+    _tasksSubscription.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -106,7 +204,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
   void _scheduleFileChecks(List<DownloadTaskRecord> tasks) {
     final activeCompletedIds = <String>{};
-    final downloadRepo = ref.read(downloadRepositoryProvider);
+    final pending = <(DownloadTaskRecord task, String key)>[];
 
     for (final task in tasks) {
       if (task.status != DownloadStatus.completed) {
@@ -119,33 +217,61 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       }
 
       _verifiedOrInFlightKey[task.contentId] = key;
-
-      unawaited(
-        downloadRepo.verifyLocalFileExists(task).then((exists) {
-          if (!mounted || _verifiedOrInFlightKey[task.contentId] != key) {
-            return;
-          }
-          if (_fileExistsCache[task.contentId] != exists) {
-            setState(() {
-              _fileExistsCache[task.contentId] = exists;
-            });
-          }
-        }).catchError((Object _) {
-          if (!mounted || _verifiedOrInFlightKey[task.contentId] != key) {
-            return;
-          }
-          if (_fileExistsCache[task.contentId] != false) {
-            setState(() {
-              _fileExistsCache[task.contentId] = false;
-            });
-          }
-        }),
-      );
+      pending.add((task, key));
     }
 
     _fileExistsCache.removeWhere((id, _) => !activeCompletedIds.contains(id));
     _verifiedOrInFlightKey
         .removeWhere((id, _) => !activeCompletedIds.contains(id));
+
+    if (pending.isNotEmpty) {
+      unawaited(_verifyPendingBatch(pending));
+    }
+  }
+
+  /// Verifies [pending] completed files with bounded concurrency and batches
+  /// all discovered availability changes into a single [setState] per pass.
+  Future<void> _verifyPendingBatch(
+    List<(DownloadTaskRecord task, String key)> pending,
+  ) async {
+    final downloadRepo = ref.read(downloadRepositoryProvider);
+    var anyChanged = false;
+
+    for (var i = 0; i < pending.length; i += _fileCheckConcurrency) {
+      final end = math.min(i + _fileCheckConcurrency, pending.length);
+      final chunk = pending.sublist(i, end);
+
+      final results = await Future.wait<(String id, String key, bool exists)>(
+        chunk.map((item) async {
+          final (task, key) = item;
+          bool exists;
+          try {
+            exists = await downloadRepo.verifyLocalFileExists(task);
+          } catch (_) {
+            exists = false;
+          }
+          return (task.contentId, key, exists);
+        }),
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      for (final (id, key, exists) in results) {
+        if (_verifiedOrInFlightKey[id] != key) {
+          continue;
+        }
+        if (_fileExistsCache[id] != exists) {
+          _fileExistsCache[id] = exists;
+          anyChanged = true;
+        }
+      }
+    }
+
+    if (mounted && anyChanged) {
+      setState(() {});
+    }
   }
 
   String? _resolveReadablePath(DownloadTaskRecord task) {
@@ -248,69 +374,58 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final tasksAsync = ref.watch(downloadsListProvider);
-
-    final allTasks = tasksAsync.value;
-    if (allTasks != null) {
-      _scheduleFileChecks(allTasks);
-    }
-
-    final activeCount = allTasks
-            ?.where((task) => task.status != DownloadStatus.completed)
-            .length ??
-        0;
-    final completedCount = allTasks
-            ?.where((task) => task.status == DownloadStatus.completed)
-            .length ??
-        0;
+    final viewModel = ref.watch(
+      downloadsPartitionedProvider.select((asyncPartitioned) {
+        return asyncPartitioned.when(
+          loading: () => const _DownloadsViewModel.loading(),
+          error: (_, _) => const _DownloadsViewModel.error(),
+          data: (partitioned) => _DownloadsViewModel.data(
+            activeCount: partitioned.active.length,
+            completedCount: partitioned.completed.length,
+            visibleTasks: _selectedTab == DownloadsTab.active
+                ? partitioned.active
+                : partitioned.completed,
+          ),
+        );
+      }),
+    );
 
     return Scaffold(
       body: Column(
         children: <Widget>[
           _DownloadsHeader(
             selectedTab: _selectedTab,
-            activeCount: activeCount,
-            completedCount: completedCount,
+            activeCount: viewModel.activeCount,
+            completedCount: viewModel.completedCount,
             onTabChanged: (tab) => setState(() => _selectedTab = tab),
             onRefresh: _invalidateAndRecheckCompleted,
           ),
           Expanded(
-            child: tasksAsync.when(
-              loading: () => Center(
-                child: isCupertinoPlatform(context)
-                    ? const CupertinoActivityIndicator()
-                    : const CircularProgressIndicator(),
-              ),
-              error: (_, _) => StateMessageView(
-                icon: isCupertinoPlatform(context)
-                    ? CupertinoIcons.exclamationmark_circle
-                    : Icons.error_outline_rounded,
-                title: '无法加载下载列表',
-                message: '请稍后重试。',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(downloadsListProvider),
-              ),
-              data: (tasks) {
-                final activeTasks = tasks
-                    .where((task) => task.status != DownloadStatus.completed)
-                    .toList(growable: false);
-                final completedTasks = tasks
-                    .where((task) => task.status == DownloadStatus.completed)
-                    .toList(growable: false);
-
-                if (_selectedTab == DownloadsTab.active) {
-                  return _buildActiveList(
-                    context: context,
-                    tasks: activeTasks,
-                  );
-                }
-
-                return _buildCompletedList(
-                  context: context,
-                  tasks: completedTasks,
-                );
-              },
-            ),
+            child: viewModel.isLoading
+                ? Center(
+                    child: isCupertinoPlatform(context)
+                        ? const CupertinoActivityIndicator()
+                        : const CircularProgressIndicator(),
+                  )
+                : viewModel.hasError
+                    ? StateMessageView(
+                        icon: isCupertinoPlatform(context)
+                            ? CupertinoIcons.exclamationmark_circle
+                            : Icons.error_outline_rounded,
+                        title: '无法加载下载列表',
+                        message: '请稍后重试。',
+                        actionLabel: '重试',
+                        onAction: () => ref.invalidate(downloadsListProvider),
+                      )
+                    : _selectedTab == DownloadsTab.active
+                        ? _buildActiveList(
+                            context: context,
+                            tasks: viewModel.visibleTasks,
+                          )
+                        : _buildCompletedList(
+                            context: context,
+                            tasks: viewModel.visibleTasks,
+                          ),
           ),
         ],
       ),
@@ -400,34 +515,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     return AdaptiveRefreshScrollView(
       onRefresh: () async {
         final refreshEpoch = ++_verificationEpoch;
-        final repo = ref.read(downloadRepositoryProvider);
         // Register every task key synchronously before awaiting so any rebuild
         // mid-refresh does not kick off a duplicate verification pass.
-        final taskKeys = <String, String>{};
+        final pending = <(DownloadTaskRecord task, String key)>[];
         for (final task in tasks) {
           final key = _buildCheckKey(task, refreshEpoch);
-          taskKeys[task.contentId] = key;
           _verifiedOrInFlightKey[task.contentId] = key;
+          pending.add((task, key));
         }
-
-        for (final task in tasks) {
-          final key = taskKeys[task.contentId]!;
-          bool exists;
-          try {
-            exists = await repo.verifyLocalFileExists(task);
-          } catch (_) {
-            exists = false;
-          }
-          if (!mounted) {
-            return;
-          }
-          if (_verifiedOrInFlightKey[task.contentId] == key) {
-            _fileExistsCache[task.contentId] = exists;
-          }
-        }
-        if (mounted) {
-          setState(() {});
-        }
+        await _verifyPendingBatch(pending);
       },
       slivers: <Widget>[
         SliverPadding(

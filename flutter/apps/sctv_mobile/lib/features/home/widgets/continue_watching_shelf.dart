@@ -1,24 +1,45 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
+import '../home_controller.dart';
+
+/// Value-equal wrapper around the top-6 watch history slice so Riverpod's
+/// `.select(...)` skips rebuilds when entries outside the visible shelf change.
+@immutable
+final class _TopHistorySlice {
+  const _TopHistorySlice(this.entries);
+
+  final List<WatchHistoryEntry> entries;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _TopHistorySlice && listEquals(entries, other.entries);
+
+  @override
+  int get hashCode => Object.hashAll(entries);
+}
+
 /// Horizontal shelf displaying up to 6 recent watch history entries with
 /// inline crimson progress bars and a trailing `全部 ›` navigation link.
-class ContinueWatchingShelf extends StatelessWidget {
+///
+/// Subscribes directly to the top-6 slice of [homeWatchHistoryProvider] so
+/// periodic 5-second watch-history writes remain isolated to this shelf rather
+/// than waking the full `HomeScreen` tree.
+class ContinueWatchingShelf extends ConsumerWidget {
   /// Maximum number of recent items rendered in the horizontal shelf.
   static const int maxVisibleItems = 6;
 
   /// Creates a [ContinueWatchingShelf].
   const ContinueWatchingShelf({
     super.key,
-    required this.entries,
     required this.onTapEntry,
     required this.onTapSeeAll,
   });
-
-  /// Watch history ordered most-recently-updated first.
-  final List<WatchHistoryEntry> entries;
 
   /// Invoked when the user taps a resume card.
   final ValueChanged<WatchHistoryEntry> onTapEntry;
@@ -27,17 +48,34 @@ class ContinueWatchingShelf extends StatelessWidget {
   final VoidCallback onTapSeeAll;
 
   @override
-  Widget build(BuildContext context) {
-    if (entries.isEmpty) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final slice = ref.watch(
+      homeWatchHistoryProvider.select((asyncHistory) {
+        final entries = asyncHistory.value;
+        if (entries == null || entries.isEmpty) {
+          return const _TopHistorySlice(<WatchHistoryEntry>[]);
+        }
+        return _TopHistorySlice(
+          entries.take(maxVisibleItems).toList(growable: false),
+        );
+      }),
+    );
+    final visible = slice.entries;
+    if (visible.isEmpty) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isCupertino = isCupertinoPlatform(context);
-    final visible = entries.take(maxVisibleItems).toList(growable: false);
     final cardWidth = MediaQuery.sizeOf(context).width >= 600 ? 240.0 : 216.0;
     final posterHeight = cardWidth * 9 / 16;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final posterCacheWidth = SctvPosterImage.resolveMemCacheWidth(
+      logicalWidth: cardWidth,
+      devicePixelRatio: dpr,
+      maxWidth: 480,
+    );
     final textScale =
         MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.45);
     final shelfHeight = posterHeight + (56.0 * textScale);
@@ -97,6 +135,7 @@ class ContinueWatchingShelf extends StatelessWidget {
                   key: ValueKey<String>('continue-card-${entry.contentId}'),
                   entry: entry,
                   posterHeight: posterHeight,
+                  posterCacheWidth: posterCacheWidth,
                   onTap: () => onTapEntry(entry),
                 ),
               );
@@ -113,11 +152,13 @@ class _ContinueWatchingCard extends StatelessWidget {
     super.key,
     required this.entry,
     required this.posterHeight,
+    required this.posterCacheWidth,
     required this.onTap,
   });
 
   final WatchHistoryEntry entry;
   final double posterHeight;
+  final int posterCacheWidth;
   final VoidCallback onTap;
 
   @override
@@ -157,6 +198,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                     fallbackSeed: entry.programmeId,
                     fallbackLabel: entry.programmeName,
                     fit: BoxFit.cover,
+                    memCacheWidth: posterCacheWidth,
                   ),
                   const Positioned(
                     left: 0,

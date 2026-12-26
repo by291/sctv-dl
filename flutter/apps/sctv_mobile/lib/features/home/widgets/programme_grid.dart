@@ -69,6 +69,12 @@ class ProgrammeGrid extends StatelessWidget {
                 ((availableWidth - (columns - 1) * crossAxisSpacing) / columns)
                     .clamp(80.0, double.infinity);
             final posterHeight = tileWidth * 9 / 16;
+            final dpr = MediaQuery.devicePixelRatioOf(context);
+            final posterCacheWidth = SctvPosterImage.resolveMemCacheWidth(
+              logicalWidth: tileWidth,
+              devicePixelRatio: dpr,
+              maxWidth: 480,
+            );
             final textScale =
                 MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5);
             final mainAxisExtent = posterHeight + (32.0 * textScale);
@@ -90,6 +96,7 @@ class ProgrammeGrid extends StatelessWidget {
                       key: ValueKey<String>('programme-card-${programme.id}'),
                       programme: programme,
                       posterHeight: posterHeight,
+                      posterCacheWidth: posterCacheWidth,
                       isPinned: isPinned,
                       onTap: () => onTapProgramme(programme),
                       onTogglePin: () => onTogglePin(programme),
@@ -111,6 +118,7 @@ class _ProgrammeCard extends StatelessWidget {
     super.key,
     required this.programme,
     required this.posterHeight,
+    required this.posterCacheWidth,
     required this.isPinned,
     required this.onTap,
     required this.onTogglePin,
@@ -118,6 +126,7 @@ class _ProgrammeCard extends StatelessWidget {
 
   final Programme programme;
   final double posterHeight;
+  final int posterCacheWidth;
   final bool isPinned;
   final VoidCallback onTap;
   final VoidCallback onTogglePin;
@@ -150,6 +159,7 @@ class _ProgrammeCard extends StatelessWidget {
                     fallbackSeed: programme.id,
                     fallbackLabel: programme.name,
                     fit: BoxFit.cover,
+                    memCacheWidth: posterCacheWidth,
                   ),
                   Positioned(
                     top: 0,

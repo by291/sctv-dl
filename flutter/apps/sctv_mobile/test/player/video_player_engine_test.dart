@@ -292,6 +292,50 @@ void main() {
         expect(factory.createdHandles.single.disposed, isFalse);
       },
     );
+
+    testWidgets(
+      'VideoPlayerViewHost skips widget rebuilds on position ticks and rebuilds on video size change',
+      (tester) async {
+        final factory = _FakeVideoPlayerHandleFactory(
+          initialSize: const Size(1280, 720),
+        );
+        final engine = VideoPlayerEngine(
+          handleFactory: factory,
+          pipAdapter: _FakePipAdapter(supported: false),
+        );
+        addTearDown(engine.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(builder: engine.buildView),
+            ),
+          ),
+        );
+
+        await engine.loadNetwork(
+          url: 'https://fscgc.scgchc.com/ticks.mp4',
+          headers: const <String, String>{},
+        );
+        await tester.pump();
+
+        final handle = factory.createdHandles.single;
+        final buildsAfterInit = handle.buildVideoWidgetCalls;
+        expect(buildsAfterInit, greaterThan(0));
+
+        // Simulate 10 playback position/buffer ticks without size changes.
+        for (var sec = 1; sec <= 10; sec++) {
+          handle.emitTick(Duration(seconds: sec));
+          await tester.pump();
+        }
+        expect(handle.buildVideoWidgetCalls, equals(buildsAfterInit));
+
+        // Changing video dimensions updates the layout host cleanly.
+        handle.emitSizeChange(const Size(1920, 1080));
+        await tester.pump();
+        expect(handle.buildVideoWidgetCalls, greaterThan(buildsAfterInit));
+      },
+    );
   });
 }
 
@@ -403,8 +447,20 @@ class _FakeVideoPlayerHandle implements VideoPlayerEngineHandle {
   bool disposed = false;
   int playCalls = 0;
   int pauseCalls = 0;
+  int buildVideoWidgetCalls = 0;
   final List<Duration> seekHistory = <Duration>[];
   final List<double> speedHistory = <double>[];
+
+  void emitTick(Duration position) {
+    _notifier.value = _notifier.value.copyWith(
+      isPlaying: true,
+      position: position,
+    );
+  }
+
+  void emitSizeChange(Size nextSize) {
+    _notifier.value = _notifier.value.copyWith(size: nextSize);
+  }
 
   @override
   ValueListenable<VideoPlayerValue> get valueListenable => _notifier;
@@ -459,7 +515,10 @@ class _FakeVideoPlayerHandle implements VideoPlayerEngineHandle {
   }
 
   @override
-  Widget buildVideoWidget() => SizedBox.expand(key: ValueKey<int>(id));
+  Widget buildVideoWidget() {
+    buildVideoWidgetCalls++;
+    return SizedBox.expand(key: ValueKey<int>(id));
+  }
 
   @override
   Future<void> dispose() async {

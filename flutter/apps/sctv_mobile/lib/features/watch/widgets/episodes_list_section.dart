@@ -1,24 +1,24 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
 import '../watch_controller.dart';
 
-/// Clean `本期节目` episode list with contextual batch-download multi-select.
+/// Virtualized sliver rendering the `本期节目` episode list with contextual
+/// batch-download multi-select.
 ///
-/// Episode rows intentionally omit hover buttons and bookmark icons; only the
-/// 16:9 poster, crimson playing indicator, `pubTime` + watch progress bar, and
-/// trailing download state icon/ring are rendered.
+/// Built with [SliverMainAxisGroup] + [SliverList.separated] so long broadcast
+/// editions lazily build only visible rows, and each row subscribes strictly
+/// to its own `contentId` for watch history and download status.
 class EpisodesListSection extends StatelessWidget {
-  /// Creates an [EpisodesListSection].
+  /// Creates an [EpisodesListSection] sliver.
   const EpisodesListSection({
     super.key,
     required this.contents,
     required this.activeContentId,
-    required this.historyByContentId,
-    required this.downloadTasksByContentId,
     required this.isBatchSelecting,
     required this.selectedBatchIds,
     required this.allPlayableSelected,
@@ -28,7 +28,6 @@ class EpisodesListSection extends StatelessWidget {
     required this.onEnterBatchSelect,
     required this.onExitBatchSelect,
     required this.onToggleSelectAll,
-    required this.onTapRowDownload,
   });
 
   /// Episodes/clips belonging to the active broadcast edition.
@@ -36,12 +35,6 @@ class EpisodesListSection extends StatelessWidget {
 
   /// Identifier of the episode currently loaded in the player.
   final String? activeContentId;
-
-  /// Watch progress lookup keyed by `contentId`.
-  final Map<String, WatchHistoryEntry> historyByContentId;
-
-  /// Live download task lookup keyed by `contentId`.
-  final Map<String, DownloadTaskRecord> downloadTasksByContentId;
 
   /// Whether contextual multi-select batch download mode is active.
   final bool isBatchSelecting;
@@ -70,9 +63,6 @@ class EpisodesListSection extends StatelessWidget {
 
   /// Invoked when `全选` / `取消全选` is tapped.
   final VoidCallback onToggleSelectAll;
-
-  /// Invoked when a row's trailing download icon is tapped.
-  final ValueChanged<int> onTapRowDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -120,101 +110,113 @@ class EpisodesListSection extends StatelessWidget {
       );
     }
 
-    return Column(
+    return SliverMainAxisGroup(
       key: const ValueKey<String>('watch-episodes-section'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        SctvSectionHeader(
-          title: isBatchSelecting
-              ? '已选 ${selectedBatchIds.length} 项'
-              : '本期节目',
-          count: (!isBatchSelecting && contents.isNotEmpty)
-              ? contents.length
-              : null,
-          trailing: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (currentChild, previousChildren) {
-              return Stack(
-                alignment: Alignment.centerRight,
-                children: <Widget>[
-                  ...previousChildren,
-                  ?currentChild,
-                ],
-              );
-            },
-            child: isBatchSelecting
-                ? Row(
-                    key: const ValueKey<String>('episodes-header-batch'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      buildCompactActionButton(
-                        label: allPlayableSelected ? '取消全选' : '全选',
-                        onPressed: hasPlayableItems ? onToggleSelectAll : null,
-                      ),
-                      buildCompactActionButton(
-                        label: '取消',
-                        onPressed: onExitBatchSelect,
-                      ),
-                    ],
-                  )
-                : hasPlayableItems
-                    ? KeyedSubtree(
-                        key: const ValueKey<String>('episodes-header-normal'),
-                        child: buildCompactActionButton(
-                          label: '批量下载',
-                          onPressed: onEnterBatchSelect,
-                        ),
-                      )
-                    : const SizedBox(
-                        key: ValueKey<String>('episodes-header-empty'),
-                        height: 36,
-                      ),
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SctvSectionHeader(
+                title: isBatchSelecting
+                    ? '已选 ${selectedBatchIds.length} 项'
+                    : '本期节目',
+                count: (!isBatchSelecting && contents.isNotEmpty)
+                    ? contents.length
+                    : null,
+                trailing: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) {
+                    return Stack(
+                      alignment: Alignment.centerRight,
+                      children: <Widget>[
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    );
+                  },
+                  child: isBatchSelecting
+                      ? Row(
+                          key: const ValueKey<String>('episodes-header-batch'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            buildCompactActionButton(
+                              label: allPlayableSelected ? '取消全选' : '全选',
+                              onPressed:
+                                  hasPlayableItems ? onToggleSelectAll : null,
+                            ),
+                            buildCompactActionButton(
+                              label: '取消',
+                              onPressed: onExitBatchSelect,
+                            ),
+                          ],
+                        )
+                      : hasPlayableItems
+                          ? KeyedSubtree(
+                              key: const ValueKey<String>(
+                                'episodes-header-normal',
+                              ),
+                              child: buildCompactActionButton(
+                                label: '批量下载',
+                                onPressed: onEnterBatchSelect,
+                              ),
+                            )
+                          : const SizedBox(
+                              key: ValueKey<String>('episodes-header-empty'),
+                              height: 36,
+                            ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
         if (contents.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: StateMessageView(
-              icon: Icons.video_library_outlined,
-              title: '本期暂无节目内容',
-              compact: true,
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: StateMessageView(
+                icon: Icons.video_library_outlined,
+                title: '本期暂无节目内容',
+                compact: true,
+              ),
             ),
           )
         else
-          for (var i = 0; i < contents.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(height: 8),
-            _EpisodeRow(
-              key: ValueKey<String>('episode-row-${contents[i].id}'),
-              content: contents[i],
-              isPlaying: contents[i].id == activeContentId,
-              history: historyByContentId[contents[i].id],
-              downloadTask: downloadTasksByContentId[contents[i].id],
-              isBatchSelecting: isBatchSelecting,
-              isSelected: selectedBatchIds.contains(contents[i].id),
-              onTap: () => onTapEpisode(i),
-              onLongPress: contents[i].playable
-                  ? () {
-                      HapticFeedback.mediumImpact();
-                      onLongPressPlayable(contents[i].id);
-                    }
-                  : null,
-            ),
-          ],
+          SliverList.separated(
+            itemCount: contents.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final content = contents[index];
+              return _EpisodeRow(
+                key: ValueKey<String>('episode-row-${content.id}'),
+                content: content,
+                isPlaying: content.id == activeContentId,
+                isBatchSelecting: isBatchSelecting,
+                isSelected:
+                    isBatchSelecting && selectedBatchIds.contains(content.id),
+                onTap: () => onTapEpisode(index),
+                onLongPress: content.playable
+                    ? () {
+                        HapticFeedback.mediumImpact();
+                        onLongPressPlayable(content.id);
+                      }
+                    : null,
+              );
+            },
+          ),
       ],
     );
   }
 }
 
-class _EpisodeRow extends StatelessWidget {
+class _EpisodeRow extends ConsumerWidget {
   const _EpisodeRow({
     super.key,
     required this.content,
     required this.isPlaying,
-    required this.history,
-    required this.downloadTask,
     required this.isBatchSelecting,
     required this.isSelected,
     required this.onTap,
@@ -223,23 +225,28 @@ class _EpisodeRow extends StatelessWidget {
 
   final ProgrammeContent content;
   final bool isPlaying;
-  final WatchHistoryEntry? history;
-  final DownloadTaskRecord? downloadTask;
   final bool isBatchSelecting;
   final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Scope history and download subscriptions strictly to this row's contentId
+    // so 5s watch-history writes and active download ticks only rebuild the
+    // single affected episode row.
+    final history = ref.watch(watchHistoryForContentProvider(content.id));
+    final downloadTask =
+        ref.watch(watchDownloadTaskForContentProvider(content.id));
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final timestamp = content.pubTime?.trim().isNotEmpty == true
         ? content.pubTime!.trim()
         : formatEpisodeTimestamp(content.pubTime);
-    final progress = (history != null && history!.durationMs > 0)
-        ? (history!.positionMs / history!.durationMs).clamp(0.0, 1.0)
+    final progress = (history != null && history.durationMs > 0)
+        ? (history.positionMs / history.durationMs).clamp(0.0, 1.0)
         : null;
 
     final cardColor = isBatchSelecting && isSelected
@@ -247,6 +254,114 @@ class _EpisodeRow extends StatelessWidget {
         : isPlaying
             ? colorScheme.primaryContainer.withValues(alpha: 0.35)
             : colorScheme.surfaceContainerLow;
+
+    final rowContent = Opacity(
+      opacity: content.playable ? 1.0 : 0.52,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          // Only mount the batch-selection checkbox slot when multi-select is
+          // active so normal scrolling incurs zero implicit animation overhead.
+          if (isBatchSelecting)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: SizedBox(
+                width: 28,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 140),
+                  child: Icon(
+                    key: ValueKey<String>(
+                      !content.playable
+                          ? 'disabled'
+                          : isSelected
+                              ? 'selected'
+                              : 'unselected',
+                    ),
+                    !content.playable
+                        ? Icons.remove_circle_outline_rounded
+                        : isSelected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                    size: 20,
+                    color: !content.playable
+                        ? colorScheme.onSurfaceVariant.withValues(alpha: 0.45)
+                        : isSelected
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 104,
+              child: Stack(
+                children: <Widget>[
+                  SctvPosterImage(
+                    imageUrl: content.coverUrl,
+                    fallbackSeed: content.id,
+                    width: 104,
+                    aspectRatio: 16 / 9,
+                  ),
+                  if (progress != null && progress > 0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: ProgressOverlayBar(
+                        progress: progress,
+                        height: 3,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  content.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: isPlaying ? FontWeight.w600 : FontWeight.w500,
+                    color:
+                        isPlaying ? colorScheme.primary : colorScheme.onSurface,
+                    height: 1.32,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: _buildMetaRowChildren(
+                    theme: theme,
+                    colorScheme: colorScheme,
+                    isDark: isDark,
+                    timestamp: timestamp,
+                    downloadTask: downloadTask,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!isBatchSelecting) {
+      return AdaptivePressCard(
+        borderRadius: BorderRadius.circular(12),
+        color: cardColor,
+        padding: const EdgeInsets.all(10),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: rowContent,
+      );
+    }
 
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: cardColor),
@@ -262,114 +377,7 @@ class _EpisodeRow extends StatelessWidget {
           child: child!,
         );
       },
-      child: Opacity(
-        opacity: content.playable ? 1.0 : 0.52,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            ClipRect(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                width: isBatchSelecting ? 34 : 0,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 160),
-                  opacity: isBatchSelecting ? 1.0 : 0.0,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: SizedBox(
-                        width: 28,
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 140),
-                          child: Icon(
-                            key: ValueKey<String>(
-                              !content.playable
-                                  ? 'disabled'
-                                  : isSelected
-                                      ? 'selected'
-                                      : 'unselected',
-                            ),
-                            !content.playable
-                                ? Icons.remove_circle_outline_rounded
-                                : isSelected
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                            size: 20,
-                            color: !content.playable
-                                ? colorScheme.onSurfaceVariant
-                                    .withValues(alpha: 0.45)
-                                : isSelected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 104,
-                child: Stack(
-                  children: <Widget>[
-                    SctvPosterImage(
-                      imageUrl: content.coverUrl,
-                      fallbackSeed: content.id,
-                      width: 104,
-                      aspectRatio: 16 / 9,
-                    ),
-                    if (progress != null && progress > 0)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: ProgressOverlayBar(
-                          progress: progress,
-                          height: 3,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    content.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: isPlaying ? FontWeight.w600 : FontWeight.w500,
-                      color: isPlaying
-                          ? colorScheme.primary
-                          : colorScheme.onSurface,
-                      height: 1.32,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: _buildMetaRowChildren(
-                      theme: theme,
-                      colorScheme: colorScheme,
-                      isDark: isDark,
-                      timestamp: timestamp,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: rowContent,
     );
   }
 
@@ -378,6 +386,7 @@ class _EpisodeRow extends StatelessWidget {
     required ColorScheme colorScheme,
     required bool isDark,
     required String timestamp,
+    required DownloadTaskRecord? downloadTask,
   }) {
     final items = <Widget>[];
     void addItem(Widget widget) {
