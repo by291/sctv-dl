@@ -1,25 +1,17 @@
-import { Bookmark, History, Moon, Play, Search, Sun } from 'lucide-react';
-import { flushSync } from 'react-dom';
+import { Bookmark, History, Monitor, Moon, Play, Search, Sun } from 'lucide-react';
+import { Link } from 'react-router';
 
-import { usePreferencesStore } from '../services/storage/preferences-store.js';
-import type { UserTheme } from '../services/storage/preferences-store.js';
-import { prefersReducedMotion } from '../shared/motion.js';
+import { applyThemePreference, getNextThemePreference } from '@/lib/theme';
+import { useOverlayStore } from '@/stores/overlay-store';
+import { usePreferencesStore } from '@/stores/preferences-store';
+import type { ThemePreference } from '@/stores/preferences-store';
+import { IconButton } from '@/ui/IconButton';
 import styles from './AppHeader.module.css';
+import { HOME_PATH } from './routes';
 
-/**
- * Props accepted by {@link AppHeader}.
- */
 export interface AppHeaderProps {
-  /** Opens the centered Quick Jump command palette (`⌘K` / `/`). */
-  onOpenSearch: () => void;
-  /** Optional prefetch callback fired on pointer hover or keyboard focus of the trigger. */
+  /** Optional prefetch callback fired on hover or focus of the Quick Jump trigger. */
   onPrefetchSearch?: (() => void) | undefined;
-  /** Callback fired when clicking the brand logo to return to the home gallery. */
-  onGoHome: () => void;
-  /** Callback fired when clicking the Saved Videos drawer trigger. */
-  onOpenSaved: () => void;
-  /** Callback fired when clicking the Watch History drawer trigger. */
-  onOpenHistory: () => void;
 }
 
 function getSearchShortcutLabel(): string {
@@ -31,83 +23,52 @@ function getSearchShortcutLabel(): string {
   return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl K';
 }
 
+const THEME_META: Record<ThemePreference, { label: string; nextHint: string }> = {
+  system: { label: '外观：跟随系统', nextHint: '点击切换浅色模式' },
+  light: { label: '外观：浅色模式', nextHint: '点击切换深色模式' },
+  dark: { label: '外观：深色模式', nextHint: '点击切换跟随系统' },
+};
+
 /**
- * Minimal fixed translucent header: brand home link, centered Quick Jump
- * trigger pill (`⌘K` / `/`), icon-only saved & watch history drawer triggers,
- * and theme toggle.
+ * Fixed translucent top bar: native `<Link>` brand home link, centered Quick
+ * Jump trigger pill (`⌘K` / `/`), Saved Videos & Watch History drawer triggers,
+ * and 3-state (`system` -> `light` -> `dark`) theme cycler.
  */
-export function AppHeader({
-  onOpenSearch,
-  onPrefetchSearch,
-  onGoHome,
-  onOpenSaved,
-  onOpenHistory,
-}: AppHeaderProps) {
-  // Select primitive store fields so React 19 + Zustand v5 avoid unnecessary re-renders.
+export function AppHeader({ onPrefetchSearch }: AppHeaderProps) {
   const theme = usePreferencesStore((state) => state.theme);
-  const updatePreferences = usePreferencesStore((state) => state.update);
+  const openOverlay = useOverlayStore((state) => state.open);
 
   const shortcutLabel = getSearchShortcutLabel();
+  const themeMeta = THEME_META[theme];
 
-  const handleToggleTheme = () => {
-    const nextTheme: UserTheme = theme === 'dark' ? 'light' : 'dark';
-    const applyTheme = () => {
-      flushSync(() => {
-        updatePreferences({ theme: nextTheme });
-      });
-      document.documentElement.dataset.theme = nextTheme;
-    };
-
-    const docWithTransition = document as Document & {
-      startViewTransition?: (callback: () => void) => unknown;
-    };
-
-    if (
-      !prefersReducedMotion() &&
-      typeof docWithTransition.startViewTransition === 'function'
-    ) {
-      docWithTransition.startViewTransition(applyTheme);
-      return;
-    }
-
-    updatePreferences({ theme: nextTheme });
+  const handleCycleTheme = () => {
+    applyThemePreference(getNextThemePreference(theme));
   };
 
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
         <div className={styles.leading}>
-          <button
-            type="button"
-            className={styles.brand}
-            onClick={onGoHome}
-            aria-label="返回观察四川首页"
-          >
+          <Link to={HOME_PATH} className={styles.brand} aria-label="返回观察四川首页">
             <span className={styles.brandMark} aria-hidden="true">
               <Play size={15} fill="currentColor" strokeWidth={2.2} />
             </span>
             <span className={styles.brandTitle}>观察四川</span>
-          </button>
+          </Link>
         </div>
 
         <div className={styles.searchSlot}>
           <button
             type="button"
             className={styles.searchTrigger}
-            onClick={onOpenSearch}
+            onClick={() => openOverlay('search')}
             onMouseEnter={onPrefetchSearch}
             onFocus={onPrefetchSearch}
             aria-label={`快速搜索（节目、视频或日期，快捷键 ${shortcutLabel}）`}
             aria-haspopup="dialog"
           >
-            <Search
-              size={16}
-              className={styles.searchIcon}
-              aria-hidden="true"
-            />
-            <span className={styles.searchPlaceholder}>
-              搜索节目、视频或日期…
-            </span>
+            <Search size={16} className={styles.searchIcon} aria-hidden="true" />
+            <span className={styles.searchPlaceholder}>搜索节目、视频或日期…</span>
             <kbd className={styles.shortcutHint} aria-hidden="true">
               {shortcutLabel}
             </kbd>
@@ -115,39 +76,38 @@ export function AppHeader({
         </div>
 
         <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={onOpenSaved}
+          <IconButton
+            size="lg"
             aria-label="我的收藏"
             title="我的收藏"
+            onClick={() => openOverlay('saved')}
           >
             <Bookmark size={18} aria-hidden="true" />
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={onOpenHistory}
+          <IconButton
+            size="lg"
             aria-label="观看历史"
             title="观看历史"
+            onClick={() => openOverlay('history')}
           >
             <History size={18} aria-hidden="true" />
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={handleToggleTheme}
-            aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+          <IconButton
+            size="lg"
+            aria-label={`${themeMeta.label}，${themeMeta.nextHint}`}
+            title={`${themeMeta.label}（${themeMeta.nextHint}）`}
+            onClick={handleCycleTheme}
           >
-            {theme === 'dark' ? (
+            {theme === 'system' ? (
+              <Monitor size={18} aria-hidden="true" />
+            ) : theme === 'dark' ? (
               <Sun size={18} aria-hidden="true" />
             ) : (
               <Moon size={18} aria-hidden="true" />
             )}
-          </button>
+          </IconButton>
         </div>
       </div>
     </header>

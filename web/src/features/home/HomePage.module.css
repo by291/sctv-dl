@@ -1,7 +1,7 @@
 .main {
   flex: 1;
   width: 100%;
-  padding: var(--space-8) var(--page-gutter) var(--space-16);
+  padding: var(--space-5) var(--page-gutter) var(--space-16);
 }
 
 .container {
@@ -14,7 +14,7 @@
 
 @media (max-width: 720px) {
   .main {
-    padding: var(--space-5) var(--page-gutter) var(--space-12);
+    padding: var(--space-4) var(--page-gutter) var(--space-12);
   }
 
   .container {

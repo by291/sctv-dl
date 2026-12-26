@@ -10,7 +10,6 @@
   gap: var(--space-6) var(--space-5);
 }
 
-/* Frameless 16:9 posters sitting directly on the canvas without bulky box frames */
 .card {
   position: relative;
   display: flex;
@@ -22,13 +21,12 @@
   transform: translateY(-2px);
 }
 
-.cardAction {
+.cardLink {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 100%;
   text-align: left;
-  cursor: pointer;
 }
 
 .posterSlot {
@@ -45,50 +43,6 @@
 .card:hover .posterSlot {
   box-shadow: var(--shadow-md);
   border-color: var(--border-default);
-}
-
-.poster img {
-  transition: transform var(--duration-slow) var(--ease-out);
-}
-
-.card:hover .poster img {
-  transform: scale(1.04);
-}
-
-.posterOverlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(0, 0, 0, 0.24);
-  opacity: 0;
-  transition: opacity var(--duration-normal) var(--ease-out);
-}
-
-.card:hover .posterOverlay,
-.cardAction:focus-visible .posterOverlay {
-  opacity: 1;
-}
-
-.playCircle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  padding-left: 2px;
-  border-radius: var(--radius-pill);
-  background-color: rgba(255, 255, 255, 0.94);
-  color: #14151a;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
-  transform: scale(0.86);
-  transition: transform var(--duration-normal) var(--ease-spring);
-}
-
-.card:hover .playCircle,
-.cardAction:focus-visible .playCircle {
-  transform: scale(1);
 }
 
 .cardBody {
@@ -111,48 +65,18 @@
   overflow: hidden;
 }
 
-.pinTag {
-  font-size: 0.6875rem;
-  font-weight: var(--weight-medium);
-  color: var(--accent);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* Placed as a sibling to `.cardAction` so HTML stays valid without nested buttons.
- * Uses a semi-opaque fill instead of `backdrop-filter` to avoid promoting a
- * blurred backdrop layer on every hidden `opacity: 0` card button. */
 .pinButton {
   position: absolute;
   top: 8px;
   right: 8px;
   z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-pill);
-  background-color: rgba(15, 17, 24, 0.78);
-  color: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  cursor: pointer;
   opacity: 0;
-  transition:
-    opacity var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-spring),
-    background-color var(--duration-fast) var(--ease-out);
 }
 
 .card:hover .pinButton,
 .pinButton:focus-visible,
 .pinButtonActive {
   opacity: 1;
-}
-
-.pinButton:hover {
-  transform: scale(1.08);
-  background-color: rgba(15, 17, 24, 0.92);
 }
 
 .pinButtonActive {
@@ -162,8 +86,9 @@
   box-shadow: 0 4px 12px rgba(217, 45, 59, 0.34);
 }
 
-.pinButtonActive:hover {
+.pinButtonActive:hover:not(:disabled) {
   background-color: var(--accent-hover);
+  color: #ffffff;
 }
 
 .skeletonCard {

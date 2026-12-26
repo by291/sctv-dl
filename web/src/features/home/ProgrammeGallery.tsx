@@ -1,143 +1,63 @@
+import autoAnimate from '@formkit/auto-animate';
 import type { Programme } from '@sctv/core';
 import clsx from 'clsx';
-import { Pin, Play, Tv } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { Pin, Tv } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
+import { Link } from 'react-router';
 
-import { prefersReducedMotion } from '../../shared/motion.js';
-import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
-import { CoverImage } from '../../ui/CoverImage.js';
-import { SectionHeader } from '../../ui/SectionHeader.js';
-import { Skeleton } from '../../ui/Skeleton.js';
-import { StateView } from '../../ui/StateView.js';
+import { buildWatchPath } from '@/app/routes';
+import { MediaThumbnail } from '@/components/MediaThumbnail';
+import { prefersReducedMotion } from '@/lib/motion';
+import { orderProgrammesWithPins } from '@/lib/programme-utils';
+import { useFavoritesStore } from '@/stores/favorites-store';
+import { Badge } from '@/ui/Badge';
+import { IconButton } from '@/ui/IconButton';
+import { SectionHeader } from '@/ui/SectionHeader';
+import { Skeleton } from '@/ui/Skeleton';
+import { StateView } from '@/ui/StateView';
 import styles from './ProgrammeGallery.module.css';
 
 const SKELETON_CARD_COUNT = 10;
-const FLIP_DURATION_MS = 280;
-const FLIP_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-/**
- * Props accepted by {@link ProgrammeGallery}.
- */
 export interface ProgrammeGalleryProps {
-  /** Full catalogue list returned by `/api/v1/programmes`. */
-  programmes: Programme[];
-  /** Pinned programme IDs floated cleanly to the front of the gallery. */
-  pinnedIds: string[];
-  /** Callback fired when clicking a card's top-right pin toggle. */
-  onTogglePin: (programmeId: string) => void;
-  /** Callback fired when selecting a programme card to browse/watch. */
-  onSelectProgramme: (programme: Programme) => void;
-  /** Shows shimmering poster skeletons while fetching metadata. */
+  programmes: readonly Programme[];
   loading?: boolean | undefined;
-  /** Optional error message triggering an error `StateView` with retry. */
   error?: string | null | undefined;
-  /** Retry callback invoked by the error or empty state action button. */
   onRetry?: (() => void) | undefined;
 }
 
 /**
- * Frameless 5-column 16:9 poster gallery (`节目广场`) with pin-to-top
- * ordering, smooth WAAPI FLIP reordering, hover play overlays, and recovery states.
+ * Frameless 5-column 16:9 poster gallery (`节目广场`) with pin-to-top ordering,
+ * `@formkit/auto-animate` smooth reordering, native `<Link>` cards, and
+ * recoverable empty/error states.
  */
 export function ProgrammeGallery({
   programmes,
-  pinnedIds,
-  onTogglePin,
-  onSelectProgramme,
   loading = false,
   error = null,
   onRetry,
 }: ProgrammeGalleryProps) {
-  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
-  const cardNodesRef = useRef<Map<string, HTMLElement>>(new Map());
-  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
-  const movedProgrammeIdRef = useRef<string | null>(null);
+  const pinnedIds = useFavoritesStore((state) => state.ids);
+  const togglePin = useFavoritesStore((state) => state.toggle);
 
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const displayedProgrammes = useMemo(
     () => orderProgrammesWithPins(programmes, pinnedSet),
     [programmes, pinnedSet],
   );
 
-  const orderSignature = useMemo(
-    () => displayedProgrammes.map((programme) => programme.id).join(','),
-    [displayedProgrammes],
-  );
-
-  // FLIP-animate cards smoothly to their new slots when pinning/unpinning
-  // reorders the grid, using Web Animations API so CSS hover states stay intact.
-  useLayoutEffect(() => {
-    const prevRects = prevRectsRef.current;
-    if (prevRects.size === 0) {
-      return;
+  // Attach `@formkit/auto-animate` when the grid container mounts unless the
+  // user requested reduced motion.
+  const attachGridRef = useCallback((node: HTMLDivElement | null) => {
+    if (node && !prefersReducedMotion()) {
+      autoAnimate(node, { duration: 240, easing: 'ease-out' });
     }
-
-    const movedId = movedProgrammeIdRef.current;
-    prevRectsRef.current = new Map();
-    movedProgrammeIdRef.current = null;
-
-    if (prefersReducedMotion()) {
-      return;
-    }
-
-    for (const [id, element] of cardNodesRef.current.entries()) {
-      const prev = prevRects.get(id);
-      if (!prev || typeof element.animate !== 'function') {
-        continue;
-      }
-
-      const next = element.getBoundingClientRect();
-      const dx = prev.left - next.left;
-      const dy = prev.top - next.top;
-
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
-        continue;
-      }
-
-      const isMovedCard = id === movedId;
-      if (isMovedCard) {
-        element.style.zIndex = '2';
-      }
-
-      const animation = element.animate(
-        [
-          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-          { transform: 'translate3d(0, 0, 0)' },
-        ],
-        {
-          duration: FLIP_DURATION_MS,
-          easing: FLIP_EASING,
-        },
-      );
-
-      if (isMovedCard) {
-        const clearZIndex = () => {
-          element.style.zIndex = '';
-        };
-        animation.onfinish = clearZIndex;
-        animation.oncancel = clearZIndex;
-      }
-    }
-  }, [orderSignature]);
-
-  const handleTogglePin = (programmeId: string) => {
-    const snapshot = new Map<string, DOMRect>();
-    for (const [id, element] of cardNodesRef.current.entries()) {
-      snapshot.set(id, element.getBoundingClientRect());
-    }
-
-    prevRectsRef.current = snapshot;
-    movedProgrammeIdRef.current = programmeId;
-    onTogglePin(programmeId);
-  };
+  }, []);
 
   const renderContent = () => {
     if (loading) {
       return (
-        <div
-          className={styles.grid}
-          role="status"
-          aria-label="正在加载节目列表"
-        >
+        <div className={styles.grid} role="status" aria-label="正在加载节目列表">
           {Array.from({ length: SKELETON_CARD_COUNT }, (_, idx) => (
             <div key={idx} className={styles.skeletonCard} aria-hidden="true">
               <Skeleton aspectRatio="16 / 9" radius="md" />
@@ -173,67 +93,46 @@ export function ProgrammeGallery({
     }
 
     return (
-      <div className={styles.grid}>
+      <div ref={attachGridRef} className={styles.grid}>
         {displayedProgrammes.map((programme, index) => {
           const isPinned = pinnedSet.has(programme.id);
 
           return (
             <article
               key={programme.id}
-              ref={(node) => {
-                if (node) {
-                  cardNodesRef.current.set(programme.id, node);
-                } else {
-                  cardNodesRef.current.delete(programme.id);
-                }
-              }}
               data-programme-id={programme.id}
               data-pinned={isPinned ? 'true' : 'false'}
               className={styles.card}
             >
-              <button
-                type="button"
-                className={styles.cardAction}
-                onClick={() => onSelectProgramme(programme)}
+              <Link
+                to={buildWatchPath({ programmeId: programme.id })}
+                className={styles.cardLink}
                 aria-label={`观看 ${programme.name}`}
               >
                 <div className={styles.posterSlot}>
-                  <CoverImage
+                  <MediaThumbnail
                     src={programme.coverUrl}
                     title={programme.name}
                     radius="none"
                     priority={index < 5}
-                    className={styles.poster}
-                    overlay={
-                      <span className={styles.posterOverlay} aria-hidden="true">
-                        <span className={styles.playCircle}>
-                          <Play size={18} fill="currentColor" />
-                        </span>
-                      </span>
-                    }
+                    playOverlayTone="light"
                   />
                 </div>
 
                 <div className={styles.cardBody}>
                   <h3 className={styles.cardTitle}>{programme.name}</h3>
-                  {isPinned && <span className={styles.pinTag}>置顶</span>}
+                  {isPinned && <Badge tone="accent">置顶</Badge>}
                 </div>
-              </button>
+              </Link>
 
-              <button
-                type="button"
-                className={clsx(
-                  styles.pinButton,
-                  isPinned && styles.pinButtonActive,
-                )}
+              <IconButton
+                variant="scrim"
+                size="sm"
+                className={clsx(styles.pinButton, isPinned && styles.pinButtonActive)}
                 aria-pressed={isPinned}
-                aria-label={
-                  isPinned
-                    ? `取消置顶 ${programme.name}`
-                    : `置顶 ${programme.name}`
-                }
+                aria-label={isPinned ? `取消置顶 ${programme.name}` : `置顶 ${programme.name}`}
                 title={isPinned ? '取消置顶' : '置顶节目'}
-                onClick={() => handleTogglePin(programme.id)}
+                onClick={() => togglePin(programme.id)}
               >
                 <Pin
                   size={14}
@@ -241,7 +140,7 @@ export function ProgrammeGallery({
                   strokeWidth={2}
                   aria-hidden="true"
                 />
-              </button>
+              </IconButton>
             </article>
           );
         })}
