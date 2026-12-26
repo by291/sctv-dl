@@ -50,6 +50,7 @@ include(":core:designsystem")
 
 // Strictly isolated feature modules (features never depend on each other)
 include(":feature:home")
+include(":feature:bookmarks")
 include(":feature:watch")
 include(":feature:search")
 include(":feature:downloads")
