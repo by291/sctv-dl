@@ -355,76 +355,14 @@ class _EpisodeRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      if (isPlaying)
-                        _EpisodeStatusChip(
-                          label: '播放中',
-                          icon: Icons.graphic_eq_rounded,
-                          tint: colorScheme.primary,
-                          background: colorScheme.primaryContainer,
-                        ),
-                      if (!content.playable)
-                        _EpisodeStatusChip(
-                          label: '暂无视频',
-                          icon: Icons.block_rounded,
-                          tint: colorScheme.onSurfaceVariant,
-                          background: colorScheme.surfaceContainerHigh,
-                        )
-                      else if (downloadTask?.status ==
-                          DownloadStatus.completed)
-                        _EpisodeStatusChip(
-                          label: '已下载',
-                          icon: Icons.check_circle_rounded,
-                          tint: isDark
-                              ? const Color(0xFF34D399)
-                              : const Color(0xFF16A34A),
-                          background: isDark
-                              ? const Color(0x2934D399)
-                              : const Color(0x1F16A34A),
-                        )
-                      else if (downloadTask?.status ==
-                          DownloadStatus.downloading)
-                        _EpisodeStatusChip(
-                          label: _downloadingLabel(downloadTask!),
-                          icon: Icons.downloading_rounded,
-                          tint: colorScheme.tertiary,
-                          background: colorScheme.tertiaryContainer,
-                        )
-                      else if (downloadTask?.status == DownloadStatus.queued)
-                        _EpisodeStatusChip(
-                          label: '等待中',
-                          icon: Icons.schedule_rounded,
-                          tint: colorScheme.tertiary,
-                          background: colorScheme.tertiaryContainer,
-                        )
-                      else if (downloadTask?.status == DownloadStatus.paused)
-                        _EpisodeStatusChip(
-                          label: '已暂停',
-                          icon: Icons.pause_circle_outline_rounded,
-                          tint: isDark
-                              ? const Color(0xFFFBBF24)
-                              : const Color(0xFFD97706),
-                          background: isDark
-                              ? const Color(0x29FBBF24)
-                              : const Color(0x21D97706),
-                        ),
-                      if (timestamp.isNotEmpty)
-                        Text(
-                          timestamp,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontFeatures: const <FontFeature>[
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
-                        ),
-                    ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: _buildMetaRowChildren(
+                      theme: theme,
+                      colorScheme: colorScheme,
+                      isDark: isDark,
+                      timestamp: timestamp,
+                    ),
                   ),
                 ],
               ),
@@ -433,6 +371,101 @@ class _EpisodeRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  List<Widget> _buildMetaRowChildren({
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required bool isDark,
+    required String timestamp,
+  }) {
+    final items = <Widget>[];
+    void addItem(Widget widget) {
+      if (items.isNotEmpty) {
+        items.add(const SizedBox(width: 8));
+      }
+      items.add(widget);
+    }
+
+    if (isPlaying) {
+      addItem(
+        _EpisodeStatusChip(
+          label: '播放中',
+          icon: Icons.graphic_eq_rounded,
+          tint: colorScheme.primary,
+          background: colorScheme.primaryContainer,
+        ),
+      );
+    }
+    if (!content.playable) {
+      addItem(
+        _EpisodeStatusChip(
+          label: '暂无视频',
+          icon: Icons.block_rounded,
+          tint: colorScheme.onSurfaceVariant,
+          background: colorScheme.surfaceContainerHigh,
+        ),
+      );
+    } else if (downloadTask?.status == DownloadStatus.completed) {
+      addItem(
+        _EpisodeStatusChip(
+          label: '已下载',
+          icon: Icons.check_circle_rounded,
+          tint: isDark ? const Color(0xFF34D399) : const Color(0xFF16A34A),
+          background: isDark
+              ? const Color(0x2934D399)
+              : const Color(0x1F16A34A),
+        ),
+      );
+    } else if (downloadTask?.status == DownloadStatus.downloading) {
+      addItem(
+        _EpisodeStatusChip(
+          label: _downloadingLabel(downloadTask!),
+          icon: Icons.downloading_rounded,
+          tint: colorScheme.tertiary,
+          background: colorScheme.tertiaryContainer,
+        ),
+      );
+    } else if (downloadTask?.status == DownloadStatus.queued) {
+      addItem(
+        _EpisodeStatusChip(
+          label: '等待中',
+          icon: Icons.schedule_rounded,
+          tint: colorScheme.tertiary,
+          background: colorScheme.tertiaryContainer,
+        ),
+      );
+    } else if (downloadTask?.status == DownloadStatus.paused) {
+      addItem(
+        _EpisodeStatusChip(
+          label: '已暂停',
+          icon: Icons.pause_circle_outline_rounded,
+          tint: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+          background: isDark
+              ? const Color(0x29FBBF24)
+              : const Color(0x21D97706),
+        ),
+      );
+    }
+    if (timestamp.isNotEmpty) {
+      addItem(
+        Flexible(
+          child: Text(
+            timestamp,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontFeatures: const <FontFeature>[
+                FontFeature.tabularFigures(),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return items;
   }
 
   static String _downloadingLabel(DownloadTaskRecord task) {
@@ -476,6 +509,8 @@ class _EpisodeStatusChip extends StatelessWidget {
             const SizedBox(width: 3),
             Text(
               label,
+              maxLines: 1,
+              softWrap: false,
               style: theme.textTheme.labelSmall?.copyWith(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
