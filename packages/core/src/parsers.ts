@@ -1,15 +1,11 @@
 import { z } from 'zod';
 
+import { ISO_DATE_PATTERN } from './dates.js';
 import { ProgrammeFailure } from './failure.js';
 import type { BroadcastDate, Programme, ProgrammeContent } from './models.js';
-import {
-  ENTITY_ID_PATTERN,
-  isTrustedMediaUrl,
-  normalizeCoverUrl,
-} from './validators.js';
+import { ENTITY_ID_PATTERN, isTrustedMediaUrl, normalizeCoverUrl } from './validators.js';
 
 const DEFAULT_UPSTREAM_ERROR_MESSAGE = '节目服务暂时不可用';
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const envelopeSchema = z.object({
   rs: z.number(),

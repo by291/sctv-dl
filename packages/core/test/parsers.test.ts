@@ -124,25 +124,21 @@ describe('parseEnvelope', () => {
     }
   });
 
-  it.each([
-    null,
-    'invalid',
-    [],
-    {},
-    { rs: '200', data: [] },
-    { rs: 200 },
-  ])('throws malformed failure for invalid envelope %j', (raw) => {
-    let caught: unknown;
+  it.each([null, 'invalid', [], {}, { rs: '200', data: [] }, { rs: 200 }])(
+    'throws malformed failure for invalid envelope %j',
+    (raw) => {
+      let caught: unknown;
 
-    try {
-      parseEnvelope(raw);
-    } catch (error) {
-      caught = error;
-    }
+      try {
+        parseEnvelope(raw);
+      } catch (error) {
+        caught = error;
+      }
 
-    expect(caught).toBeInstanceOf(ProgrammeFailure);
-    expect((caught as ProgrammeFailure).kind).toBe('malformed');
-  });
+      expect(caught).toBeInstanceOf(ProgrammeFailure);
+      expect((caught as ProgrammeFailure).kind).toBe('malformed');
+    },
+  );
 });
 
 describe('parseProgrammes', () => {
@@ -181,12 +177,16 @@ describe('parseProgrammes', () => {
   it.each([null, [], {}, { records: 'bad' }, { records: [{ id: '../bad', name: 'X' }] }])(
     'throws malformed failure for invalid programmes payload %j',
     (data) => {
-      expect(() => parseProgrammes(data)).toThrow(ProgrammeFailure);
+      let caught: unknown;
+
       try {
         parseProgrammes(data);
       } catch (error) {
-        expect((error as ProgrammeFailure).kind).toBe('malformed');
+        caught = error;
       }
+
+      expect(caught).toBeInstanceOf(ProgrammeFailure);
+      expect((caught as ProgrammeFailure).kind).toBe('malformed');
     },
   );
 });
@@ -212,13 +212,16 @@ describe('parseDates', () => {
     [{ id: '10790', date: '2021/06/08' }],
     [{ id: 'bad/id', date: '2021-06-08' }],
   ])('throws malformed failure for invalid dates payload %j', (data) => {
+    let caught: unknown;
+
     try {
       parseDates(data);
-      expect.unreachable('Expected parseDates to throw');
     } catch (error) {
-      expect(error).toBeInstanceOf(ProgrammeFailure);
-      expect((error as ProgrammeFailure).kind).toBe('malformed');
+      caught = error;
     }
+
+    expect(caught).toBeInstanceOf(ProgrammeFailure);
+    expect((caught as ProgrammeFailure).kind).toBe('malformed');
   });
 });
 
@@ -307,13 +310,16 @@ describe('parseContents', () => {
   ])(
     'throws malformed failure for invalid contents container or missing required fields %j',
     (data) => {
+      let caught: unknown;
+
       try {
         parseContents(data);
-        expect.unreachable('Expected parseContents to throw');
       } catch (error) {
-        expect(error).toBeInstanceOf(ProgrammeFailure);
-        expect((error as ProgrammeFailure).kind).toBe('malformed');
+        caught = error;
       }
+
+      expect(caught).toBeInstanceOf(ProgrammeFailure);
+      expect((caught as ProgrammeFailure).kind).toBe('malformed');
     },
   );
 });

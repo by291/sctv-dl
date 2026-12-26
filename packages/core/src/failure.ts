@@ -8,15 +8,21 @@ import { z } from 'zod';
  * - `business`: Upstream HTTP succeeded, but its JSON envelope reported `rs !== 200`.
  * - `malformed`: Payload failed schema validation, exceeded size caps, or violated ID constraints.
  * - `network`: Transport-level error prevented receiving an HTTP response.
- * - `storage`: Browser persistence error (reserved for client storage services).
  */
-export type ProgrammeFailureKind =
-  | 'timeout'
-  | 'http'
-  | 'business'
-  | 'malformed'
-  | 'network'
-  | 'storage';
+export type ProgrammeFailureKind = 'timeout' | 'http' | 'business' | 'malformed' | 'network';
+
+const FAILURE_KINDS = ['timeout', 'http', 'business', 'malformed', 'network'] as const;
+
+/**
+ * Wire-format error envelope schema exchanged between `@sctv/server` and `@sctv/web`.
+ */
+export const apiErrorPayloadSchema = z.object({
+  error: z.object({
+    kind: z.enum(FAILURE_KINDS),
+    message: z.string().min(1),
+    upstreamStatus: z.number().int().optional(),
+  }),
+});
 
 /**
  * Wire-format error envelope exchanged between `@sctv/server` and `@sctv/web`.
@@ -37,40 +43,20 @@ export interface ProgrammeFailureOptions {
   cause?: unknown;
 }
 
-const FAILURE_KINDS = [
-  'timeout',
-  'http',
-  'business',
-  'malformed',
-  'network',
-  'storage',
-] as const;
-
-const apiErrorPayloadSchema = z.object({
-  error: z.object({
-    kind: z.enum(FAILURE_KINDS),
-    message: z.string().min(1),
-    upstreamStatus: z.number().int().optional(),
-  }),
-});
-
 /**
  * Typed domain error carrying a structured {@link ProgrammeFailureKind} and optional
  * upstream HTTP status or root cause.
  */
 export class ProgrammeFailure extends Error {
   readonly kind: ProgrammeFailureKind;
+
   // Use ambient `declare` fields because `target: ES2023` enables `useDefineForClassFields`.
   // Without `declare`, emitted uninitialized fields would create own `undefined` keys when
   // omitted and clobber the non-enumerable `cause` descriptor installed by `super()`.
   declare readonly httpStatus?: number;
   declare readonly cause?: unknown;
 
-  constructor(
-    kind: ProgrammeFailureKind,
-    message: string,
-    options?: ProgrammeFailureOptions,
-  ) {
+  constructor(kind: ProgrammeFailureKind, message: string, options?: ProgrammeFailureOptions) {
     if (options !== undefined && 'cause' in options && options.cause !== undefined) {
       super(message, { cause: options.cause });
     } else {

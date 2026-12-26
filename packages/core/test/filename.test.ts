@@ -34,9 +34,9 @@ describe('sanitizeVideoFilename', () => {
   });
 
   it('strips OS-illegal characters and ASCII control characters', () => {
-    expect(
-      sanitizeVideoFilename('新闻/\\:*?"<>|联播\x00\x0a\x0d\x1f\x7f直播', '2026-12-24'),
-    ).toBe('2026-12-24_新闻联播直播.mp4');
+    expect(sanitizeVideoFilename('新闻/\\:*?"<>|联播\x00\x0a\x0d\x1f\x7f直播', '2026-12-24')).toBe(
+      '2026-12-24_新闻联播直播.mp4',
+    );
   });
 
   it('trims leading and trailing dots and spaces', () => {
@@ -73,6 +73,16 @@ describe('sanitizeVideoFilename', () => {
     expect([...body].every((char) => char === '🎬')).toBe(true);
   });
 
+  it('strips one optional trailing .mp4 extension without doubling the suffix', () => {
+    expect(sanitizeVideoFilename('2026-12-24_四川新闻联播.mp4')).toBe(
+      '2026-12-24_四川新闻联播.mp4',
+    );
+    expect(sanitizeVideoFilename('四川新闻联播.MP4   ', '2026-12-24')).toBe(
+      '2026-12-24_四川新闻联播.mp4',
+    );
+    expect(sanitizeVideoFilename('.mp4')).toBe('video.mp4');
+  });
+
   it('drops unpaired UTF-16 surrogates without emitting U+FFFD replacement characters', () => {
     const filename = sanitizeVideoFilename('新闻\uD800联播\uDC00', '2026-12-24');
 
@@ -90,9 +100,7 @@ describe('toAsciiFallbackFilename', () => {
     expect(toAsciiFallbackFilename('2026-12-24', '2136054622989758465')).toBe(
       '2026-12-24_2136054622989758465.mp4',
     );
-    expect(toAsciiFallbackFilename(null, '2136054622989758465')).toBe(
-      '2136054622989758465.mp4',
-    );
+    expect(toAsciiFallbackFilename(null, '2136054622989758465')).toBe('2136054622989758465.mp4');
     expect(toAsciiFallbackFilename('2026-12-24')).toBe('2026-12-24_video.mp4');
     expect(toAsciiFallbackFilename()).toBe('video.mp4');
     expect(toAsciiFallbackFilename('2026/12/24', '../id?1')).toBe('20261224_id1.mp4');

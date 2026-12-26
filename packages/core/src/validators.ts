@@ -15,6 +15,7 @@ const TRUSTED_MEDIA_ROOT_DOMAINS = ['scgchc.com', 'sctv-tf.com'] as const;
 
 const IPV4_HOSTNAME_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DNS_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// oxlint-disable-next-line no-control-regex -- intentionally rejects ASCII control characters in URLs
 const ASCII_CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
 const AUTHORITY_TERMINATOR_PATTERN = /[/?#]/;
 

@@ -7,7 +7,9 @@ export const MAXIMUM_FILENAME_UTF8_BYTES = 180;
 
 const DEFAULT_FILENAME_STEM = 'video';
 const VIDEO_EXTENSION = '.mp4';
+const TRAILING_VIDEO_EXTENSION_PATTERN = /\.mp4$/i;
 
+// oxlint-disable-next-line no-control-regex -- intentionally strips ASCII control characters from filenames
 const CONTROL_CHARACTERS_PATTERN = /[\u0000-\u001f\u007f]/g;
 const OS_ILLEGAL_CHARACTERS_PATTERN = /[\\/:*?"<>|]/g;
 const REPEATED_SPACES_PATTERN = /[\u3000 ]+/g;
@@ -107,18 +109,14 @@ function assembleBoundedFilename(cleanedDate: string, cleanedStem: string): stri
 
   // Reserve 1 byte for the trailing underscore separator when a date prefix is present.
   const boundedDate =
-    cleanedDate.length > 0
-      ? clampToUtf8Bytes(cleanedDate, Math.max(0, maxPrefixBytes - 1))
-      : '';
+    cleanedDate.length > 0 ? clampToUtf8Bytes(cleanedDate, Math.max(0, maxPrefixBytes - 1)) : '';
   const prefix = boundedDate.length > 0 ? `${boundedDate}_` : '';
 
   const stemBudget =
     MAXIMUM_FILENAME_UTF8_BYTES - utf8Encoder.encode(prefix).length - extensionBytes;
   const clampedStem = clampToUtf8Bytes(cleanedStem, stemBudget);
   const stem =
-    clampedStem.length > 0
-      ? clampedStem
-      : clampToUtf8Bytes(DEFAULT_FILENAME_STEM, stemBudget);
+    clampedStem.length > 0 ? clampedStem : clampToUtf8Bytes(DEFAULT_FILENAME_STEM, stemBudget);
 
   return `${prefix}${stem}${VIDEO_EXTENSION}`;
 }
@@ -127,6 +125,9 @@ function assembleBoundedFilename(cleanedDate: string, cleanedStem: string): stri
  * Produces a cross-platform, UTF-8 byte-bounded `.mp4` filename from a
  * programme episode title and optional broadcast date.
  *
+ * - Strips one optional trailing `.mp4` (case-insensitive) from `title` so
+ *   callers passing either a title stem or an existing `.mp4` filename never
+ *   produce a doubled `.mp4.mp4` suffix.
  * - Prepends `<date>_` when a non-empty sanitized date is supplied.
  * - Removes control characters (`\x00-\x1f`, `\x7f`) and OS-illegal characters
  *   (`/ \ : * ? " < > |`).
@@ -138,7 +139,8 @@ function assembleBoundedFilename(cleanedDate: string, cleanedStem: string): stri
  */
 export function sanitizeVideoFilename(title: string, date?: string | null): string {
   const cleanedDate = typeof date === 'string' ? cleanFilenameSegment(date) : '';
-  const cleanedTitle = cleanFilenameSegment(title);
+  const strippedTitle = title.trim().replace(TRAILING_VIDEO_EXTENSION_PATTERN, '');
+  const cleanedTitle = cleanFilenameSegment(strippedTitle);
 
   return assembleBoundedFilename(cleanedDate, cleanedTitle);
 }
@@ -152,9 +154,7 @@ function cleanAsciiToken(raw: string | null | undefined): string {
     return '';
   }
 
-  return raw
-    .replace(ASCII_FALLBACK_DISALLOWED_PATTERN, '')
-    .replace(/^\.+|\.+$/g, '');
+  return raw.replace(ASCII_FALLBACK_DISALLOWED_PATTERN, '').replace(/^\.+|\.+$/g, '');
 }
 
 /**
