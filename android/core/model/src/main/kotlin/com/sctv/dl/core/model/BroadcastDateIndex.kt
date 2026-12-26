@@ -145,6 +145,39 @@ class BroadcastDateIndex private constructor(
             )
         }
 
+        /**
+         * Finds the first edition of the newest valid broadcast date in a single `O(N)` pass
+         * without building full lookup maps or sorting the entire 10-year archive.
+         *
+         * Preserves the exact semantics of `BroadcastDateIndex.from(dates)` for latest-edition
+         * lookups (such as Home spotlight cards), validating strict ISO calendar dates only when a
+         * candidate could strictly beat the current newest date. Falls back to `dates.firstOrNull()`
+         * when no entry has a valid ISO date.
+         */
+        fun findLatestEdition(dates: List<BroadcastDate>): BroadcastDate? {
+            if (dates.isEmpty()) {
+                return null
+            }
+
+            var best: BroadcastDate? = null
+            for (entry in dates) {
+                if (entry.id.isBlank()) {
+                    continue
+                }
+
+                // Short-circuit regex + LocalDate parsing for rows older than or equal to current best.
+                if (best != null && entry.date <= best.date) {
+                    continue
+                }
+
+                if (parseStrictIsoDate(entry.date) != null) {
+                    best = entry
+                }
+            }
+
+            return best ?: dates.first()
+        }
+
         private fun parseStrictIsoDate(value: String): LocalDate? {
             val match = ISO_DATE_PATTERN.matchEntire(value) ?: return null
             val year = match.groupValues[1].toInt()

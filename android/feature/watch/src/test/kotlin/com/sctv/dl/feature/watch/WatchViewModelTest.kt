@@ -23,6 +23,7 @@ import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.model.search.CachedSearchClip
 import com.sctv.dl.core.player.ActivePlaybackState
+import com.sctv.dl.core.player.PlaybackProgress
 import com.sctv.dl.core.player.PlaybackQueueItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -1006,6 +1007,68 @@ class WatchViewModelTest {
             assertTrue(missingPlayback.loadQueueCalls.isEmpty())
         }
 
+    @Test
+    fun `500ms progress ticks and unrelated background downloads do not re-emit WatchUiState`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-25"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(clip("c1", "测试视频", playable = true)),
+                ),
+            )
+            val downloadRepo = FakeDownloadRepository()
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                downloadRepository = downloadRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "c1"))
+            advanceUntilIdle()
+
+            viewModel.uiState.test {
+                // Consume settled initial snapshot.
+                awaitItem()
+
+                // High-frequency playback progress ticks must bypass WatchUiState completely.
+                playback.emitProgressTick(positionMs = 5_000L)
+                playback.emitProgressTick(positionMs = 5_500L)
+                advanceUntilIdle()
+                expectNoEvents()
+                assertEquals(5_500L, viewModel.playbackProgress.value.positionMs)
+
+                // Unrelated download progress tick for another programme must also be ignored.
+                downloadRepo.setCompletedOrder(
+                    listOf(
+                        DownloadTask(
+                            contentId = "other-programme-clip",
+                            programmeId = "p999",
+                            programmeName = "其他节目",
+                            dateId = "d999",
+                            broadcastDate = "2026-12-25",
+                            title = "后台下载中",
+                            coverUrl = null,
+                            sourceUrl = "https://vod.sctv.com/other.mp4",
+                            quality = DownloadQuality.ORIGINAL,
+                            sanitizedFilename = "other.mp4",
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadedBytes = 1024L,
+                            totalBytes = 4096L,
+                            speedBytesPerSec = 512L,
+                            mediaStoreUri = null,
+                            errorMessage = null,
+                            createdAtEpochMs = 1_000L,
+                            updatedAtEpochMs = 2_000L,
+                        ),
+                    ),
+                )
+                advanceUntilIdle()
+                expectNoEvents()
+            }
+        }
+
     private fun createViewModel(
         programmeRepository: ProgrammeRepository = FakeProgrammeRepository(),
         watchHistoryRepository: WatchHistoryRepository = FakeWatchHistoryRepository(),
@@ -1309,6 +1372,17 @@ class WatchViewModelTest {
         private val _playbackState = MutableStateFlow(ActivePlaybackState())
         override val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
 
+        private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+        override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
+
+        fun emitProgressTick(positionMs: Long, durationMs: Long = 120_000L, bufferedMs: Long = positionMs + 5_000L) {
+            _playbackProgress.value = PlaybackProgress(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                bufferedPositionMs = bufferedMs,
+            )
+        }
+
         fun seedCurrentItem(item: PlaybackQueueItem) {
             _playbackState.value = ActivePlaybackState(
                 currentItem = item,
@@ -1357,11 +1431,14 @@ class WatchViewModelTest {
         }
 
         override fun seekTo(positionMs: Long) {
+            _playbackProgress.update { it.copy(positionMs = positionMs) }
             _playbackState.update { it.copy(positionMs = positionMs) }
         }
 
         override fun seekBy(deltaMs: Long) {
-            _playbackState.update { it.copy(positionMs = (it.positionMs + deltaMs).coerceAtLeast(0L)) }
+            val next = (_playbackProgress.value.positionMs + deltaMs).coerceAtLeast(0L)
+            _playbackProgress.update { it.copy(positionMs = next) }
+            _playbackState.update { it.copy(positionMs = next) }
         }
 
         override suspend fun playIndex(index: Int) {
@@ -1385,6 +1462,7 @@ class WatchViewModelTest {
         }
 
         override fun restartFromBeginning() {
+            _playbackProgress.update { it.copy(positionMs = 0L) }
             _playbackState.update { it.copy(positionMs = 0L, resumedFromMs = null) }
         }
 

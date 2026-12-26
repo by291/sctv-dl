@@ -19,6 +19,7 @@ import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.player.ActivePlaybackState
 import com.sctv.dl.core.player.PlaybackCoordinator
+import com.sctv.dl.core.player.PlaybackProgress
 import com.sctv.dl.core.player.PlaybackQueueItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -71,6 +72,7 @@ data class WatchPipState(
  */
 internal interface WatchPlaybackController {
     val playbackState: StateFlow<ActivePlaybackState>
+    val playbackProgress: StateFlow<PlaybackProgress>
 
     suspend fun loadQueue(
         items: List<PlaybackQueueItem>,
@@ -99,6 +101,9 @@ private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackContro
     object : WatchPlaybackController {
         override val playbackState: StateFlow<ActivePlaybackState>
             get() = this@asWatchPlaybackController.playbackState
+
+        override val playbackProgress: StateFlow<PlaybackProgress>
+            get() = this@asWatchPlaybackController.playbackProgress
 
         override suspend fun loadQueue(
             items: List<PlaybackQueueItem>,
@@ -348,16 +353,14 @@ class WatchViewModel internal constructor(
     /** One-shot buffered notifications for date snaps, bookmarks, downloads, and offline notices. */
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
+    /**
+     * High-frequency playback timeline stream forwarded straight to `SctvVideoPlayer` so 500ms
+     * position ticks bypass [uiState] and only update visible seekbar/clock composables.
+     */
+    val playbackProgress: StateFlow<PlaybackProgress> = playbackController.playbackProgress
+
     private val downloadTasksFlow: StateFlow<List<DownloadTask>> = downloadRepository
         .observeAllTasks()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyList(),
-        )
-
-    private val completedDownloadsFlow: StateFlow<List<DownloadTask>> = downloadRepository
-        .observeCompletedTasks()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -367,29 +370,87 @@ class WatchViewModel internal constructor(
     private val savedContentIdsFlow: StateFlow<Set<String>> = savedVideoRepository
         .observeSavedVideos()
         .map { entries -> entries.mapTo(HashSet(entries.size)) { it.contentId } }
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = emptySet(),
         )
 
+    // Derive completed tasks directly from downloadTasksFlow instead of subscribing to a second
+    // Room observeCompletedTasks() query that re-runs on every download progress tick.
     private val verifiedDownloadsFlow: StateFlow<Pair<Map<String, DownloadTask>, List<DownloadTask>>> =
         combine(
             downloadTasksFlow,
-            completedDownloadsFlow,
             availabilityMapFlow,
-        ) { allTasks, completedDownloads, availabilityMap ->
-            val tasksById = allTasks
-                .filter { isCompletedTaskAvailable(it, availabilityMap) }
-                .associateBy { it.contentId }
-            val availableCompleted = completedDownloads
-                .filter { isCompletedTaskAvailable(it, availabilityMap) }
+        ) { allTasks, availabilityMap ->
+            val tasksById = HashMap<String, DownloadTask>(allTasks.size)
+            val availableCompleted = ArrayList<DownloadTask>()
+            for (task in allTasks) {
+                if (!isCompletedTaskAvailable(task, availabilityMap)) {
+                    continue
+                }
+                tasksById[task.contentId] = task
+                if (task.status == DownloadStatus.COMPLETED) {
+                    availableCompleted += task
+                }
+            }
+            availableCompleted.sortWith(compareByDescending<DownloadTask> { it.updatedAtEpochMs })
             tasksById to availableCompleted
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = emptyMap<String, DownloadTask>() to emptyList(),
         )
+
+    // Strip high-frequency position/buffer fields defensively so WatchUiState never wakes up on
+    // 500ms ticks even if a test fake updates those fields on playbackState.
+    private val playbackMetaFlow: Flow<ActivePlaybackState> = playbackController.playbackState
+        .map { state ->
+            state.copy(
+                positionMs = 0L,
+                bufferedPositionMs = 0L,
+            )
+        }
+        .distinctUntilChanged()
+
+    // Narrow download updates to the content IDs relevant to the active Watch route so background
+    // progress ticks for unrelated downloads do not trigger WatchUiState recompositions.
+    private val scopedDownloadsFlow: Flow<Pair<Map<String, DownloadTask>, List<DownloadTask>>> =
+        combine(
+            localState
+                .map { local ->
+                    val relevantOnlineIds = if (local.isOfflineMode) {
+                        emptySet()
+                    } else {
+                        buildSet(local.contents.size + 1) {
+                            local.args?.videoId?.let(::add)
+                            for (content in local.contents) {
+                                add(content.id)
+                            }
+                        }
+                    }
+                    local.isOfflineMode to relevantOnlineIds
+                }
+                .distinctUntilChanged(),
+            playbackMetaFlow
+                .map { it.currentItem?.content?.id }
+                .distinctUntilChanged(),
+            verifiedDownloadsFlow,
+        ) { (isOfflineMode, relevantOnlineIds), activeContentId, (tasksById, verifiedCompleted) ->
+            if (isOfflineMode) {
+                emptyMap<String, DownloadTask>() to verifiedCompleted
+            } else {
+                val relevantTasks = LinkedHashMap<String, DownloadTask>()
+                for (contentId in relevantOnlineIds) {
+                    tasksById[contentId]?.let { relevantTasks[contentId] = it }
+                }
+                if (activeContentId != null) {
+                    tasksById[activeContentId]?.let { relevantTasks[activeContentId] = it }
+                }
+                relevantTasks to emptyList()
+            }
+        }.distinctUntilChanged()
 
     private var boundArgs: WatchRouteArgs? = null
     private var loadJob: Job? = null
@@ -403,8 +464,8 @@ class WatchViewModel internal constructor(
     /** Combined reactive UI snapshot consumed by [WatchScreen]. */
     val uiState: StateFlow<WatchUiState> = combine(
         localState,
-        playbackController.playbackState,
-        verifiedDownloadsFlow,
+        playbackMetaFlow,
+        scopedDownloadsFlow,
         savedContentIdsFlow,
     ) { local, playback, (tasksById, verifiedCompleted), savedIds ->
         val completedTasks = if (local.isOfflineMode) verifiedCompleted else emptyList()

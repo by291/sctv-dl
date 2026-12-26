@@ -347,6 +347,7 @@ fun WatchScreen(
         SctvVideoPlayer(
             player = player,
             state = uiState.playbackState,
+            progressFlow = viewModel.playbackProgress,
             isLandscapeFullscreen = isFullscreen,
             isInPipMode = isInPipMode,
             attachVideoSurface = isEntryTransitionSettled || isInPipMode,
@@ -538,7 +539,7 @@ private fun CompactWatchContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (uiState.isOfflineMode) {
-                item(key = "offline_meta") {
+                item(key = "offline_meta", contentType = "offline_meta") {
                     OfflineClipMetadataSection(
                         task = uiState.activeOfflineTask,
                         onShare = onShareCurrent,
@@ -546,11 +547,11 @@ private fun CompactWatchContent(
                     )
                 }
 
-                item(key = "offline_divider") {
+                item(key = "offline_divider", contentType = "divider") {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
-                item(key = "offline_header") {
+                item(key = "offline_header", contentType = "section_header") {
                     SectionHeader(
                         title = "已下载视频",
                         count = uiState.offlineTasks.size,
@@ -558,7 +559,7 @@ private fun CompactWatchContent(
                 }
 
                 if (uiState.offlineTasks.isEmpty()) {
-                    item(key = "offline_empty") {
+                    item(key = "offline_empty", contentType = "state_message") {
                         StateMessageView(
                             title = uiState.contentsError ?: "暂无已下载视频",
                             icon = Icons.Rounded.CloudOff,
@@ -569,6 +570,7 @@ private fun CompactWatchContent(
                     itemsIndexed(
                         items = uiState.offlineTasks,
                         key = { _, task -> task.contentId },
+                        contentType = { _, _ -> "offline_queue_row" },
                     ) { _, task ->
                         OfflineQueueRow(
                             task = task,
@@ -579,7 +581,7 @@ private fun CompactWatchContent(
                 }
             } else {
                 uiState.offlineNotice?.let { notice ->
-                    item(key = "offline_notice") {
+                    item(key = "offline_notice", contentType = "offline_notice") {
                         OfflineNoticeBanner(
                             message = notice,
                             onRetry = viewModel::retryOnlineLoad,
@@ -587,7 +589,7 @@ private fun CompactWatchContent(
                     }
                 }
 
-                item(key = "title_and_actions") {
+                item(key = "title_and_actions", contentType = "online_meta") {
                     OnlineEpisodeHeaderAndActions(
                         uiState = uiState,
                         onDownloadCurrent = onDownloadCurrent,
@@ -596,18 +598,18 @@ private fun CompactWatchContent(
                     )
                 }
 
-                item(key = "online_divider") {
+                item(key = "online_divider", contentType = "divider") {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
-                item(key = "date_navigator") {
+                item(key = "date_navigator", contentType = "date_navigator") {
                     OnlineDateNavigatorBlock(
                         uiState = uiState,
                         viewModel = viewModel,
                     )
                 }
 
-                item(key = "episodes_header") {
+                item(key = "episodes_header", contentType = "episodes_header") {
                     EpisodesSectionHeader(
                         episodeCount = uiState.contents.size,
                         hasPlayableEpisodes = uiState.hasPlayableEpisodes,
@@ -653,7 +655,7 @@ private fun ExpandedWatchContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            item(key = "expanded_player") {
+            item(key = "expanded_player", contentType = "expanded_player") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -666,7 +668,7 @@ private fun ExpandedWatchContent(
             }
 
             if (uiState.isOfflineMode) {
-                item(key = "expanded_offline_meta") {
+                item(key = "expanded_offline_meta", contentType = "offline_meta") {
                     OfflineClipMetadataSection(
                         task = uiState.activeOfflineTask,
                         onShare = onShareCurrent,
@@ -675,7 +677,7 @@ private fun ExpandedWatchContent(
                 }
             } else {
                 uiState.offlineNotice?.let { notice ->
-                    item(key = "expanded_offline_notice") {
+                    item(key = "expanded_offline_notice", contentType = "offline_notice") {
                         OfflineNoticeBanner(
                             message = notice,
                             onRetry = viewModel::retryOnlineLoad,
@@ -683,7 +685,7 @@ private fun ExpandedWatchContent(
                     }
                 }
 
-                item(key = "expanded_online_meta") {
+                item(key = "expanded_online_meta", contentType = "online_meta") {
                     OnlineEpisodeHeaderAndActions(
                         uiState = uiState,
                         onDownloadCurrent = onDownloadCurrent,
@@ -703,7 +705,7 @@ private fun ExpandedWatchContent(
             contentPadding = PaddingValues(bottom = if (uiState.isBatchMode) 96.dp else 24.dp),
         ) {
             if (uiState.isOfflineMode) {
-                item(key = "expanded_offline_header") {
+                item(key = "expanded_offline_header", contentType = "section_header") {
                     SectionHeader(
                         title = "已下载视频",
                         count = uiState.offlineTasks.size,
@@ -711,7 +713,7 @@ private fun ExpandedWatchContent(
                 }
 
                 if (uiState.offlineTasks.isEmpty()) {
-                    item(key = "expanded_offline_empty") {
+                    item(key = "expanded_offline_empty", contentType = "state_message") {
                         StateMessageView(
                             title = uiState.contentsError ?: "暂无已下载视频",
                             icon = Icons.Rounded.CloudOff,
@@ -722,6 +724,7 @@ private fun ExpandedWatchContent(
                     itemsIndexed(
                         items = uiState.offlineTasks,
                         key = { _, task -> task.contentId },
+                        contentType = { _, _ -> "offline_queue_row" },
                     ) { _, task ->
                         OfflineQueueRow(
                             task = task,
@@ -731,14 +734,14 @@ private fun ExpandedWatchContent(
                     }
                 }
             } else {
-                item(key = "expanded_date_nav") {
+                item(key = "expanded_date_nav", contentType = "date_navigator") {
                     OnlineDateNavigatorBlock(
                         uiState = uiState,
                         viewModel = viewModel,
                     )
                 }
 
-                item(key = "expanded_episodes_header") {
+                item(key = "expanded_episodes_header", contentType = "episodes_header") {
                     EpisodesSectionHeader(
                         episodeCount = uiState.contents.size,
                         hasPlayableEpisodes = uiState.hasPlayableEpisodes,
@@ -1238,7 +1241,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
 ) {
     when {
         uiState.isContentsLoading -> {
-            items(count = 4, key = { index -> "shimmer_ep_$index" }) {
+            items(
+                count = 4,
+                key = { index -> "shimmer_ep_$index" },
+                contentType = { "episode_shimmer" },
+            ) {
                 ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1254,7 +1261,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
         }
 
         uiState.contentsError != null -> {
-            item(key = "contents_error") {
+            item(key = "contents_error", contentType = "state_message") {
                 StateMessageView(
                     title = uiState.contentsError,
                     icon = Icons.Rounded.CloudOff,
@@ -1266,7 +1273,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
         }
 
         uiState.contents.isEmpty() && !uiState.isDatesLoading && uiState.datesError == null && uiState.offlineNotice == null -> {
-            item(key = "contents_empty") {
+            item(key = "contents_empty", contentType = "state_message") {
                 StateMessageView(
                     title = "该期暂无节目内容",
                     compact = true,
@@ -1278,6 +1285,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
             itemsIndexed(
                 items = uiState.contents,
                 key = { _, content -> content.id },
+                contentType = { _, _ -> "episode_row" },
             ) { _, content ->
                 EpisodeListRow(
                     content = content,

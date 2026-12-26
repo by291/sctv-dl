@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -72,7 +74,10 @@ class HomeViewModelTest {
                 initial = UserPreferences(pinnedProgrammeIds = listOf("p4", "p2")),
             )
 
-            val viewModel = HomeViewModel(programmeRepo, historyRepo, preferencesRepo)
+            val viewModel = HomeViewModel(programmeRepo, historyRepo, preferencesRepo, testDispatcher)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -124,7 +129,11 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
 
             // Flush programme load while spotlight dates remain suspended.
             runCurrent()
@@ -193,7 +202,11 @@ class HomeViewModelTest {
                 preferencesRepository = FakePreferencesRepository(
                     initial = UserPreferences(pinnedProgrammeIds = listOf("p5", "p3")),
                 ),
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
 
             advanceUntilIdle()
 
@@ -216,7 +229,11 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             assertEquals(listOf(false), programmeRepo.programmeForceRefreshCalls)
@@ -245,7 +262,11 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = preferencesRepo,
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             viewModel.snackbarMessages.test {
@@ -272,7 +293,11 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             val failedState = viewModel.uiState.value
@@ -330,6 +355,7 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = preferencesRepo,
+                computationDispatcher = testDispatcher,
             )
 
             viewModel.uiState
@@ -399,7 +425,11 @@ class HomeViewModelTest {
                 programmeRepository = programmeRepo,
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = delayedPrefs,
+                computationDispatcher = testDispatcher,
             )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
 
             // Catalogue finishes while DataStore has not yet emitted persisted pins.
             runCurrent()
@@ -437,6 +467,60 @@ class HomeViewModelTest {
                 ),
                 programmeRepo.dateForceRefreshCalls,
             )
+        }
+
+    @Test
+    fun `occluded HomeViewModel pauses watch-history churn until visible again`() =
+        runTest(testDispatcher) {
+            val historyRepo = FakeWatchHistoryRepository(
+                listOf(
+                    WatchHistoryEntry(
+                        contentId = "h1",
+                        programmeId = "p1",
+                        programmeName = "四川新闻联播",
+                        dateId = "d1",
+                        broadcastDate = "2026-12-25",
+                        title = "新闻联播",
+                        coverUrl = null,
+                        positionMs = 10_000L,
+                        durationMs = 100_000L,
+                        watchedAtEpochMs = 1_000L,
+                    ),
+                ),
+            )
+            val viewModel = HomeViewModel(
+                programmeRepository = FakeProgrammeRepository(listOf(programme("p1", "四川新闻联播"))),
+                watchHistoryRepository = historyRepo,
+                preferencesRepository = FakePreferencesRepository(),
+                computationDispatcher = testDispatcher,
+            )
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val settled = expectMostRecentItem()
+                assertEquals(10_000L, settled.continueWatching.single().positionMs)
+
+                // Occlude Home (e.g., WatchScreen pushed on Layer 1).
+                viewModel.setVisible(false)
+                advanceUntilIdle()
+
+                historyRepo.recordProgress(
+                    settled.continueWatching.single().copy(
+                        positionMs = 25_000L,
+                        watchedAtEpochMs = 2_000L,
+                    ),
+                )
+                advanceUntilIdle()
+                expectNoEvents()
+                // Last snapshot stays intact for Predictive Back preview.
+                assertEquals(10_000L, viewModel.uiState.value.continueWatching.single().positionMs)
+
+                // Pop WatchScreen -> Home becomes visible and immediately reflects 25s.
+                viewModel.setVisible(true)
+                advanceUntilIdle()
+                val resumed = awaitItem()
+                assertEquals(25_000L, resumed.continueWatching.single().positionMs)
+            }
         }
 
     private fun programme(id: String, name: String) = Programme(

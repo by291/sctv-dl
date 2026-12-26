@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
@@ -81,8 +82,10 @@ import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatDurationMs
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.player.ActivePlaybackState
+import com.sctv.dl.core.player.PlaybackProgress
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 private const val CONTROLS_AUTO_HIDE_MS = 3_500L
 private val PLAYBACK_SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -104,6 +107,7 @@ private val PLAYBACK_SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 fun SctvVideoPlayer(
     player: Player?,
     state: ActivePlaybackState,
+    progressFlow: StateFlow<PlaybackProgress>,
     isLandscapeFullscreen: Boolean,
     isInPipMode: Boolean,
     onBack: () -> Unit,
@@ -211,8 +215,8 @@ fun SctvVideoPlayer(
         // Layer gesture / tap handling behind interactive overlay controls.
         if (isLandscapeFullscreen && state.errorMessage == null) {
             PlayerGestureOverlay(
-                currentPositionMs = state.positionMs,
-                durationMs = state.durationMs,
+                positionProvider = { progressFlow.value.positionMs },
+                durationProvider = { progressFlow.value.durationMs },
                 isLocked = isLocked,
                 onToggleControls = { controlsVisible = !controlsVisible },
                 onSeekTo = onSeekTo,
@@ -256,6 +260,7 @@ fun SctvVideoPlayer(
         } else if (isLandscapeFullscreen) {
             LandscapeControlsOverlay(
                 state = state,
+                progressFlow = progressFlow,
                 visible = controlsVisible,
                 isLocked = isLocked,
                 onToggleLock = {
@@ -281,6 +286,7 @@ fun SctvVideoPlayer(
         } else {
             PortraitControlsOverlay(
                 state = state,
+                progressFlow = progressFlow,
                 visible = controlsVisible,
                 onBack = onBack,
                 onEnterPip = onEnterPip,
@@ -345,6 +351,7 @@ private fun VideoSurfaceLayer(
 @Composable
 private fun PortraitControlsOverlay(
     state: ActivePlaybackState,
+    progressFlow: StateFlow<PlaybackProgress>,
     visible: Boolean,
     onBack: () -> Unit,
     onEnterPip: () -> Unit,
@@ -421,16 +428,13 @@ private fun PortraitControlsOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TimeLabel(ms = state.positionMs)
-                PlayerSeekBar(
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    bufferedPositionMs = state.bufferedPositionMs,
+                PlayerTimelineRow(
+                    progressFlow = progressFlow,
                     onSeekTo = onSeekTo,
                     onScrubbingChanged = onScrubbingChanged,
+                    spacingDp = 8,
                     modifier = Modifier.weight(1f),
                 )
-                TimeLabel(ms = state.durationMs)
                 IconButton(onClick = onToggleFullscreen) {
                     Icon(
                         imageVector = Icons.Rounded.Fullscreen,
@@ -446,6 +450,7 @@ private fun PortraitControlsOverlay(
 @Composable
 private fun LandscapeControlsOverlay(
     state: ActivePlaybackState,
+    progressFlow: StateFlow<PlaybackProgress>,
     visible: Boolean,
     isLocked: Boolean,
     onToggleLock: () -> Unit,
@@ -607,22 +612,13 @@ private fun LandscapeControlsOverlay(
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Row(
+                PlayerTimelineRow(
+                    progressFlow = progressFlow,
+                    onSeekTo = onSeekTo,
+                    onScrubbingChanged = onScrubbingChanged,
+                    spacingDp = 10,
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TimeLabel(ms = state.positionMs)
-                    PlayerSeekBar(
-                        positionMs = state.positionMs,
-                        durationMs = state.durationMs,
-                        bufferedPositionMs = state.bufferedPositionMs,
-                        onSeekTo = onSeekTo,
-                        onScrubbingChanged = onScrubbingChanged,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TimeLabel(ms = state.durationMs)
-                }
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -870,6 +866,39 @@ private fun CenterPlaybackControl(
     }
 }
 
+/**
+ * Isolated timeline bar that collects [progressFlow] strictly while the enclosing player chrome
+ * is visible, so 500ms playback ticks cause zero recompositions when controls are hidden and
+ * recompose only the seekbar + timestamps when controls are shown.
+ */
+@Composable
+private fun PlayerTimelineRow(
+    progressFlow: StateFlow<PlaybackProgress>,
+    onSeekTo: (Long) -> Unit,
+    onScrubbingChanged: (Boolean) -> Unit,
+    spacingDp: Int,
+    modifier: Modifier = Modifier,
+) {
+    val progress by progressFlow.collectAsStateWithLifecycle()
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacingDp.dp),
+    ) {
+        TimeLabel(ms = progress.positionMs)
+        PlayerSeekBar(
+            positionMs = progress.positionMs,
+            durationMs = progress.durationMs,
+            bufferedPositionMs = progress.bufferedPositionMs,
+            onSeekTo = onSeekTo,
+            onScrubbingChanged = onScrubbingChanged,
+            modifier = Modifier.weight(1f),
+        )
+        TimeLabel(ms = progress.durationMs)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSeekBar(
@@ -889,8 +918,11 @@ private fun PlayerSeekBar(
         SliderState(value = liveFraction)
     }
 
-    if (!isDragging && sliderState.value != liveFraction) {
-        sliderState.value = liveFraction
+    // Sync slider position outside composition so Compose snapshot state is never mutated mid-frame.
+    LaunchedEffect(liveFraction, isDragging) {
+        if (!isDragging && sliderState.value != liveFraction) {
+            sliderState.value = liveFraction
+        }
     }
 
     val enabled = durationMs > 0L

@@ -60,8 +60,19 @@ class PlaybackCoordinator internal constructor(
 
     private val _playbackState = MutableStateFlow(ActivePlaybackState())
 
-    /** Live playback state snapshot observed by the Watch screen and MiniPlayer. */
+    /**
+     * Low-frequency playback metadata and control state observed by Watch, MainActivity, and
+     * MediaSession without waking up on 500ms position ticks.
+     */
     val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
+
+    private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+
+    /**
+     * High-frequency timeline progress (`positionMs`, `durationMs`, `bufferedPositionMs`) updated
+     * every 500ms while playing and on seeks, collected strictly by visible seekbar/clock chrome.
+     */
+    val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
 
     /** Live in-process [Player] hosted by [SctvPlaybackService], or `null` before first load. */
     val playerFlow: StateFlow<Player?> = serviceBridge.playerFlow
@@ -95,12 +106,21 @@ class PlaybackCoordinator internal constructor(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val wasPlaying = _playbackState.value.isPlaying
             val engine = activeEngine
+            val durationMs = engine?.durationMs?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs
+            val positionMs = engine?.currentPositionMs ?: _playbackProgress.value.positionMs
+            val bufferedMs = engine?.bufferedPositionMs ?: _playbackProgress.value.bufferedPositionMs
+
+            _playbackProgress.update { progress ->
+                progress.copy(
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    durationMs = durationMs.coerceAtLeast(0L),
+                    bufferedPositionMs = bufferedMs.coerceAtLeast(0L),
+                )
+            }
             _playbackState.update { state ->
                 state.copy(
                     isPlaying = isPlaying,
-                    positionMs = engine?.currentPositionMs ?: state.positionMs,
-                    durationMs = engine?.durationMs?.takeIf { it > 0L } ?: state.durationMs,
-                    bufferedPositionMs = engine?.bufferedPositionMs ?: state.bufferedPositionMs,
+                    durationMs = durationMs.coerceAtLeast(0L),
                 )
             }
 
@@ -129,6 +149,12 @@ class PlaybackCoordinator internal constructor(
 
             if (pendingResume != null && !shouldAutoResume(pendingResume, durationMs)) {
                 activeEngine?.seekTo(0L)
+                _playbackProgress.update { progress ->
+                    progress.copy(
+                        durationMs = durationMs,
+                        positionMs = 0L,
+                    )
+                }
                 _playbackState.update { state ->
                     state.copy(
                         durationMs = durationMs,
@@ -139,6 +165,9 @@ class PlaybackCoordinator internal constructor(
                 return
             }
 
+            _playbackProgress.update { progress ->
+                progress.copy(durationMs = durationMs)
+            }
             _playbackState.update { state ->
                 state.copy(
                     durationMs = durationMs,
@@ -148,8 +177,9 @@ class PlaybackCoordinator internal constructor(
         }
 
         override fun onPositionChanged(positionMs: Long, bufferedPositionMs: Long) {
-            _playbackState.update { state ->
-                state.copy(
+            // Update only the high-frequency progress stream so low-frequency observers stay idle.
+            _playbackProgress.update { progress ->
+                progress.copy(
                     positionMs = positionMs.coerceAtLeast(0L),
                     bufferedPositionMs = bufferedPositionMs.coerceAtLeast(0L),
                 )
@@ -166,17 +196,21 @@ class PlaybackCoordinator internal constructor(
         override fun onPlaybackEnded() {
             stopTickers()
             val snapshot = _playbackState.value
+            val progressSnapshot = _playbackProgress.value
             val endedGeneration = playbackGeneration
             val endedIndex = snapshot.currentIndex
             val endedAutoPlayNext = snapshot.autoPlayNext
-            val finalPositionMs = snapshot.durationMs.takeIf { it > 0L } ?: snapshot.positionMs
+            val finalPositionMs = progressSnapshot.durationMs.takeIf { it > 0L }
+                ?: progressSnapshot.positionMs
             val endedEntry = buildHistoryEntry(overridePositionMs = finalPositionMs)
 
+            _playbackProgress.update { progress ->
+                progress.copy(positionMs = finalPositionMs)
+            }
             _playbackState.update { state ->
                 state.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    positionMs = finalPositionMs,
                 )
             }
 
@@ -204,12 +238,14 @@ class PlaybackCoordinator internal constructor(
 
         override fun onPlayerError(message: String) {
             stopTickers()
-            val currentPos = activeEngine?.currentPositionMs ?: _playbackState.value.positionMs
+            val currentPos = activeEngine?.currentPositionMs ?: _playbackProgress.value.positionMs
+            _playbackProgress.update { progress ->
+                progress.copy(positionMs = currentPos.coerceAtLeast(0L))
+            }
             _playbackState.update { state ->
                 state.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    positionMs = currentPos,
                     errorMessage = message,
                 )
             }
@@ -234,6 +270,7 @@ class PlaybackCoordinator internal constructor(
             withSuppressedPausePersist { activeEngine?.stop() }
             explicitQualityOverride = null
             pendingResumeCheckMs = null
+            _playbackProgress.value = PlaybackProgress()
             _playbackState.value = ActivePlaybackState()
             return@withLock
         }
@@ -288,6 +325,9 @@ class PlaybackCoordinator internal constructor(
     fun restartFromBeginning() {
         pendingResumeCheckMs = null
         activeEngine?.seekTo(0L)
+        _playbackProgress.update { progress ->
+            progress.copy(positionMs = 0L)
+        }
         _playbackState.update { state ->
             state.copy(
                 positionMs = 0L,
@@ -318,7 +358,8 @@ class PlaybackCoordinator internal constructor(
         }
 
         val engine = ensureEngine()
-        val preservePositionMs = engine.currentPositionMs.takeIf { it > 0L } ?: state.positionMs
+        val preservePositionMs = engine.currentPositionMs.takeIf { it > 0L }
+            ?: _playbackProgress.value.positionMs
         val wasPlayWhenReady = engine.playWhenReady || state.isPlaying
 
         playbackGeneration += 1L
@@ -326,11 +367,13 @@ class PlaybackCoordinator internal constructor(
         pendingResumeCheckMs = null
         temporarySpeedOverride = null
 
+        _playbackProgress.update { progress ->
+            progress.copy(positionMs = preservePositionMs)
+        }
         _playbackState.update { current ->
             current.copy(
                 activeQuality = resolved.quality,
                 isLocalPlayback = resolved.isLocal,
-                positionMs = preservePositionMs,
                 errorMessage = null,
                 transientMessage = null,
                 resumedFromMs = null,
@@ -400,21 +443,21 @@ class PlaybackCoordinator internal constructor(
      * Seeks to an absolute timestamp clamped to the known duration when available.
      */
     fun seekTo(positionMs: Long) {
-        val duration = _playbackState.value.durationMs
+        val duration = _playbackProgress.value.durationMs
         val clamped = if (duration > 0L) {
             positionMs.coerceIn(0L, duration)
         } else {
             positionMs.coerceAtLeast(0L)
         }
         activeEngine?.seekTo(clamped)
-        _playbackState.update { it.copy(positionMs = clamped) }
+        _playbackProgress.update { it.copy(positionMs = clamped) }
     }
 
     /**
      * Seeks relative to the current playback position by [deltaMs].
      */
     fun seekBy(deltaMs: Long) {
-        val base = activeEngine?.currentPositionMs ?: _playbackState.value.positionMs
+        val base = activeEngine?.currentPositionMs ?: _playbackProgress.value.positionMs
         seekTo(base + deltaMs)
     }
 
@@ -469,7 +512,7 @@ class PlaybackCoordinator internal constructor(
     suspend fun retryCurrent() = commandMutex.withLock {
         val state = _playbackState.value
         val item = state.currentItem ?: return@withLock
-        val retryPositionMs = state.positionMs.coerceAtLeast(0L)
+        val retryPositionMs = _playbackProgress.value.positionMs.coerceAtLeast(0L)
         val resolved = resolveSource(item, explicitQualityOverride)
 
         if (resolved == null) {
@@ -518,17 +561,17 @@ class PlaybackCoordinator internal constructor(
     fun pauseAndPersist(persistDelayMs: Long = 0L) {
         stopTickers()
         val engine = activeEngine
-        val snapshotPosition = engine?.currentPositionMs ?: _playbackState.value.positionMs
+        val snapshotPosition = engine?.currentPositionMs ?: _playbackProgress.value.positionMs
 
         withSuppressedPausePersist {
             engine?.pause()
         }
 
+        _playbackProgress.update { progress ->
+            progress.copy(positionMs = snapshotPosition.coerceAtLeast(0L))
+        }
         _playbackState.update { state ->
-            state.copy(
-                isPlaying = false,
-                positionMs = snapshotPosition,
-            )
+            state.copy(isPlaying = false)
         }
 
         if (persistDelayMs > 0L) {
@@ -602,6 +645,7 @@ class PlaybackCoordinator internal constructor(
             stopTickers()
             pendingResumeCheckMs = null
             withSuppressedPausePersist { activeEngine?.stop() }
+            _playbackProgress.value = PlaybackProgress()
             _playbackState.value = ActivePlaybackState(
                 currentItem = item,
                 queue = queue,
@@ -679,6 +723,11 @@ class PlaybackCoordinator internal constructor(
         temporarySpeedOverride = null
         stopTickers()
 
+        _playbackProgress.value = PlaybackProgress(
+            positionMs = startPositionMs,
+            durationMs = knownDurationMs,
+            bufferedPositionMs = 0L,
+        )
         _playbackState.value = ActivePlaybackState(
             currentItem = item,
             queue = queue,
@@ -740,12 +789,13 @@ class PlaybackCoordinator internal constructor(
 
     private fun buildHistoryEntry(overridePositionMs: Long? = null): WatchHistoryEntry? {
         val state = _playbackState.value
+        val progress = _playbackProgress.value
         val item = state.currentItem ?: return null
         val engine = activeEngine
 
-        val positionMs = (overridePositionMs ?: engine?.currentPositionMs ?: state.positionMs)
+        val positionMs = (overridePositionMs ?: engine?.currentPositionMs ?: progress.positionMs)
             .coerceAtLeast(0L)
-        val durationMs = (engine?.durationMs?.takeIf { it > 0L } ?: state.durationMs)
+        val durationMs = (engine?.durationMs?.takeIf { it > 0L } ?: progress.durationMs)
             .coerceAtLeast(0L)
 
         // Avoid persisting bogus 0/0 rows for items that errored before preparing.
@@ -773,11 +823,13 @@ class PlaybackCoordinator internal constructor(
                 while (isActive) {
                     delay(POSITION_TICK_INTERVAL_MS)
                     val engine = activeEngine ?: continue
-                    _playbackState.update { state ->
-                        state.copy(
-                            positionMs = engine.currentPositionMs,
-                            durationMs = engine.durationMs.takeIf { it > 0L } ?: state.durationMs,
-                            bufferedPositionMs = engine.bufferedPositionMs,
+                    // Publish ticks exclusively to `_playbackProgress` so WatchScreen and other
+                    // low-frequency observers never recompose every 500ms.
+                    _playbackProgress.update { progress ->
+                        progress.copy(
+                            positionMs = engine.currentPositionMs.coerceAtLeast(0L),
+                            durationMs = engine.durationMs.takeIf { it > 0L } ?: progress.durationMs,
+                            bufferedPositionMs = engine.bufferedPositionMs.coerceAtLeast(0L),
                         )
                     }
                 }

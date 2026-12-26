@@ -1,6 +1,7 @@
 package com.sctv.dl.core.download
 
 import com.sctv.dl.core.database.dao.DownloadTaskDao
+import com.sctv.dl.core.database.dao.DownloadTaskStatusRow
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
@@ -149,6 +150,7 @@ class DownloadActionReceiverTest {
         private val getActiveError: Throwable? = null,
     ) : DownloadTaskDao {
         override fun observeAll(): Flow<List<DownloadTaskEntity>> = emptyFlow()
+        override fun observeStatuses(): Flow<List<DownloadTaskStatusRow>> = emptyFlow()
         override fun observeCompleted(): Flow<List<DownloadTaskEntity>> = emptyFlow()
         override fun observeActiveCount(): Flow<Int> = emptyFlow()
         override fun observeByContentId(contentId: String): Flow<DownloadTaskEntity?> = emptyFlow()

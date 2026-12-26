@@ -233,12 +233,20 @@ fun SctvAppShell(
         handleBack()
     }
 
+    val detailBackStack = savedState.toDetailOverlayStack()
+    val hasDetailOverlay = detailBackStack.size > 1
+    val isHomeVisible = !hasDetailOverlay && !isInPipMode && savedState.activeTab == HomeKey
+    val isBookmarksVisible = !hasDetailOverlay && !isInPipMode && savedState.activeTab == BookmarksKey
+    val latestIsHomeVisible by rememberUpdatedState(isHomeVisible)
+    val latestIsBookmarksVisible by rememberUpdatedState(isBookmarksVisible)
+
     val tabEntryProvider = remember(
         onEnsureNotificationPermission,
     ) {
         entryProvider<SctvNavKey> {
             entry<HomeKey> {
                 HomeScreen(
+                    isVisible = latestIsHomeVisible,
                     onOpenProgramme = { programme ->
                         navigateByUser(controller.push(WatchKey(programmeId = programme.id)))
                     },
@@ -278,6 +286,7 @@ fun SctvAppShell(
 
             entry<BookmarksKey> {
                 BookmarksScreen(
+                    isVisible = latestIsBookmarksVisible,
                     onOpenBookmark = { entry ->
                         navigateByUser(
                             controller.push(
@@ -423,8 +432,6 @@ fun SctvAppShell(
         }
     }
 
-    val detailBackStack = savedState.toDetailOverlayStack()
-    val hasDetailOverlay = detailBackStack.size > 1
     val isSlideDetailOverlay = hasDetailOverlay && detailBackStack.lastOrNull() !is SearchKey
     // Animate underlying tab shell parallax (-14%) and subtle dim scrim (12%) purely on the GPU
     // draw phase in lockstep with solid-sheet horizontal push/pop (Search expands in-place from

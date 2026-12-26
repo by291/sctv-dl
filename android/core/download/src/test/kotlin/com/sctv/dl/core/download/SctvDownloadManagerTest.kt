@@ -3,6 +3,7 @@ package com.sctv.dl.core.download
 import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.database.dao.DownloadTaskDao
+import com.sctv.dl.core.database.dao.DownloadTaskStatusRow
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
@@ -568,6 +569,12 @@ class SctvDownloadManagerTest {
                 compareByDescending<DownloadTaskEntity> { it.createdAtEpochMs }
                     .thenBy { it.contentId },
             )
+        }
+
+        override fun observeStatuses(): Flow<List<DownloadTaskStatusRow>> = rows.map { map ->
+            map.values
+                .sortedBy { it.contentId }
+                .map { DownloadTaskStatusRow(contentId = it.contentId, status = it.status) }
         }
 
         override fun observeCompleted(): Flow<List<DownloadTaskEntity>> = rows.map { map ->

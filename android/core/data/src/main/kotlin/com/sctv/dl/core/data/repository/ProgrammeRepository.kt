@@ -71,7 +71,19 @@ class DefaultProgrammeRepository internal constructor(
 
     private val metadataLock = Any()
     private val programmeNames = HashMap<String, String>()
-    private val broadcastDates = HashMap<ContentsCacheKey, String>()
+
+    // Bounded LRU map (`programmeId -> (dateId -> YYYY-MM-DD)`) sized to match `datesCache` so
+    // date metadata stays O(1) to look up without growing unboundedly across long sessions.
+    private val dateMapsByProgramme = object : LinkedHashMap<String, Map<String, String>>(
+        /* initialCapacity = */ 16,
+        /* loadFactor = */ 0.75f,
+        /* accessOrder = */ true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Map<String, String>>,
+        ): Boolean = size > DATES_CACHE_MAX_ENTRIES
+    }
+
     private var metadataEpoch = 0L
 
     private val _cachedSearchClips = MutableStateFlow<List<CachedSearchClip>>(emptyList())
@@ -91,47 +103,66 @@ class DefaultProgrammeRepository internal constructor(
 
     override suspend fun getProgrammes(forceRefresh: Boolean): List<Programme> {
         val epoch = synchronized(metadataLock) { metadataEpoch }
-        val programmes = programmesCache.getOrLoad(
+        return programmesCache.getOrLoad(
             key = PROGRAMMES_CACHE_KEY,
             ttlMs = PROGRAMMES_TTL_MS,
             forceRefresh = forceRefresh,
+            // Run metadata updates strictly on cache miss on the cache's IO scope, never on hits.
+            onCommit = { programmes ->
+                synchronized(metadataLock) {
+                    if (epoch != metadataEpoch) {
+                        return@synchronized
+                    }
+                    var anyNameChanged = false
+                    programmes.forEach { programme ->
+                        if (programmeNames.put(programme.id, programme.name) != programme.name) {
+                            anyNameChanged = true
+                        }
+                    }
+                    if (anyNameChanged && _cachedSearchClips.value.isNotEmpty()) {
+                        rebuildCachedSearchClipsLocked()
+                    }
+                }
+            },
         ) {
             upstreamDataSource.fetchProgrammes()
         }
-
-        synchronized(metadataLock) {
-            if (epoch == metadataEpoch) {
-                programmes.forEach { programme ->
-                    programmeNames[programme.id] = programme.name
-                }
-                rebuildCachedSearchClipsLocked()
-            }
-        }
-
-        return programmes
     }
 
     override suspend fun getDates(programmeId: String, forceRefresh: Boolean): List<BroadcastDate> {
         val epoch = synchronized(metadataLock) { metadataEpoch }
-        val dates = datesCache.getOrLoad(
+        return datesCache.getOrLoad(
             key = programmeId,
             ttlMs = DATES_TTL_MS,
             forceRefresh = forceRefresh,
+            // Index 3,400+ rows on Dispatchers.IO only on cache miss — zero work on Main cache hits.
+            onCommit = { dates ->
+                val dateById = HashMap<String, String>(dates.size)
+                for (broadcastDate in dates) {
+                    dateById[broadcastDate.id] = broadcastDate.date
+                }
+
+                synchronized(metadataLock) {
+                    if (epoch != metadataEpoch) {
+                        return@synchronized
+                    }
+                    dateMapsByProgramme[programmeId] = dateById
+
+                    // Only rebuild cached search clips if cached entries for this programme gain
+                    // previously-missing or updated broadcast date metadata.
+                    val existingClips = _cachedSearchClips.value
+                    val needsRebuild = existingClips.any { clip ->
+                        clip.programmeId == programmeId &&
+                            clip.broadcastDate != dateById[clip.dateId]
+                    }
+                    if (needsRebuild) {
+                        rebuildCachedSearchClipsLocked()
+                    }
+                }
+            },
         ) {
             upstreamDataSource.fetchDates(programmeId)
         }
-
-        synchronized(metadataLock) {
-            if (epoch == metadataEpoch) {
-                dates.forEach { broadcastDate ->
-                    broadcastDates[ContentsCacheKey(programmeId, broadcastDate.id)] =
-                        broadcastDate.date
-                }
-                rebuildCachedSearchClipsLocked()
-            }
-        }
-
-        return dates
     }
 
     override suspend fun getContents(
@@ -141,21 +172,21 @@ class DefaultProgrammeRepository internal constructor(
     ): List<ProgrammeContent> {
         val epoch = synchronized(metadataLock) { metadataEpoch }
         val key = ContentsCacheKey(programmeId = programmeId, dateId = dateId)
-        val contents = contentsCache.getOrLoad(
+        return contentsCache.getOrLoad(
             key = key,
             ttlMs = CONTENTS_TTL_MS,
             forceRefresh = forceRefresh,
+            // Rebuild search clips on IO only when contentsCache commits a new or refreshed edition.
+            onCommit = {
+                synchronized(metadataLock) {
+                    if (epoch == metadataEpoch) {
+                        rebuildCachedSearchClipsLocked()
+                    }
+                }
+            },
         ) {
             upstreamDataSource.fetchContents(programmeId, dateId)
         }
-
-        synchronized(metadataLock) {
-            if (epoch == metadataEpoch) {
-                rebuildCachedSearchClipsLocked()
-            }
-        }
-
-        return contents
     }
 
     override fun clearMetadataCache() {
@@ -165,7 +196,7 @@ class DefaultProgrammeRepository internal constructor(
             datesCache.clear()
             contentsCache.clear()
             programmeNames.clear()
-            broadcastDates.clear()
+            dateMapsByProgramme.clear()
             _cachedSearchClips.value = emptyList()
         }
     }
@@ -181,7 +212,7 @@ class DefaultProgrammeRepository internal constructor(
         val clips = ArrayList<CachedSearchClip>()
         for ((key, contents) in snapshot.entries.toList().asReversed()) {
             val programmeName = programmeNames[key.programmeId] ?: key.programmeId
-            val broadcastDate = broadcastDates[key]
+            val broadcastDate = dateMapsByProgramme[key.programmeId]?.get(key.dateId)
             for (content in contents) {
                 clips += CachedSearchClip(
                     programmeId = key.programmeId,

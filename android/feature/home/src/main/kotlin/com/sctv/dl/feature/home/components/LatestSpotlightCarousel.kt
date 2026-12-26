@@ -64,6 +64,7 @@ fun LatestSpotlightCarousel(
     items: List<SpotlightItem>,
     isLoading: Boolean,
     onPlayClip: (programmeId: String, dateId: String, videoId: String) -> Unit,
+    isAutoPlayEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (!isLoading && items.isEmpty()) {
@@ -109,12 +110,13 @@ fun LatestSpotlightCarousel(
                     }
                 }
 
-                // Auto-advance every 6.5s when idle; cancels immediately while user drags/flings.
+                // Auto-advance every 6.5s when visible and idle; pauses immediately when Home is
+                // occluded (Watch, Search, PiP, other tabs) or while the user is dragging/flinging.
                 val isScrollInProgress by remember(carouselState) {
                     derivedStateOf { carouselState.isScrollInProgress }
                 }
-                LaunchedEffect(carouselState, isScrollInProgress, realCount) {
-                    if (isScrollInProgress) {
+                LaunchedEffect(carouselState, isScrollInProgress, isAutoPlayEnabled, realCount) {
+                    if (isScrollInProgress || !isAutoPlayEnabled) {
                         return@LaunchedEffect
                     }
 

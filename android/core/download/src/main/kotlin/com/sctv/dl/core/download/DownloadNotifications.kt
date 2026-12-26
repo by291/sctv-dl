@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,10 +38,47 @@ class DownloadNotifications @Inject constructor(
     private val notificationManager: NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 
+    // Guard channel registration so NotificationManager.createNotificationChannel() Binder IPC
+    // executes once per process instead of twice on every progress tick.
+    private val channelEnsured = AtomicBoolean(false)
+
+    // Shared atomic throttle timestamp coordinates concurrent downloads so 2 parallel transfers
+    // emit at most one combined notification update per THROTTLE_INTERVAL_MS window.
+    private val lastNotificationMs = AtomicLong(0L)
+
+    // Cache static PendingIntents to avoid repeated PackageManager queries and ActivityManager
+    // Binder IPCs on every 500ms progress update.
+    private val cachedContentIntent: PendingIntent? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: return@lazy null
+
+        PendingIntent.getActivity(
+            context,
+            REQUEST_CONTENT,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private val pauseAllIntent: PendingIntent by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        createActionIntent(ACTION_PAUSE_ALL, null, REQUEST_PAUSE_ALL)
+    }
+
+    private val cancelAllIntent: PendingIntent by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        createActionIntent(ACTION_CANCEL_ALL, null, REQUEST_CANCEL_ALL)
+    }
+
+    @Volatile
+    private var cachedSingleActions: SingleItemActions? = null
+
     /**
-     * Ensures the low-importance download notification channel exists before posting.
+     * Ensures the low-importance download notification channel exists once per process.
      */
     fun ensureChannel() {
+        if (!channelEnsured.compareAndSet(false, true)) {
+            return
+        }
+
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
@@ -62,11 +101,37 @@ class DownloadNotifications @Inject constructor(
         )
 
     /**
-     * Updates the ongoing notification in place without recreating foreground service state.
+     * Updates the ongoing notification immediately for lifecycle transitions (start/finish) and
+     * resets the shared throttle window.
      */
-    fun updateNotification(activeDownloads: List<ActiveDownloadSnapshot>) {
+    fun updateNotification(
+        activeDownloads: List<ActiveDownloadSnapshot>,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
         ensureChannel()
+        lastNotificationMs.set(nowMs)
         notificationManager.notify(NOTIFICATION_ID, buildNotification(activeDownloads))
+    }
+
+    /**
+     * Posts a progress notification update only if at least [THROTTLE_INTERVAL_MS] has elapsed
+     * since the previous notification across all concurrent download jobs.
+     */
+    fun updateNotificationThrottled(
+        activeDownloads: List<ActiveDownloadSnapshot>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        while (true) {
+            val previous = lastNotificationMs.get()
+            if (nowMs - previous < THROTTLE_INTERVAL_MS) {
+                return false
+            }
+            if (lastNotificationMs.compareAndSet(previous, nowMs)) {
+                ensureChannel()
+                notificationManager.notify(NOTIFICATION_ID, buildNotification(activeDownloads))
+                return true
+            }
+        }
     }
 
     /**
@@ -110,30 +175,31 @@ class DownloadNotifications @Inject constructor(
             .setSilent(true)
             .setProgress(100, percent, totalSize <= 0L)
 
-        createContentIntent()?.let(builder::setContentIntent)
+        cachedContentIntent?.let(builder::setContentIntent)
 
         val singleContentId = activeDownloads.singleOrNull()?.contentId
         if (singleContentId != null) {
+            val actions = getOrCreateSingleItemActions(singleContentId)
             builder.addAction(
                 android.R.drawable.ic_media_pause,
                 "暂停",
-                createActionIntent(ACTION_PAUSE, singleContentId, REQUEST_PAUSE),
+                actions.pauseIntent,
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "取消",
-                createActionIntent(ACTION_CANCEL, singleContentId, REQUEST_CANCEL),
+                actions.cancelIntent,
             )
         } else if (activeDownloads.isNotEmpty()) {
             builder.addAction(
                 android.R.drawable.ic_media_pause,
                 "全部暂停",
-                createActionIntent(ACTION_PAUSE_ALL, null, REQUEST_PAUSE_ALL),
+                pauseAllIntent,
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "全部取消",
-                createActionIntent(ACTION_CANCEL_ALL, null, REQUEST_CANCEL_ALL),
+                cancelAllIntent,
             )
         }
 
@@ -164,16 +230,16 @@ class DownloadNotifications @Inject constructor(
         }
     }
 
-    private fun createContentIntent(): PendingIntent? {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: return null
+    private fun getOrCreateSingleItemActions(contentId: String): SingleItemActions {
+        cachedSingleActions?.takeIf { it.contentId == contentId }?.let { return it }
 
-        return PendingIntent.getActivity(
-            context,
-            REQUEST_CONTENT,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val created = SingleItemActions(
+            contentId = contentId,
+            pauseIntent = createActionIntent(ACTION_PAUSE, contentId, REQUEST_PAUSE),
+            cancelIntent = createActionIntent(ACTION_CANCEL, contentId, REQUEST_CANCEL),
         )
+        cachedSingleActions = created
+        return created
     }
 
     private fun createActionIntent(
@@ -208,6 +274,12 @@ class DownloadNotifications @Inject constructor(
 
     private fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
 
+    private data class SingleItemActions(
+        val contentId: String,
+        val pauseIntent: PendingIntent,
+        val cancelIntent: PendingIntent,
+    )
+
     companion object {
         const val CHANNEL_ID = "sctv_downloads"
         const val NOTIFICATION_ID = 4100
@@ -217,6 +289,8 @@ class DownloadNotifications @Inject constructor(
         const val ACTION_PAUSE_ALL = "com.sctv.dl.core.download.ACTION_PAUSE_ALL"
         const val ACTION_CANCEL_ALL = "com.sctv.dl.core.download.ACTION_CANCEL_ALL"
         const val EXTRA_CONTENT_ID = "com.sctv.dl.core.download.EXTRA_CONTENT_ID"
+
+        private const val THROTTLE_INTERVAL_MS = 600L
 
         private const val CHANNEL_NAME = "视频下载"
         private const val CHANNEL_DESCRIPTION = "观察四川离线视频下载进度与控制"

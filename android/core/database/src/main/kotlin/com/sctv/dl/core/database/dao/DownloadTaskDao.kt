@@ -1,10 +1,24 @@
 package com.sctv.dl.core.database.dao
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.sctv.dl.core.database.entity.DownloadTaskEntity
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * Lightweight projection containing only task identity and lifecycle status.
+ *
+ * Observed by `DownloadQueueWorker` with `distinctUntilChanged()` so high-frequency progress byte
+ * writes do not deserialize full entity rows or wake the scheduling loop when statuses are unchanged.
+ */
+data class DownloadTaskStatusRow(
+    @ColumnInfo(name = "content_id")
+    val contentId: String,
+    @ColumnInfo(name = "status")
+    val status: String,
+)
 
 /**
  * Data access object for resumable offline MP4 download tasks.
@@ -21,6 +35,13 @@ interface DownloadTaskDao {
      */
     @Query("SELECT * FROM download_tasks ORDER BY created_at_epoch_ms DESC, content_id ASC")
     fun observeAll(): Flow<List<DownloadTaskEntity>>
+
+    /**
+     * Streams narrow `(contentId, status)` pairs in deterministic order so worker scheduling reacts
+     * strictly to membership or lifecycle transitions rather than byte-progress writes.
+     */
+    @Query("SELECT content_id, status FROM download_tasks ORDER BY content_id ASC")
+    fun observeStatuses(): Flow<List<DownloadTaskStatusRow>>
 
     /**
      * Streams completed download tasks ordered most-recently-updated first.

@@ -70,11 +70,16 @@ fun HomeScreen(
     onOpenAllHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    isVisible: Boolean = true,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel, isVisible) {
+        viewModel.setVisible(isVisible)
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
@@ -157,6 +162,7 @@ fun HomeScreen(
                                 LatestSpotlightCarousel(
                                     items = uiState.spotlightItems,
                                     isLoading = uiState.isSpotlightLoading,
+                                    isAutoPlayEnabled = isVisible,
                                     onPlayClip = onPlayClip,
                                     modifier = Modifier.padding(top = 4.dp),
                                 )

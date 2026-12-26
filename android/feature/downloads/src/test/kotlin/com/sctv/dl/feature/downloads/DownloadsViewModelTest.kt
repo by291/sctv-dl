@@ -12,7 +12,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -62,6 +64,9 @@ class DownloadsViewModelTest {
             val manager = FakeSctvDownloadManager()
 
             val viewModel = DownloadsViewModel(repo, manager)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -93,6 +98,9 @@ class DownloadsViewModelTest {
             )
             val repo = FakeDownloadRepository(initialTasks = initialTasks, readableUris = readableMap)
             val viewModel = DownloadsViewModel(repo, FakeSctvDownloadManager())
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             val firstState = viewModel.uiState.value
@@ -140,6 +148,9 @@ class DownloadsViewModelTest {
             val repo = FakeDownloadRepository(initialTasks = listOf(missingTask))
             val manager = FakeSctvDownloadManager()
             val viewModel = DownloadsViewModel(repo, manager)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             viewModel.snackbarMessages.test {

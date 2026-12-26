@@ -128,4 +128,34 @@ class BroadcastDateIndexTest {
         assertNull(empty.nextDateId("1"))
         assertNull(empty.findClosestBroadcastDate("2026-12-25"))
     }
+
+    @Test
+    fun `findLatestEdition picks first edition of newest valid date in one pass`() {
+        assertNull(BroadcastDateIndex.findLatestEdition(emptyList()))
+
+        assertEquals(
+            BroadcastDate(id = "10790", date = "2021-06-08"),
+            BroadcastDateIndex.findLatestEdition(sampleDates),
+        )
+
+        val unsortedWithImpossibleFuture = listOf(
+            BroadcastDate(id = "bad-future", date = "2099-02-30"),
+            BroadcastDate(id = "older", date = "2025-12-31"),
+            BroadcastDate(id = "newest-1", date = "2026-01-02"),
+            BroadcastDate(id = "newest-2", date = "2026-01-02"),
+        )
+        assertEquals(
+            BroadcastDate(id = "newest-1", date = "2026-01-02"),
+            BroadcastDateIndex.findLatestEdition(unsortedWithImpossibleFuture),
+        )
+
+        val allInvalid = listOf(
+            BroadcastDate(id = "first-bad", date = "invalid"),
+            BroadcastDate(id = "second-bad", date = "2025-02-29"),
+        )
+        assertEquals(
+            BroadcastDate(id = "first-bad", date = "invalid"),
+            BroadcastDateIndex.findLatestEdition(allInvalid),
+        )
+    }
 }

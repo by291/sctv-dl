@@ -10,17 +10,21 @@ import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -58,23 +62,70 @@ data class DownloadsUiState(
  * ticks, and coordinates pause/resume/cancel/retry/delete/redownload actions through
  * [SctvDownloadManager].
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val downloadManager: SctvDownloadManager,
 ) : ViewModel() {
 
-    private val allTasksFlow = downloadRepository.observeAllTasks()
-        .stateIn(
+    // Share the upstream Room stream while DownloadsScreen is subscribed (with a 5s rotation grace
+    // window) so hidden tabs stop churning Room queries during active background downloads.
+    private val allTasksFlow: SharedFlow<List<DownloadTask>> = downloadRepository.observeAllTasks()
+        .shareIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = null,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            replay = 1,
         )
 
     private val availabilityCache = mutableMapOf<String, Boolean>()
-    private val availabilityMapFlow = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val recheckNonceFlow = MutableStateFlow(0L)
     private var lastHandledRecheckNonce = 0L
+
+    // Cold availability flow tied directly to `uiState`'s WhileSubscribed lifecycle so hidden tabs
+    // never keep `allTasksFlow` or Room alive in the background.
+    private val completedAvailabilityFlow: Flow<Map<String, Boolean>> = combine(
+        allTasksFlow
+            .map { tasks ->
+                tasks
+                    .asSequence()
+                    .filter { it.status == DownloadStatus.COMPLETED }
+                    .mapNotNull { it.mediaStoreUri?.takeIf(String::isNotBlank) }
+                    .toSet()
+            }
+            .distinctUntilChanged(),
+        recheckNonceFlow,
+    ) { uris, nonce ->
+        uris to nonce
+    }.transformLatest { (uris, nonce) ->
+        val forceRecheck = nonce != lastHandledRecheckNonce
+        lastHandledRecheckNonce = nonce
+
+        if (forceRecheck) {
+            availabilityCache.clear()
+        } else {
+            availabilityCache.keys.retainAll(uris)
+        }
+
+        val pendingUris = if (forceRecheck) {
+            uris
+        } else {
+            uris.filterNot(availabilityCache::containsKey)
+        }
+
+        if (pendingUris.isEmpty()) {
+            emit(availabilityCache.toMap())
+            return@transformLatest
+        }
+
+        // Emit cached availability immediately so the list renders without waiting on IO probes.
+        emit(availabilityCache.toMap())
+
+        for (uri in pendingUris) {
+            availabilityCache[uri] = downloadRepository.isLocalFileReadable(uri)
+        }
+        emit(availabilityCache.toMap())
+    }
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -84,12 +135,8 @@ class DownloadsViewModel @Inject constructor(
     /** Aggregated state feeding the `正在下载` and `已完成` segments. */
     val uiState: StateFlow<DownloadsUiState> = combine(
         allTasksFlow,
-        availabilityMapFlow,
+        completedAvailabilityFlow,
     ) { allTasks, availabilityMap ->
-        if (allTasks == null) {
-            return@combine DownloadsUiState(isLoaded = false)
-        }
-
         val active = allTasks
             .filter { it.status != DownloadStatus.COMPLETED }
             .sortedWith(
@@ -122,13 +169,9 @@ class DownloadsViewModel @Inject constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
         initialValue = DownloadsUiState(),
     )
-
-    init {
-        observeCompletedAvailability()
-    }
 
     /**
      * Re-probes every completed task's local `MediaStore` URI (for example, when returning from
@@ -266,51 +309,6 @@ class DownloadsViewModel @Inject constructor(
         }
     }
 
-    private fun observeCompletedAvailability() {
-        viewModelScope.launch {
-            // Track only the distinct set of completed MediaStore URIs so high-frequency progress
-            // ticks on active downloads never trigger repeated ContentResolver IPC.
-            val completedUrisFlow = allTasksFlow
-                .map { tasks ->
-                    tasks.orEmpty()
-                        .asSequence()
-                        .filter { it.status == DownloadStatus.COMPLETED }
-                        .mapNotNull { it.mediaStoreUri?.takeIf(String::isNotBlank) }
-                        .toSet()
-                }
-                .distinctUntilChanged()
-
-            combine(completedUrisFlow, recheckNonceFlow) { uris, nonce ->
-                uris to nonce
-            }.collectLatest { (uris, nonce) ->
-                val forceRecheck = nonce != lastHandledRecheckNonce
-                lastHandledRecheckNonce = nonce
-
-                if (forceRecheck) {
-                    availabilityCache.clear()
-                } else {
-                    availabilityCache.keys.retainAll(uris)
-                }
-
-                val pendingUris = if (forceRecheck) {
-                    uris
-                } else {
-                    uris.filterNot(availabilityCache::containsKey)
-                }
-
-                if (pendingUris.isEmpty()) {
-                    availabilityMapFlow.value = availabilityCache.toMap()
-                    return@collectLatest
-                }
-
-                for (uri in pendingUris) {
-                    availabilityCache[uri] = downloadRepository.isLocalFileReadable(uri)
-                }
-                availabilityMapFlow.value = availabilityCache.toMap()
-            }
-        }
-    }
-
     private fun activeStatusPriority(status: DownloadStatus): Int = when (status) {
         DownloadStatus.DOWNLOADING -> 0
         DownloadStatus.QUEUED -> 1
@@ -318,5 +316,9 @@ class DownloadsViewModel @Inject constructor(
         DownloadStatus.FAILED -> 3
         DownloadStatus.CANCELED -> 4
         DownloadStatus.COMPLETED -> 5
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
     }
 }

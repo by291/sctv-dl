@@ -18,6 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -72,18 +75,22 @@ class DownloadQueueWorker @AssistedInject constructor(
 
         supervisorScope {
             val observerJob = launch {
-                downloadTaskDao.observeAll().collect { tasks ->
-                    val statusById = tasks.associate { it.contentId to it.status }
-                    inFlightJobs.entries.forEach { (contentId, job) ->
-                        val status = statusById[contentId]
-                        if (status == null ||
-                            (status != DownloadStatus.DOWNLOADING.name && status != DownloadStatus.QUEUED.name)
-                        ) {
-                            job.cancel()
+                // Observe only `(contentId, status)` with distinctUntilChanged() so 500ms progress
+                // byte updates never deserialize full rows or spuriously wake the scheduling loop.
+                downloadTaskDao.observeStatuses()
+                    .distinctUntilChanged()
+                    .collect { rows ->
+                        val statusById = rows.associate { it.contentId to it.status }
+                        inFlightJobs.entries.forEach { (contentId, job) ->
+                            val status = statusById[contentId]
+                            if (status == null ||
+                                (status != DownloadStatus.DOWNLOADING.name && status != DownloadStatus.QUEUED.name)
+                            ) {
+                                job.cancel()
+                            }
                         }
+                        wakeSignal.trySend(Unit)
                     }
-                    wakeSignal.trySend(Unit)
-                }
             }
 
             try {
@@ -162,8 +169,6 @@ class DownloadQueueWorker @AssistedInject constructor(
             ?.let(::File)
             ?: stagingDirectory.stagingFileFor(contentId)
 
-        var lastNotificationMs = 0L
-
         try {
             val currentTask = downloadTaskDao.getByContentId(contentId) ?: return
             if (currentTask.status != DownloadStatus.DOWNLOADING.name) {
@@ -224,7 +229,9 @@ class DownloadQueueWorker @AssistedInject constructor(
                     }
                 },
                 onProgress = { progress ->
-                    ensureStillDownloading(contentId)
+                    // Rely on immediate coroutine cancellation from observerJob when paused/canceled
+                    // instead of issuing a redundant SQLite SELECT on every progress tick.
+                    currentCoroutineContext().ensureActive()
                     val now = System.currentTimeMillis()
                     downloadTaskDao.updateProgress(
                         contentId = contentId,
@@ -240,10 +247,10 @@ class DownloadQueueWorker @AssistedInject constructor(
                         totalBytes = progress.totalBytes,
                         speedBytesPerSec = progress.speedBytesPerSec,
                     )
-                    if (now - lastNotificationMs >= NOTIFICATION_UPDATE_INTERVAL_MS) {
-                        lastNotificationMs = now
-                        notifications.updateNotification(activeSnapshots.values.toList())
-                    }
+                    notifications.updateNotificationThrottled(
+                        activeDownloads = activeSnapshots.values.toList(),
+                        nowMs = now,
+                    )
                 },
             )
 
@@ -328,7 +335,6 @@ class DownloadQueueWorker @AssistedInject constructor(
         const val TAG_WIFI_ONLY = "sctv_downloads_wifi_only"
         const val TAG_ANY_NETWORK = "sctv_downloads_any_network"
 
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 500L
         private const val MAX_ERROR_MESSAGE_LENGTH = 200
     }
 }

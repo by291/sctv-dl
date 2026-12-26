@@ -447,6 +447,40 @@ class PlaybackCoordinatorTest {
         assertEquals(harness.coordinator.playerFlow.value, harness.coordinator.player)
     }
 
+    @Test
+    fun `500ms position ticks update playbackProgress without emitting on playbackState`() = runTest {
+        val harness = createHarness(this)
+        harness.coordinator.loadQueue(listOf(queueItem("c1")), startIndex = 0)
+        harness.engine.simulateReady(durationMs = 120_000L, positionMs = 0L)
+        runCurrent()
+
+        var metaEmissions = 0
+        val metaJob = backgroundScope.launch {
+            harness.coordinator.playbackState.collect { metaEmissions += 1 }
+        }
+        runCurrent()
+        // Initial replay from StateFlow counts as 1 emission.
+        assertEquals(1, metaEmissions)
+
+        harness.engine.positionMs = 1_500L
+        harness.engine.bufferedMs = 12_000L
+        advanceTimeBy(500L)
+        runCurrent()
+
+        harness.engine.positionMs = 2_000L
+        harness.engine.bufferedMs = 15_000L
+        advanceTimeBy(500L)
+        runCurrent()
+
+        assertEquals(2_000L, harness.coordinator.playbackProgress.value.positionMs)
+        assertEquals(120_000L, harness.coordinator.playbackProgress.value.durationMs)
+        assertEquals(15_000L, harness.coordinator.playbackProgress.value.bufferedPositionMs)
+        // Low-frequency playbackState must NOT emit during position ticks.
+        assertEquals(1, metaEmissions)
+
+        metaJob.cancel()
+    }
+
     private fun createHarness(
         scope: TestScope,
         initialPreferences: UserPreferences = UserPreferences(),

@@ -74,12 +74,17 @@ private const val WATCH_COMPLETION_RATIO = 0.95f
 @Composable
 fun BookmarksScreen(
     onOpenBookmark: (SavedVideoEntry) -> Unit,
+    isVisible: Boolean = true,
     modifier: Modifier = Modifier,
     viewModel: BookmarksViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showClearDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel, isVisible) {
+        viewModel.setVisible(isVisible)
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
@@ -306,6 +311,7 @@ private fun BookmarkEntryCard(
                     seedKey = entry.programmeId,
                     cornerRadius = 10.dp,
                     aspectRatio = 16f / 9f,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 

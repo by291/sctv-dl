@@ -58,11 +58,16 @@ class SingleflightTtlCache<K, V> internal constructor(
      *
      * When [forceRefresh] is `true`, both cached entries and active in-flight loads are bypassed
      * so a fresh upstream fetch runs immediately.
+     *
+     * Optional [onCommit] executes on [scope] strictly after a fresh load commits into the cache
+     * (never on cache hits or superseded/cleared loads), keeping secondary index updates off the
+     * caller's thread.
      */
     suspend fun getOrLoad(
         key: K,
         ttlMs: Long,
         forceRefresh: Boolean = false,
+        onCommit: ((V) -> Unit)? = null,
         loader: suspend () -> V,
     ): V {
         val selected = synchronized(lock) {
@@ -93,7 +98,7 @@ class SingleflightTtlCache<K, V> internal constructor(
             val deferred = scope.async(start = CoroutineStart.LAZY) {
                 try {
                     val value = loader()
-                    synchronized(lock) {
+                    val committed = synchronized(lock) {
                         commitIfLatest(
                             key = key,
                             value = value,
@@ -101,6 +106,9 @@ class SingleflightTtlCache<K, V> internal constructor(
                             version = version,
                             epoch = epoch,
                         )
+                    }
+                    if (committed) {
+                        onCommit?.invoke(value)
                     }
                     value
                 } finally {
@@ -169,19 +177,19 @@ class SingleflightTtlCache<K, V> internal constructor(
         ttlMs: Long,
         version: Long,
         epoch: Long,
-    ) {
+    ): Boolean {
         if (ttlMs <= 0L || epoch != clearEpoch) {
-            return
+            return false
         }
 
         val active = inFlight[key]
         if (active != null && active.version > version) {
-            return
+            return false
         }
 
         val existing = entries[key]
         if (existing != null && existing.version > version) {
-            return
+            return false
         }
 
         val currentTime = nowMs()
@@ -195,6 +203,7 @@ class SingleflightTtlCache<K, V> internal constructor(
         )
 
         enforceCapacity(currentTime)
+        return true
     }
 
     private fun enforceCapacity(currentTime: Long) {

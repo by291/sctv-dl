@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -54,6 +56,9 @@ class BookmarksViewModelTest {
             )
 
             val viewModel = BookmarksViewModel(savedRepo, historyRepo)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -70,6 +75,9 @@ class BookmarksViewModelTest {
             val newer = savedEntry(contentId = "b-2", savedAtMs = 200L)
             val savedRepo = FakeSavedVideoRepository(listOf(older, newer))
             val viewModel = BookmarksViewModel(savedRepo, FakeWatchHistoryRepository())
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             viewModel.events.test {
@@ -99,6 +107,9 @@ class BookmarksViewModelTest {
                 ),
             )
             val viewModel = BookmarksViewModel(savedRepo, FakeWatchHistoryRepository())
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
             advanceUntilIdle()
 
             viewModel.events.test {
@@ -107,6 +118,42 @@ class BookmarksViewModelTest {
 
                 assertTrue(viewModel.uiState.value.items.isEmpty())
                 assertEquals(BookmarksEvent.Cleared, awaitItem())
+            }
+        }
+
+    @Test
+    fun `ignores unrelated watch-history ticks and pauses history updates while occluded`() =
+        runTest(testDispatcher) {
+            val savedRepo = FakeSavedVideoRepository(listOf(savedEntry(contentId = "b-1", savedAtMs = 100L)))
+            val historyRepo = FakeWatchHistoryRepository(
+                listOf(historyEntry(contentId = "b-1", positionMs = 10_000L, durationMs = 100_000L)),
+            )
+            val viewModel = BookmarksViewModel(savedRepo, historyRepo)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val settled = expectMostRecentItem()
+                assertEquals(10_000L, settled.items.single().watchHistory?.positionMs)
+
+                // History update for an unbookmarked clip must not trigger an emission.
+                historyRepo.recordProgress(
+                    historyEntry(contentId = "unrelated", positionMs = 5_000L, durationMs = 60_000L),
+                )
+                advanceUntilIdle()
+                expectNoEvents()
+
+                // While occluded behind WatchScreen, even bookmarked progress ticks pause cleanly.
+                viewModel.setVisible(false)
+                advanceUntilIdle()
+                historyRepo.recordProgress(
+                    historyEntry(contentId = "b-1", positionMs = 30_000L, durationMs = 100_000L),
+                )
+                advanceUntilIdle()
+                expectNoEvents()
+
+                viewModel.setVisible(true)
+                advanceUntilIdle()
+                assertEquals(30_000L, awaitItem().items.single().watchHistory?.positionMs)
             }
         }
 

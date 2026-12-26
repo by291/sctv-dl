@@ -74,6 +74,7 @@ class SearchViewModelTest {
                     initial = UserPreferences(pinnedProgrammeIds = listOf("p2")),
                 ),
                 referenceDateProvider = { fixedDate },
+                computationDispatcher = testDispatcher,
             )
             advanceUntilIdle()
 
@@ -143,6 +144,7 @@ class SearchViewModelTest {
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
+                computationDispatcher = testDispatcher,
             )
             advanceUntilIdle()
 
@@ -196,11 +198,13 @@ class SearchViewModelTest {
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
+                computationDispatcher = testDispatcher,
             )
             advanceUntilIdle()
             val baselineCalls = programmeRepo.getProgrammesCalls
 
             viewModel.onQueryChange("昨天")
+            advanceUntilIdle()
             assertEquals("昨天", viewModel.uiState.value.query)
 
             viewModel.onOverlayOpened()
@@ -233,6 +237,7 @@ class SearchViewModelTest {
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
+                computationDispatcher = testDispatcher,
             )
             advanceUntilIdle()
 
@@ -243,6 +248,7 @@ class SearchViewModelTest {
             assertEquals("已收藏", viewModel.uiState.value.groups.single().items.single().badge)
 
             viewModel.onQueryChange("非遗")
+            advanceUntilIdle()
             assertEquals(
                 listOf("saved:s1"),
                 viewModel.uiState.value.groups.single().items.map { it.id },

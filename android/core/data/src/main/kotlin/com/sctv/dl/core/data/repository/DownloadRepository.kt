@@ -14,6 +14,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -145,7 +146,7 @@ class DefaultDownloadRepository internal constructor(
         }
 
     override fun observeActiveCount(): Flow<Int> =
-        downloadTaskDao.observeActiveCount()
+        downloadTaskDao.observeActiveCount().distinctUntilChanged()
 
     override fun observeTask(contentId: String): Flow<DownloadTask?> =
         downloadTaskDao.observeByContentId(contentId).map { entity ->

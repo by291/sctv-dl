@@ -29,7 +29,23 @@ data class PlaybackQueueItem(
 )
 
 /**
- * Immutable UI snapshot of active playback exposed by [PlaybackCoordinator].
+ * High-frequency playback timeline snapshot updated every 500ms while playing.
+ *
+ * Kept separate from [ActivePlaybackState] so low-frequency UI consumers (such as `WatchScreen`,
+ * `MainActivity`, and `SctvPlaybackService`) do not wake up or recompose on every position tick.
+ */
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+)
+
+/**
+ * Immutable low-frequency UI snapshot of active playback exposed by [PlaybackCoordinator].
+ *
+ * Structural and control fields (current item, queue, play/pause, buffering, speed, quality,
+ * error, and resume notices) live here; live timeline ticks are streamed via
+ * [PlaybackCoordinator.playbackProgress] so non-seekbar consumers avoid 500ms recomposition storms.
  */
 data class ActivePlaybackState(
     val currentItem: PlaybackQueueItem? = null,

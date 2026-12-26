@@ -91,12 +91,15 @@ private data class DoubleTapBadge(
  * - Horizontal drag to preview and commit seek offset
  * - Press-and-hold anywhere to temporarily boost playback speed to `2.0x`
  *
+ * Accepts lazy [positionProvider] and [durationProvider] lambdas instead of raw `Long` values so
+ * 500ms playback timeline ticks never force recomposition of this gesture overlay.
+ *
  * All playback-altering gestures are disabled while [isLocked] is `true`.
  */
 @Composable
 internal fun PlayerGestureOverlay(
-    currentPositionMs: Long,
-    durationMs: Long,
+    positionProvider: () -> Long,
+    durationProvider: () -> Long,
     isLocked: Boolean,
     onToggleControls: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -111,8 +114,8 @@ internal fun PlayerGestureOverlay(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    val currentPositionState by rememberUpdatedState(currentPositionMs)
-    val durationState by rememberUpdatedState(durationMs)
+    val positionProviderState by rememberUpdatedState(positionProvider)
+    val durationProviderState by rememberUpdatedState(durationProvider)
     val isLockedState by rememberUpdatedState(isLocked)
     val onToggleControlsState by rememberUpdatedState(onToggleControls)
     val onSeekToState by rememberUpdatedState(onSeekTo)
@@ -124,6 +127,7 @@ internal fun PlayerGestureOverlay(
     var volumeFraction by remember { mutableFloatStateOf(0.5f) }
     var seekPreviewTargetMs by remember { mutableLongStateOf(0L) }
     var seekPreviewDeltaMs by remember { mutableLongStateOf(0L) }
+    var seekPreviewDurationMs by remember { mutableLongStateOf(0L) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
     var hasAdjustedBrightness by rememberSaveable { mutableStateOf(false) }
     var doubleTapBadge by remember { mutableStateOf<DoubleTapBadge?>(null) }
@@ -221,7 +225,8 @@ internal fun PlayerGestureOverlay(
                         totalDragX = 0f
                         totalDragY = 0f
                         startX = startOffset.x
-                        startPositionMs = currentPositionState
+                        startPositionMs = positionProviderState()
+                        seekPreviewDurationMs = durationProviderState()
                         dragBrightness = readCurrentBrightness(activity, context)
                         maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                             ?.coerceAtLeast(1) ?: 1
@@ -290,7 +295,9 @@ internal fun PlayerGestureOverlay(
                             ActiveDragMode.SEEK -> {
                                 val fraction = (totalDragX / viewWidth).coerceIn(-1f, 1f)
                                 val deltaMs = (fraction * MAX_HORIZONTAL_SEEK_MS).toLong()
-                                val maxDuration = durationState.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                val currentDuration = durationProviderState()
+                                seekPreviewDurationMs = currentDuration
+                                val maxDuration = currentDuration.takeIf { it > 0L } ?: Long.MAX_VALUE
                                 seekPreviewTargetMs = (startPositionMs + deltaMs).coerceIn(0L, maxDuration)
                                 seekPreviewDeltaMs = seekPreviewTargetMs - startPositionMs
                             }
@@ -396,7 +403,7 @@ internal fun PlayerGestureOverlay(
                     GestureHudPill {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "${formatDurationMs(seekPreviewTargetMs)} / ${formatDurationMs(durationMs)}",
+                                text = "${formatDurationMs(seekPreviewTargetMs)} / ${formatDurationMs(seekPreviewDurationMs)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                 ),

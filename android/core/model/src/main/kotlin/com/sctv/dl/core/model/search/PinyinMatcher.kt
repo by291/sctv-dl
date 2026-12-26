@@ -101,6 +101,14 @@ object PinyinMatcher {
         return 30
     }
 
+    /**
+     * Triggers one-time `pinyin4j` static dictionary initialization off the main thread so the
+     * user's first ASCII keystroke never stalls waiting for classpath resource parsing.
+     */
+    fun warmUp() {
+        readingsForChar('四')
+    }
+
     internal fun cachedEntryCount(): Int = synchronized(cacheLock) { pinyinCache.size }
 
     internal fun clearCacheForTest() = synchronized(cacheLock) { pinyinCache.clear() }
@@ -207,7 +215,8 @@ object PinyinMatcher {
             return 50
         }
 
-        if (matchesFullPinyin(entry.tokens, compactTerm, prefixOnly = true)) {
+        // Non-polyphone targets have a single reading per character, so primaryFullPinyin is exact.
+        if (entry.hasPolyphone && matchesFullPinyin(entry.tokens, compactTerm, prefixOnly = true)) {
             return 50
         }
 
@@ -215,7 +224,7 @@ object PinyinMatcher {
             return 40
         }
 
-        if (matchesFullPinyin(entry.tokens, compactTerm, prefixOnly = false)) {
+        if (entry.hasPolyphone && matchesFullPinyin(entry.tokens, compactTerm, prefixOnly = false)) {
             return 40
         }
 
@@ -267,8 +276,12 @@ object PinyinMatcher {
         }
 
         val maxStart = if (prefixOnly) 0 else tokens.lastIndex
+        // Reuse a single memoization set across offsets to avoid per-character HashSet churn.
+        val failedStates = HashSet<Long>()
         for (startIndex in 0..maxStart) {
-            val failedStates = HashSet<Long>()
+            if (startIndex > 0) {
+                failedStates.clear()
+            }
             if (matchesFullPinyinAt(tokens, startIndex, query, queryPos = 0, failedStates)) {
                 return true
             }
