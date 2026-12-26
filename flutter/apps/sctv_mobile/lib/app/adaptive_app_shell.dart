@@ -53,6 +53,9 @@ class AdaptiveAppShell extends ConsumerWidget {
 
     if (isCupertino) {
       return Scaffold(
+        // Let scrolled content flow behind the frosted translucent CupertinoTabBar;
+        // Flutter automatically exposes the bar height via MediaQuery.padding.bottom.
+        extendBody: true,
         body: navigationShell,
         bottomNavigationBar: _CupertinoBottomTabBar(
           currentIndex: navigationShell.currentIndex,
@@ -88,15 +91,18 @@ class _TabletRailScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = theme.brightness == Brightness.dark;
+    final isLtr = Directionality.of(context) == TextDirection.ltr;
 
     return Scaffold(
       body: Row(
         children: <Widget>[
           SafeArea(
-            right: false,
+            left: isLtr,
+            right: !isLtr,
             child: NavigationRail(
               backgroundColor: colorScheme.surfaceContainerLow,
               indicatorColor:
@@ -144,7 +150,16 @@ class _TabletRailScaffold extends StatelessWidget {
             thickness: 0.75,
             color: extraColors.dividerHairline,
           ),
-          Expanded(child: navigationShell),
+          Expanded(
+            // The NavigationRail already absorbs the leading safe-area cutout, so
+            // strip it from the branch subtree to avoid a duplicate blank gutter.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeLeft: isLtr,
+              removeRight: !isLtr,
+              child: navigationShell,
+            ),
+          ),
         ],
       ),
     );

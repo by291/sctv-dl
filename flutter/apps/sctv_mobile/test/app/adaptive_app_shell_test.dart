@@ -92,6 +92,16 @@ void main() {
         expect(find.byType(NavigationBar), findsNothing);
         expect(find.byType(NavigationRail), findsNothing);
 
+        final shellScaffold = tester.widget<Scaffold>(
+          find
+              .descendant(
+                of: find.byType(AdaptiveAppShell),
+                matching: find.byType(Scaffold),
+              )
+              .first,
+        );
+        expect(shellScaffold.extendBody, isTrue);
+
         expect(find.text('首页'), findsOneWidget);
         expect(find.text('收藏'), findsOneWidget);
         expect(find.text('下载'), findsOneWidget);
@@ -277,6 +287,53 @@ void main() {
         await tester.tap(find.text('首页'));
         await tester.pumpAndSettle();
         expect(find.text('count:1'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'tablet NavigationRail strips leading safe-area padding from branch content',
+      variant: TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+      (tester) async {
+        _setViewport(tester, const Size(840, 600));
+        tester.view.padding = const FakeViewPadding(left: 44);
+        addTearDown(() {
+          tester.view.resetPadding();
+          _resetViewport(tester);
+        });
+
+        EdgeInsets? branchPadding;
+        final router = createSctvRouter(
+          homeBuilder: (context, state) => Builder(
+            builder: (branchContext) {
+              branchPadding = MediaQuery.paddingOf(branchContext);
+              return const Scaffold(body: Center(child: Text('内容区域')));
+            },
+          ),
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              userPreferencesProvider.overrideWith(
+                (ref) =>
+                    Stream<UserPreferences>.value(UserPreferences.defaults),
+              ),
+              activeDownloadCountProvider.overrideWith(
+                (ref) => Stream<int>.value(0),
+              ),
+            ],
+            child: SctvApp(router: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(branchPadding, isNotNull);
+        expect(branchPadding!.left, equals(0.0));
       },
     );
   });
