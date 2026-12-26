@@ -30,10 +30,7 @@ import { WatchHistoryDrawer } from '../features/history/WatchHistoryDrawer.js';
 import { HomeView } from '../features/home/HomeView.js';
 import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
 import { usePlayerShortcuts } from '../features/player/use-player-shortcuts.js';
-import type {
-  ActiveWatchContext,
-  QuickJumpAction,
-} from '../features/search/quick-jump-engine.js';
+import type { QuickJumpAction } from '../features/search/quick-jump-engine.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import { programmeKeys } from '../services/api/programme-queries.js';
 import {
@@ -86,14 +83,10 @@ const LazyQuickJumpDialog = lazy(() =>
 interface WatchRouteViewProps {
   programmes: Programme[];
   playerRef: React.RefObject<CinemaPlayerHandle | null>;
+  cancelBatchModeRef: React.MutableRefObject<(() => void) | null>;
   initialRefresh: boolean;
   onInitialRefreshConsumed: () => void;
   onGoHome: () => void;
-  batchMode: boolean;
-  onBatchModeChange: (next: boolean) => void;
-  selectedIds: Set<string>;
-  onSelectedIdsChange: (next: Set<string>) => void;
-  onActiveWatchContextChange: (context: ActiveWatchContext | null) => void;
 }
 
 /**
@@ -103,14 +96,10 @@ interface WatchRouteViewProps {
 function WatchRouteView({
   programmes,
   playerRef,
+  cancelBatchModeRef,
   initialRefresh,
   onInitialRefreshConsumed,
   onGoHome,
-  batchMode,
-  onBatchModeChange,
-  selectedIds,
-  onSelectedIdsChange,
-  onActiveWatchContextChange,
 }: WatchRouteViewProps) {
   const navigate = useNavigate();
   const params = useParams<{ programmeId: string }>();
@@ -205,15 +194,11 @@ function WatchRouteView({
         dateFallback={watchSearch.dateFallback}
         videoId={watchSearch.videoId}
         playerRef={playerRef}
+        cancelBatchModeRef={cancelBatchModeRef}
         initialRefresh={initialRefresh}
         onInitialRefreshConsumed={onInitialRefreshConsumed}
         onGoHome={onGoHome}
         onUpdateWatch={handleUpdateWatch}
-        batchMode={batchMode}
-        onBatchModeChange={onBatchModeChange}
-        selectedIds={selectedIds}
-        onSelectedIdsChange={onSelectedIdsChange}
-        onActiveWatchContextChange={onActiveWatchContextChange}
       />
     </Suspense>
   );
@@ -242,14 +227,13 @@ export function AppShell() {
 
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
   const [quickJumpMounted, setQuickJumpMounted] = useState<boolean>(false);
-  const [activeWatchContext, setActiveWatchContext] =
-    useState<ActiveWatchContext | null>(null);
   const [savedOpen, setSavedOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
-  const [batchMode, setBatchMode] = useState<boolean>(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
+  // Holds WatchView's batch-mode exit handler without lifting batch selection
+  // state to root `AppShell`.
+  const cancelBatchModeRef = useRef<(() => void) | null>(null);
 
   // Synchronize localStorage-backed stores cleanly across browser tabs.
   useEffect(() => {
@@ -411,11 +395,10 @@ export function AppShell() {
   );
 
   const handleEscape = useCallback(() => {
-    if (batchMode && !savedOpen && !historyOpen && !quickJumpOpen) {
-      setBatchMode(false);
-      setSelectedIds(new Set());
+    if (!savedOpen && !historyOpen && !quickJumpOpen) {
+      cancelBatchModeRef.current?.();
     }
-  }, [batchMode, savedOpen, historyOpen, quickJumpOpen]);
+  }, [savedOpen, historyOpen, quickJumpOpen]);
 
   const handleConsumeInitialRefresh = useCallback(() => {
     setInitialWatchRefresh(false);
@@ -486,14 +469,10 @@ export function AppShell() {
             <WatchRouteView
               programmes={programmes}
               playerRef={playerRef}
+              cancelBatchModeRef={cancelBatchModeRef}
               initialRefresh={initialWatchRefresh}
               onInitialRefreshConsumed={handleConsumeInitialRefresh}
               onGoHome={handleGoHome}
-              batchMode={batchMode}
-              onBatchModeChange={setBatchMode}
-              selectedIds={selectedIds}
-              onSelectedIdsChange={setSelectedIds}
-              onActiveWatchContextChange={setActiveWatchContext}
             />
           }
         />
@@ -507,7 +486,6 @@ export function AppShell() {
             open={quickJumpOpen}
             onOpenChange={setQuickJumpOpen}
             programmes={programmes}
-            watchContext={isWatchView ? activeWatchContext : null}
             onSelectAction={handleQuickJumpAction}
           />
         </Suspense>

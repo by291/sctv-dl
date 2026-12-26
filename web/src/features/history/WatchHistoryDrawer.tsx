@@ -33,12 +33,11 @@ export interface WatchHistoryDrawerProps {
 }
 
 /**
- * Slide-over Ark UI dialog displaying up to 100 recent watch history entries
- * with 16:9 thumbnails, progress bars, single-item removal, clear-all, and
- * one-click playback resume.
+ * Inner drawer body mounted exclusively inside `<Dialog.Content>` while the
+ * drawer is open. Keeping `useWatchHistoryStore` subscriptions inside this
+ * component ensures closed drawers do zero work on 4-second playback ticks.
  */
-export function WatchHistoryDrawer({
-  open,
+function WatchHistoryDrawerBody({
   onOpenChange,
   onResume,
   entries: entriesProp,
@@ -65,6 +64,146 @@ export function WatchHistoryDrawer({
   };
 
   return (
+    <>
+      <div className={styles.header}>
+        <div className={styles.headerTitleGroup}>
+          <Dialog.Title className={styles.title}>观看历史</Dialog.Title>
+          {visibleEntries.length > 0 && (
+            <Dialog.Description className={styles.subtitle}>
+              {visibleEntries.length} 条记录
+            </Dialog.Description>
+          )}
+        </div>
+
+        <div className={styles.headerActions}>
+          {visibleEntries.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              pill
+              leftIcon={<Trash2 size={14} aria-hidden="true" />}
+              className={styles.clearButton}
+              onClick={handleClear}
+            >
+              清空全部
+            </Button>
+          )}
+
+          <Dialog.CloseTrigger
+            className={styles.closeButton}
+            aria-label="关闭观看历史"
+          >
+            <X size={18} aria-hidden="true" />
+          </Dialog.CloseTrigger>
+        </div>
+      </div>
+
+      <div className={styles.body}>
+        {visibleEntries.length === 0 ? (
+          <StateView
+            variant="empty"
+            compact
+            icon={<Clock size={22} aria-hidden="true" />}
+            title="暂无观看历史"
+            className={styles.emptyState}
+          />
+        ) : (
+          <ul className={styles.list}>
+            {visibleEntries.map((entry) => {
+              const progress = getWatchProgressSummary(entry);
+              const displayTitle = entry.title || entry.programmeName;
+
+              return (
+                <li key={entry.contentId} className={styles.item}>
+                  <button
+                    type="button"
+                    className={styles.entryButton}
+                    onClick={() => handleResumeEntry(entry)}
+                    aria-label={
+                      entry.completed
+                        ? `重新观看 ${displayTitle}`
+                        : `继续观看 ${displayTitle}`
+                    }
+                  >
+                    <div className={styles.thumb}>
+                      <CoverImage
+                        src={entry.coverUrl}
+                        title={displayTitle}
+                        radius="sm"
+                        overlay={
+                          <>
+                            <span
+                              className={styles.playOverlay}
+                              aria-hidden="true"
+                            >
+                              <span className={styles.playCircle}>
+                                <Play size={14} fill="currentColor" />
+                              </span>
+                            </span>
+                            <span
+                              className={styles.progressTrack}
+                              aria-hidden="true"
+                            >
+                              <span
+                                className={
+                                  entry.completed
+                                    ? `${styles.progressFill} ${styles.progressFillCompleted}`
+                                    : styles.progressFill
+                                }
+                                style={{ width: `${progress.percent}%` }}
+                              />
+                            </span>
+                          </>
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.meta}>
+                      <p className={styles.eyebrow}>
+                        {entry.programmeName}
+                        {entry.date ? ` · ${entry.date}` : ''}
+                      </p>
+                      <p className={styles.entryTitle}>{displayTitle}</p>
+                      <p
+                        className={
+                          entry.completed
+                            ? `${styles.progressText} ${styles.progressTextCompleted}`
+                            : styles.progressText
+                        }
+                      >
+                        {progress.statusLabel}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={styles.removeButton}
+                    onClick={() => handleRemove(entry.contentId)}
+                    aria-label={`移除 ${displayTitle}`}
+                    title={`移除 ${displayTitle}`}
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Slide-over Ark UI dialog displaying up to 100 recent watch history entries
+ * with 16:9 thumbnails, progress bars, single-item removal, clear-all, and
+ * one-click playback resume.
+ */
+export function WatchHistoryDrawer(props: WatchHistoryDrawerProps) {
+  const { open, onOpenChange } = props;
+
+  return (
     <Dialog.Root
       open={open}
       onOpenChange={(details) => onOpenChange(details.open)}
@@ -75,132 +214,7 @@ export function WatchHistoryDrawer({
         <Dialog.Backdrop className={styles.backdrop} />
         <Dialog.Positioner className={styles.positioner}>
           <Dialog.Content className={styles.panel}>
-            <div className={styles.header}>
-              <div className={styles.headerTitleGroup}>
-                <Dialog.Title className={styles.title}>观看历史</Dialog.Title>
-                {visibleEntries.length > 0 && (
-                  <Dialog.Description className={styles.subtitle}>
-                    {visibleEntries.length} 条记录
-                  </Dialog.Description>
-                )}
-              </div>
-
-              <div className={styles.headerActions}>
-                {visibleEntries.length > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    pill
-                    leftIcon={<Trash2 size={14} aria-hidden="true" />}
-                    className={styles.clearButton}
-                    onClick={handleClear}
-                  >
-                    清空全部
-                  </Button>
-                )}
-
-                <Dialog.CloseTrigger
-                  className={styles.closeButton}
-                  aria-label="关闭观看历史"
-                >
-                  <X size={18} aria-hidden="true" />
-                </Dialog.CloseTrigger>
-              </div>
-            </div>
-
-            <div className={styles.body}>
-              {visibleEntries.length === 0 ? (
-                <StateView
-                  variant="empty"
-                  compact
-                  icon={<Clock size={22} aria-hidden="true" />}
-                  title="暂无观看历史"
-                  className={styles.emptyState}
-                />
-              ) : (
-                <ul className={styles.list}>
-                  {visibleEntries.map((entry) => {
-                    const progress = getWatchProgressSummary(entry);
-                    const displayTitle = entry.title || entry.programmeName;
-
-                    return (
-                      <li key={entry.contentId} className={styles.item}>
-                        <button
-                          type="button"
-                          className={styles.entryButton}
-                          onClick={() => handleResumeEntry(entry)}
-                          aria-label={
-                            entry.completed
-                              ? `重新观看 ${displayTitle}`
-                              : `继续观看 ${displayTitle}`
-                          }
-                        >
-                          <div className={styles.thumb}>
-                            <CoverImage
-                              src={entry.coverUrl}
-                              title={displayTitle}
-                              radius="sm"
-                              overlay={
-                                <>
-                                  <span
-                                    className={styles.playOverlay}
-                                    aria-hidden="true"
-                                  >
-                                    <span className={styles.playCircle}>
-                                      <Play size={14} fill="currentColor" />
-                                    </span>
-                                  </span>
-                                  <span
-                                    className={styles.progressTrack}
-                                    aria-hidden="true"
-                                  >
-                                    <span
-                                      className={
-                                        entry.completed
-                                          ? `${styles.progressFill} ${styles.progressFillCompleted}`
-                                          : styles.progressFill
-                                      }
-                                      style={{ width: `${progress.percent}%` }}
-                                    />
-                                  </span>
-                                </>
-                              }
-                            />
-                          </div>
-
-                          <div className={styles.meta}>
-                            <p className={styles.eyebrow}>
-                              {entry.programmeName}
-                              {entry.date ? ` · ${entry.date}` : ''}
-                            </p>
-                            <p className={styles.entryTitle}>{displayTitle}</p>
-                            <p
-                              className={
-                                entry.completed
-                                  ? `${styles.progressText} ${styles.progressTextCompleted}`
-                                  : styles.progressText
-                              }
-                            >
-                              {progress.statusLabel}
-                            </p>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          className={styles.removeButton}
-                          onClick={() => handleRemove(entry.contentId)}
-                          aria-label={`移除 ${displayTitle}`}
-                          title={`移除 ${displayTitle}`}
-                        >
-                          <X size={15} aria-hidden="true" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+            <WatchHistoryDrawerBody {...props} />
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>

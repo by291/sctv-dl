@@ -188,6 +188,22 @@ export function createWatchHistoryStore(
         durationSeconds > 0 &&
         positionSeconds / durationSeconds >= WATCH_COMPLETION_RATIO;
 
+      const currentEntries = get().entries;
+      const top = currentEntries[0];
+
+      // Avoid redundant Zustand state updates and synchronous `localStorage.setItem`
+      // serialization on 4-second playback ticks when the active top video's
+      // whole-second progress and completion flag have not changed.
+      if (
+        top !== undefined &&
+        top.contentId === entry.contentId &&
+        Math.floor(top.positionSeconds) === Math.floor(positionSeconds) &&
+        Math.floor(top.durationSeconds) === Math.floor(durationSeconds) &&
+        top.completed === completed
+      ) {
+        return;
+      }
+
       const nextEntry: WatchHistoryEntry = {
         ...entry,
         positionSeconds,
@@ -196,10 +212,25 @@ export function createWatchHistoryStore(
         watchedAt: Date.now(),
       };
 
-      const withoutDuplicate = get().entries.filter(
-        (existing) => existing.contentId !== nextEntry.contentId,
-      );
-      const next = normalizeEntries([nextEntry, ...withoutDuplicate]);
+      // Existing entries are already sorted descending by `watchedAt`, deduplicated,
+      // and capped at `MAX_WATCH_HISTORY_ENTRIES`. Prepending directly avoids
+      // cloning and re-sorting up to 100 entries on every 4-second progress tick.
+      let next: WatchHistoryEntry[];
+      if (top !== undefined && top.contentId === nextEntry.contentId) {
+        next = [nextEntry, ...currentEntries.slice(1)];
+      } else {
+        next = [nextEntry];
+        for (const existing of currentEntries) {
+          if (existing.contentId === nextEntry.contentId) {
+            continue;
+          }
+
+          next.push(existing);
+          if (next.length >= MAX_WATCH_HISTORY_ENTRIES) {
+            break;
+          }
+        }
+      }
 
       writeStorageJson(WATCH_HISTORY_STORAGE_KEY, next, storage);
       set({ entries: next });

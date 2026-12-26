@@ -132,11 +132,18 @@ describe('scoreTextMatch', () => {
 
   it('matches common Sichuan polyphones and multi-token queries', () => {
     expect(scoreTextMatch('cq', '聚焦重庆铁路新进展')).toBeGreaterThan(0);
+    expect(scoreTextMatch('zq', '聚焦重庆铁路新进展')).toBeGreaterThan(0);
     expect(scoreTextMatch('chongqing', '聚焦重庆铁路新进展')).toBeGreaterThan(0);
+    expect(scoreTextMatch('zhongqing', '聚焦重庆铁路新进展')).toBeGreaterThan(0);
+    expect(scoreTextMatch('scxinwen', '四川新闻联播')).toBeGreaterThan(0);
+    expect(scoreTextMatch('lvse', '绿色旅行')).toBeGreaterThan(0);
+    expect(scoreTextMatch('luse', '绿色旅行')).toBeGreaterThan(0);
     expect(scoreTextMatch('zasc', '早安四川')).toBeGreaterThan(0);
     expect(scoreTextMatch('cay', '四川超安逸')).toBeGreaterThan(0);
     expect(scoreTextMatch('四川 联播', '四川新闻联播')).toBeGreaterThan(0);
     expect(scoreTextMatch('四川 体育', '四川新闻联播')).toBe(0);
+    expect(scoreTextMatch('xyz', '四川新闻联播')).toBe(0);
+    expect(scoreTextMatch('体育', '四川新闻联播')).toBe(0);
   });
 });
 
@@ -562,10 +569,10 @@ describe('QuickJumpDialog', () => {
       defaultOptions: { queries: { retry: false } },
     });
 
-    queryClient.setQueryData<BroadcastDate[]>(['dates', '3', 0], [
+    queryClient.setQueryData<BroadcastDate[]>(['dates', '3', 'limit', 1], [
       { id: 'd-3', date: '2026-12-24' },
     ]);
-    queryClient.setQueryData<ProgrammeContent[]>(['contents', '3', 'd-3', 0], [
+    queryClient.setQueryData<ProgrammeContent[]>(['contents', '3', 'd-3'], [
       {
         id: 'cached-1',
         title: '天府冰雪嘉年华开幕',

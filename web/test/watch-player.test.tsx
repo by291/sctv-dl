@@ -1025,7 +1025,8 @@ describe('WatchView refresh bypass lifecycle', () => {
     });
     expect(contentsRefreshFlags[1]).toEqual({ dateId: 'd2', refresh: false });
 
-    // Manual refresh button triggers one-shot `refresh: true` for both queries.
+    // Manual refresh button triggers one-shot `refresh: true` for both queries
+    // without duplicating archive date entries in TanStack Query's cache.
     await user.click(screen.getByRole('button', { name: '刷新节目数据' }));
     await waitFor(() => {
       expect(datesRefreshFlags).toHaveLength(2);
@@ -1033,6 +1034,7 @@ describe('WatchView refresh bypass lifecycle', () => {
     });
     expect(datesRefreshFlags[1]).toBe(true);
     expect(contentsRefreshFlags[2]).toEqual({ dateId: 'd2', refresh: true });
+    expect(queryClient.getQueriesData({ queryKey: ['dates'] })).toHaveLength(1);
 
     // Switching back to a previously uncached dateId uses normal cache (`refresh: false`).
     rerender(

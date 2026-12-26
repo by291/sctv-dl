@@ -187,10 +187,10 @@
   width: 30px;
   height: 30px;
   border-radius: var(--radius-pill);
-  background-color: rgba(15, 17, 24, 0.78);
+  /* Avoid `backdrop-filter` inside `opacity: 0` overlays rendered per row. */
+  background-color: rgba(15, 17, 24, 0.86);
   color: #ffffff;
   padding-left: 2px;
-  backdrop-filter: blur(6px);
 }
 
 .progressTrack {

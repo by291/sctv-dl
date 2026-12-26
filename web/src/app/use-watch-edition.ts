@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { BroadcastDate, ProgrammeContent } from '@sctv/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import {
   buildDateIndex,
@@ -9,6 +9,7 @@ import {
 } from '../features/dates/date-index.js';
 import type { BroadcastDateIndex } from '../features/dates/date-index.js';
 import type { ActiveWatchContext } from '../features/search/quick-jump-engine.js';
+import { useWatchContextStore } from '../features/search/watch-context-store.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import { programmeKeys } from '../services/api/programme-queries.js';
 import { appToaster } from '../ui/Toaster.js';
@@ -68,9 +69,8 @@ export function useWatchEdition({
 }: UseWatchEditionParams): UseWatchEditionResult {
   // One-shot cache-bypass flags consumed by their respective queries so manual
   // refresh or `?refresh=1` never stays sticky on subsequent navigations.
-  const [refreshNonce, setRefreshNonce] = useState<number>(
-    initialRefresh ? 1 : 0,
-  );
+  // Using `refetch()` instead of a nonce in the query key avoids duplicating
+  // 3,400-row archive date arrays across TanStack Query cache entries.
   const datesBypassRef = useRef<boolean>(initialRefresh);
   const contentsBypassRef = useRef<boolean>(initialRefresh);
   const lastProgrammeIdRef = useRef<string>(programmeId);
@@ -89,7 +89,7 @@ export function useWatchEdition({
   }, [initialRefresh, onInitialRefreshConsumed]);
 
   const datesQuery = useQuery({
-    queryKey: programmeKeys.dates(programmeId, refreshNonce),
+    queryKey: programmeKeys.dates(programmeId),
     queryFn: ({ signal }) => {
       const refresh = datesBypassRef.current;
       datesBypassRef.current = false;
@@ -167,7 +167,7 @@ export function useWatchEdition({
   }, [resolvedDateId, onEditionChange]);
 
   const contentsQuery = useQuery({
-    queryKey: programmeKeys.contents(programmeId, resolvedDateId, refreshNonce),
+    queryKey: programmeKeys.contents(programmeId, resolvedDateId),
     enabled: Boolean(resolvedDateId),
     queryFn: ({ signal }) => {
       const refresh = contentsBypassRef.current;
@@ -239,21 +239,21 @@ export function useWatchEdition({
     return null;
   }, [contents, activeContent]);
 
-  // Publish live watch context upward so Quick Jump prioritizes current clips
-  // and date jumps without guessing internal query keys or refresh nonces.
+  // Publish live watch context into `useWatchContextStore` (and any optional
+  // test callback) so Quick Jump prioritizes current clips and date jumps only
+  // when open without triggering re-renders on root `AppShell`.
   useEffect(() => {
-    if (!onActiveWatchContextChange) {
-      return;
-    }
-
-    onActiveWatchContextChange({
+    const nextContext: ActiveWatchContext = {
       programmeId,
       programmeName,
       dateId: resolvedDateId,
       broadcastDate: activeDate,
       activeVideoId: activeContent?.id ?? null,
       contents,
-    });
+    };
+
+    useWatchContextStore.getState().setContext(nextContext);
+    onActiveWatchContextChange?.(nextContext);
   }, [
     onActiveWatchContextChange,
     programmeId,
@@ -266,23 +266,30 @@ export function useWatchEdition({
 
   useEffect(() => {
     return () => {
+      useWatchContextStore.getState().setContext(null);
       onActiveWatchContextChange?.(null);
     };
   }, [onActiveWatchContextChange]);
 
+  const refetchDatesQuery = datesQuery.refetch;
+  const refetchContentsQuery = contentsQuery.refetch;
+
   const refreshAll = useCallback(() => {
     datesBypassRef.current = true;
     contentsBypassRef.current = true;
-    setRefreshNonce((prev) => prev + 1);
-  }, []);
+    void refetchDatesQuery();
+    if (resolvedDateId) {
+      void refetchContentsQuery();
+    }
+  }, [refetchDatesQuery, refetchContentsQuery, resolvedDateId]);
 
   const refetchDates = useCallback(() => {
-    void datesQuery.refetch();
-  }, [datesQuery]);
+    void refetchDatesQuery();
+  }, [refetchDatesQuery]);
 
   const refetchContents = useCallback(() => {
-    void contentsQuery.refetch();
-  }, [contentsQuery]);
+    void refetchContentsQuery();
+  }, [refetchContentsQuery]);
 
   return {
     dates,

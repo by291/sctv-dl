@@ -1,7 +1,7 @@
 import type { ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
 import { Check, Download, Film, Minus, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
@@ -10,6 +10,7 @@ import { Button } from '../../ui/Button.js';
 import { SectionHeader } from '../../ui/SectionHeader.js';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { StateView } from '../../ui/StateView.js';
+import { getWatchProgressSummary } from '../history/watch-progress.js';
 import { EpisodeRow } from './EpisodeRow.js';
 import styles from './EpisodesSection.module.css';
 
@@ -87,30 +88,40 @@ export function EpisodesSection({
 
   const batchMode = controlledBatchMode ?? internalBatchMode;
   const selectedIds = controlledSelectedIds ?? internalSelectedIds;
+  const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
+  selectedIdsRef.current = selectedIds;
 
-  const setBatchMode = (next: boolean) => {
-    if (onBatchModeChange) {
-      onBatchModeChange(next);
-      return;
-    }
+  const setBatchMode = useCallback(
+    (next: boolean) => {
+      if (onBatchModeChange) {
+        onBatchModeChange(next);
+        return;
+      }
 
-    setInternalBatchMode(next);
-  };
+      setInternalBatchMode(next);
+    },
+    [onBatchModeChange],
+  );
 
-  const setSelectedIds = (
-    updater: Set<string> | ((prev: ReadonlySet<string>) => Set<string>),
-  ) => {
-    if (onSelectedIdsChange) {
-      const next =
-        typeof updater === 'function' ? updater(selectedIds) : updater;
-      onSelectedIdsChange(next);
-      return;
-    }
+  const setSelectedIds = useCallback(
+    (
+      updater: Set<string> | ((prev: ReadonlySet<string>) => Set<string>),
+    ) => {
+      if (onSelectedIdsChange) {
+        const next =
+          typeof updater === 'function'
+            ? updater(selectedIdsRef.current)
+            : updater;
+        onSelectedIdsChange(next);
+        return;
+      }
 
-    setInternalSelectedIds((prev) =>
-      typeof updater === 'function' ? updater(prev) : updater,
-    );
-  };
+      setInternalSelectedIds((prev) =>
+        typeof updater === 'function' ? updater(prev) : updater,
+      );
+    },
+    [onSelectedIdsChange],
+  );
 
   const historyByContentId = useMemo(() => {
     const map = new Map<string, WatchHistoryEntry>();
@@ -151,17 +162,22 @@ export function EpisodesSection({
     setSelectedIds(new Set());
   };
 
-  const toggleItemSelection = (contentId: string, nextChecked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (nextChecked) {
-        next.add(contentId);
-      } else {
-        next.delete(contentId);
-      }
-      return next;
-    });
-  };
+  // Keep `toggleItemSelection` referentially stable across watch-history ticks
+  // and checkbox toggles so `React.memo(EpisodeRow)` skips unrelated rows.
+  const toggleItemSelection = useCallback(
+    (contentId: string, nextChecked: boolean) => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (nextChecked) {
+          next.add(contentId);
+        } else {
+          next.delete(contentId);
+        }
+        return next;
+      });
+    },
+    [setSelectedIds],
+  );
 
   const handleToggleSelectAll = () => {
     if (allPlayableSelected) {
@@ -298,18 +314,30 @@ export function EpisodesSection({
       ) : (
         <div className={styles.sideListViewport}>
           <ul className={styles.sideList}>
-            {contents.map((item) => (
-              <EpisodeRow
-                key={item.id}
-                item={item}
-                isActive={item.id === activeContentId}
-                isSelected={item.playable && selectedIds.has(item.id)}
-                batchMode={batchMode}
-                historyEntry={historyByContentId.get(item.id)}
-                onPlay={onPlay}
-                onToggleSelection={toggleItemSelection}
-              />
-            ))}
+            {contents.map((item) => {
+              const isActive = item.id === activeContentId;
+              const historyEntry = historyByContentId.get(item.id);
+              const progress = historyEntry
+                ? getWatchProgressSummary(historyEntry)
+                : null;
+
+              return (
+                <EpisodeRow
+                  key={item.id}
+                  item={item}
+                  isActive={isActive}
+                  isSelected={item.playable && selectedIds.has(item.id)}
+                  batchMode={batchMode}
+                  progressPercent={progress?.percent ?? 0}
+                  progressLabel={
+                    isActive ? null : (progress?.statusLabel || null)
+                  }
+                  progressCompleted={Boolean(historyEntry?.completed)}
+                  onPlay={onPlay}
+                  onToggleSelection={toggleItemSelection}
+                />
+              );
+            })}
           </ul>
         </div>
       )}

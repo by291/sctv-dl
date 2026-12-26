@@ -239,6 +239,47 @@ describe('useWatchHistoryStore', () => {
     expect(entries[MAX_WATCH_HISTORY_ENTRIES - 1]?.contentId).toBe('c-16');
   });
 
+  it('skips redundant state updates and storage writes when top entry whole-second progress is unchanged unless completed flips', () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const listener = vi.fn();
+    const unsubscribe = useWatchHistoryStore.subscribe(listener);
+
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c-active',
+        positionSeconds: 9.1,
+        durationSeconds: 10.2,
+      }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+
+    // Same floored second (9s / 10s) and still incomplete -> no state update or write.
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c-active',
+        positionSeconds: 9.4,
+        durationSeconds: 10.8,
+      }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+
+    // Still floored to 9s / 10s, but 9.6 / 10 >= 0.95 flips `completed` to true -> must update!
+    useWatchHistoryStore.getState().record(
+      createHistoryInput({
+        contentId: 'c-active',
+        positionSeconds: 9.6,
+        durationSeconds: 10,
+      }),
+    );
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(setItemSpy).toHaveBeenCalledTimes(2);
+    expect(useWatchHistoryStore.getState().entries[0]?.completed).toBe(true);
+
+    unsubscribe();
+  });
+
   it('supports remove, clear, and React selector reactivity', () => {
     const { result } = renderHook(() =>
       useWatchHistoryStore((state) => state.entries),

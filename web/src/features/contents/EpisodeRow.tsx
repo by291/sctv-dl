@@ -4,22 +4,30 @@ import { Tooltip } from '@ark-ui/react/tooltip';
 import type { ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
 import { AlertCircle, Check, Play } from 'lucide-react';
+import { memo } from 'react';
 
-import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { formatPublishTime } from '../../shared/format-time.js';
 import { CoverImage } from '../../ui/CoverImage.js';
-import { getWatchProgressSummary } from '../history/watch-progress.js';
 import styles from './EpisodesSection.module.css';
 
 const FULL_EPISODE_PATTERN = /完整版/;
 const TOOLTIP_MIN_TITLE_LENGTH = 24;
+
+// Hoisted to module scope so Ark UI's Tooltip Zag machine receives a stable
+// positioning reference across re-renders.
+const TOOLTIP_POSITIONING = { placement: 'top' } as const;
 
 export interface EpisodeRowProps {
   item: ProgrammeContent;
   isActive: boolean;
   isSelected: boolean;
   batchMode: boolean;
-  historyEntry: WatchHistoryEntry | undefined;
+  /** Clamped 0..100 watch progress fill percentage (primitive for `React.memo`). */
+  progressPercent: number;
+  /** Compact status label shown when the row is not currently playing, or `null`. */
+  progressLabel: string | null;
+  /** Whether the video has reached the completion threshold. */
+  progressCompleted: boolean;
   onPlay: (item: ProgrammeContent) => void;
   onToggleSelection: (contentId: string, nextChecked: boolean) => void;
 }
@@ -27,20 +35,24 @@ export interface EpisodeRowProps {
 /**
  * Single side-playlist episode row with 16:9 thumbnail, watch progress track,
  * Ark UI tooltip for truncated titles, and overlay batch checkbox.
+ *
+ * Wrapped in `React.memo` with primitive progress props so 4-second playback
+ * history updates never re-render unrelated rows in the playlist.
  */
-export function EpisodeRow({
+export const EpisodeRow = memo(function EpisodeRow({
   item,
   isActive,
   isSelected,
   batchMode,
-  historyEntry,
+  progressPercent,
+  progressLabel,
+  progressCompleted,
   onPlay,
   onToggleSelection,
 }: EpisodeRowProps) {
   const isPlayable = item.playable;
   const isFullEpisode = FULL_EPISODE_PATTERN.test(item.title);
   const formattedPubTime = formatPublishTime(item.pubTime, 'short');
-  const progress = historyEntry ? getWatchProgressSummary(historyEntry) : null;
   const enableTooltip = item.title.length >= TOOLTIP_MIN_TITLE_LENGTH;
 
   const handlePrimaryClick = () => {
@@ -88,14 +100,14 @@ export function EpisodeRow({
           </span>
         </span>
       )}
-      {progress && progress.percent > 0 && (
+      {progressPercent > 0 && (
         <span className={styles.progressTrack} aria-hidden="true">
           <span
             className={clsx(
               styles.progressFill,
-              historyEntry?.completed && styles.progressFillDone,
+              progressCompleted && styles.progressFillDone,
             )}
-            style={{ width: `${progress.percent}%` }}
+            style={{ width: `${progressPercent}%` }}
           />
         </span>
       )}
@@ -137,14 +149,14 @@ export function EpisodeRow({
               <span>播放中</span>
             </span>
           ) : (
-            progress?.statusLabel && (
+            progressLabel && (
               <span
                 className={clsx(
                   styles.progressText,
-                  historyEntry?.completed && styles.progressTextDone,
+                  progressCompleted && styles.progressTextDone,
                 )}
               >
-                {progress.statusLabel}
+                {progressLabel}
               </span>
             )
           )}
@@ -153,25 +165,24 @@ export function EpisodeRow({
     </button>
   );
 
-  // Attach Tooltip.Trigger to the focusable <button> for playable rows, and to
-  // a non-disabled wrapper for unplayable rows (browsers suppress pointer
-  // events on descendants of `<button disabled>`).
-  const interactiveAction = (
+  const triggerNode = isPlayable ? (
+    playButton
+  ) : (
+    <div className={styles.unavailableHostSide}>{playButton}</div>
+  );
+
+  // Skip mounting Ark UI's Tooltip state machine entirely for short titles
+  // that never truncate; for long titles, attach `Tooltip.Trigger` to the
+  // focusable `<button>` (or non-disabled wrapper for unplayable rows).
+  const interactiveAction = enableTooltip ? (
     <Tooltip.Root
       openDelay={350}
       closeDelay={100}
-      disabled={!enableTooltip}
-      positioning={{ placement: 'top' }}
+      positioning={TOOLTIP_POSITIONING}
       lazyMount
       unmountOnExit
     >
-      <Tooltip.Trigger asChild>
-        {isPlayable ? (
-          playButton
-        ) : (
-          <div className={styles.unavailableHostSide}>{playButton}</div>
-        )}
-      </Tooltip.Trigger>
+      <Tooltip.Trigger asChild>{triggerNode}</Tooltip.Trigger>
       <Portal>
         <Tooltip.Positioner className={styles.tooltipPositioner}>
           <Tooltip.Content className={styles.tooltipContent}>
@@ -180,6 +191,8 @@ export function EpisodeRow({
         </Tooltip.Positioner>
       </Portal>
     </Tooltip.Root>
+  ) : (
+    triggerNode
   );
 
   return (
@@ -214,4 +227,4 @@ export function EpisodeRow({
       {interactiveAction}
     </li>
   );
-}
+});

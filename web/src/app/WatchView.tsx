@@ -2,8 +2,8 @@ import { sanitizeVideoFilename } from '@sctv/core';
 import type { Programme, ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
 import { ArrowLeft, Pin, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useRef } from 'react';
-import type { RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MutableRefObject, RefObject } from 'react';
 
 import { EpisodesSection } from '../features/contents/EpisodesSection.js';
 import { DateNavigator } from '../features/dates/DateNavigator.js';
@@ -50,13 +50,15 @@ export interface WatchViewProps {
     patch: WatchRoutePatch,
     options?: RouteTransitionOptions,
   ) => void;
-  /** Controlled batch selection flag shared with global `Escape` handling. */
-  batchMode: boolean;
-  onBatchModeChange: (next: boolean) => void;
-  /** Controlled selected episode IDs cleared cleanly on date switches. */
-  selectedIds: Set<string>;
-  onSelectedIdsChange: (next: Set<string>) => void;
-  /** Optional listener reporting live watch context to the Quick Jump palette. */
+  /** Optional ref registered with a callback to cancel batch mode on global `Escape`. */
+  cancelBatchModeRef?: MutableRefObject<(() => void) | null> | undefined;
+  /** Optional controlled batch selection flag (defaults to internal WatchView state). */
+  batchMode?: boolean | undefined;
+  onBatchModeChange?: ((next: boolean) => void) | undefined;
+  /** Optional controlled selected episode IDs (defaults to internal WatchView state). */
+  selectedIds?: Set<string> | undefined;
+  onSelectedIdsChange?: ((next: Set<string>) => void) | undefined;
+  /** Optional listener reporting live watch context to tests. */
   onActiveWatchContextChange?:
     | ((context: ActiveWatchContext | null) => void)
     | undefined;
@@ -79,9 +81,10 @@ export function WatchView({
   onInitialRefreshConsumed,
   onGoHome,
   onUpdateWatch,
-  batchMode,
+  cancelBatchModeRef,
+  batchMode: controlledBatchMode,
   onBatchModeChange,
-  selectedIds,
+  selectedIds: controlledSelectedIds,
   onSelectedIdsChange,
   onActiveWatchContextChange,
 }: WatchViewProps) {
@@ -89,15 +92,66 @@ export function WatchView({
   const togglePin = useFavoritesStore((state) => state.toggle);
   const cancelBatchDownloadRef = useRef<(() => void) | null>(null);
 
+  // Keep batch selection state local to WatchView so toggling checkboxes or
+  // entering batch mode never re-renders root `AppShell` or sibling drawers.
+  const [internalBatchMode, setInternalBatchMode] = useState<boolean>(false);
+  const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const batchMode = controlledBatchMode ?? internalBatchMode;
+  const selectedIds = controlledSelectedIds ?? internalSelectedIds;
+
+  const setBatchMode = useCallback(
+    (next: boolean) => {
+      if (onBatchModeChange) {
+        onBatchModeChange(next);
+        return;
+      }
+
+      setInternalBatchMode(next);
+    },
+    [onBatchModeChange],
+  );
+
+  const setSelectedIds = useCallback(
+    (next: Set<string>) => {
+      if (onSelectedIdsChange) {
+        onSelectedIdsChange(next);
+        return;
+      }
+
+      setInternalSelectedIds(next);
+    },
+    [onSelectedIdsChange],
+  );
+
   const programmeName = programme?.name ?? `节目 #${programmeId}`;
   const isPinned = pinnedIds.includes(programmeId);
 
   const handleEditionChange = useCallback(() => {
     cancelBatchDownloadRef.current?.();
     cancelBatchDownloadRef.current = null;
-    onBatchModeChange(false);
-    onSelectedIdsChange(new Set());
-  }, [onBatchModeChange, onSelectedIdsChange]);
+    setBatchMode(false);
+    setSelectedIds(new Set());
+  }, [setBatchMode, setSelectedIds]);
+
+  // Register a clean Escape callback on the shell ref without lifting batch
+  // selection state into `AppShell`.
+  useEffect(() => {
+    if (!cancelBatchModeRef) {
+      return;
+    }
+
+    cancelBatchModeRef.current = () => {
+      setBatchMode(false);
+      setSelectedIds(new Set());
+    };
+
+    return () => {
+      cancelBatchModeRef.current = null;
+    };
+  }, [cancelBatchModeRef, setBatchMode, setSelectedIds]);
 
   useEffect(() => {
     return () => {
@@ -213,10 +267,10 @@ export function WatchView({
         },
       });
 
-      onBatchModeChange(false);
-      onSelectedIdsChange(new Set());
+      setBatchMode(false);
+      setSelectedIds(new Set());
     },
-    [edition.activeDate, onBatchModeChange, onSelectedIdsChange],
+    [edition.activeDate, setBatchMode, setSelectedIds],
   );
 
   const handleTogglePin = () => {
@@ -339,9 +393,9 @@ export function WatchView({
                     onPlay={handlePlayContent}
                     onBatchDownload={handleBatchDownload}
                     batchMode={batchMode}
-                    onBatchModeChange={onBatchModeChange}
+                    onBatchModeChange={setBatchMode}
                     selectedIds={selectedIds}
-                    onSelectedIdsChange={onSelectedIdsChange}
+                    onSelectedIdsChange={setSelectedIds}
                   />
                 </div>
               </div>
