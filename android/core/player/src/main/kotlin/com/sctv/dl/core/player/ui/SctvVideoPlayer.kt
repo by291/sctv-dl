@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
-import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import com.sctv.dl.core.designsystem.theme.SctvTheme
@@ -298,9 +298,12 @@ private fun VideoSurfaceLayer(
     ) {
         if (player != null) {
             val presentationState = rememberPresentationState(player)
+            // Use TextureView instead of SurfaceView so the video surface participates in Compose
+            // HWUI compositing (alpha, translation, scale, and Predictive Back) during NavDisplay
+            // exit transitions rather than lingering as a detached hardware layer until disposal.
             PlayerSurface(
                 player = player,
-                surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 modifier = Modifier.resizeWithContentScale(
                     contentScale = ContentScale.Fit,
                     sourceSizeDp = presentationState.videoSizeDp,
