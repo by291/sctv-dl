@@ -105,7 +105,7 @@ export function createZodPersistStorage<State>(
 
       return {
         state: parsed.data,
-        version: raw.version,
+        ...(raw.version !== undefined ? { version: raw.version } : {}),
       };
     },
     setItem(name: string, value: StorageValue<State>): void {

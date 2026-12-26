@@ -1,9 +1,9 @@
-import { Combobox, createListCollection } from '@ark-ui/react/combobox';
+import { Combobox, createListCollection, useCombobox } from '@ark-ui/react/combobox';
 import { Dialog } from '@ark-ui/react/dialog';
 import { Portal } from '@ark-ui/react/portal';
 import type { Programme } from '@sctv/core';
 import { Calendar, CornerDownLeft, Search, X } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -33,9 +33,9 @@ interface QuickJumpDialogBodyProps {
 
 /**
  * Mounted exclusively inside `<Dialog.Content>` while Quick Jump is open so
- * closed dialogs hold zero Zustand store subscriptions. Uses Ark UI `Combobox`
- * to handle `aria-activedescendant`, Arrow navigation, disabled-row skipping,
- * and automatic scroll-into-view.
+ * closed dialogs hold zero Zustand store subscriptions. Delegates ARIA
+ * `combobox`/`listbox` wiring, keyboard Arrow navigation, disabled-row
+ * skipping, and scroll-into-view to Ark UI `useCombobox`.
  */
 function QuickJumpDialogBody({
   programmes,
@@ -51,7 +51,6 @@ function QuickJumpDialogBody({
   const watchContext = useWatchContextStore((state) => state.context);
 
   const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
 
   useEffect(() => {
     onHasQueryChange(query.length > 0);
@@ -66,37 +65,17 @@ function QuickJumpDialogBody({
   const groups = useMemo(
     () =>
       buildQuickJumpGroups({
-        query: deferredQuery,
+        query,
         programmes,
         pinnedIds,
         savedVideos,
         historyEntries,
         watchContext,
       }),
-    [deferredQuery, programmes, pinnedIds, savedVideos, historyEntries, watchContext],
+    [query, programmes, pinnedIds, savedVideos, historyEntries, watchContext],
   );
 
   const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
-
-  const firstEnabledId = useMemo(
-    () => flatItems.find((item) => !item.disabled)?.id ?? null,
-    [flatItems],
-  );
-
-  const [highlightedValue, setHighlightedValue] = useState<string | null>(firstEnabledId);
-
-  // Derive active highlight against the live filtered item set so changing
-  // queries immediately highlights the first enabled result without effects.
-  const activeHighlightedValue = useMemo(() => {
-    if (
-      highlightedValue !== null &&
-      flatItems.some((item) => item.id === highlightedValue && !item.disabled)
-    ) {
-      return highlightedValue;
-    }
-
-    return firstEnabledId;
-  }, [highlightedValue, flatItems, firstEnabledId]);
 
   const collection = useMemo(
     () =>
@@ -109,14 +88,41 @@ function QuickJumpDialogBody({
     [flatItems],
   );
 
-  const activateItem = (item: QuickJumpItem | undefined) => {
-    if (!item || item.disabled) {
-      return;
-    }
+  const combobox = useCombobox({
+    collection,
+    open: true,
+    disableLayer: true,
+    closeOnSelect: false,
+    loopFocus: true,
+    inputBehavior: 'autohighlight',
+    selectionBehavior: 'preserve',
+    inputValue: query,
+    onInputValueChange(details) {
+      if (details.reason === 'input-change') {
+        setQuery(details.inputValue);
+      }
+    },
+    onValueChange(details) {
+      const picked = details.items[0];
+      if (!picked || picked.disabled) {
+        return;
+      }
 
-    void navigate(item.to);
-    onClose();
+      void navigate(picked.to);
+      onClose();
+    },
+  });
+
+  const handleClear = () => {
+    setQuery('');
+    inputRef.current?.focus();
   };
+
+  const {
+    defaultValue: _ignoredDefaultValue,
+    onKeyDown: comboboxOnKeyDown,
+    ...comboboxInputProps
+  } = combobox.getInputProps();
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // First Escape clears a non-empty query; second Escape closes via Ark UI Dialog.
@@ -124,39 +130,24 @@ function QuickJumpDialogBody({
       event.preventDefault();
       event.stopPropagation();
       setQuery('');
+      return;
     }
+
+    comboboxOnKeyDown?.(event);
   };
 
   return (
     <>
       <Dialog.Title className={styles.srOnly}>快速跳转搜索</Dialog.Title>
 
-      <Combobox.Root
-        collection={collection}
-        open
-        closeOnSelect={false}
-        loopFocus
-        selectionBehavior="clear"
-        inputValue={query}
-        highlightedValue={activeHighlightedValue}
-        onHighlightChange={(details) => setHighlightedValue(details.highlightedValue)}
-        onInputValueChange={(details) => {
-          if (details.reason === 'input-change') {
-            setQuery(details.inputValue);
-            setHighlightedValue(null);
-          }
-        }}
-        onValueChange={(details) => {
-          const picked = details.items[0];
-          activateItem(picked);
-        }}
-        className={styles.comboboxRoot}
-      >
+      <Combobox.RootProvider value={combobox} className={styles.comboboxRoot}>
         <Combobox.Control className={styles.inputRow}>
           <Search size={18} className={styles.searchIcon} aria-hidden="true" />
 
-          <Combobox.Input
+          <input
+            {...comboboxInputProps}
             ref={inputRef}
+            value={query}
             aria-label="快速跳转搜索"
             placeholder="搜索节目、视频或日期…"
             autoComplete="off"
@@ -170,11 +161,7 @@ function QuickJumpDialogBody({
               size="sm"
               aria-label="清空搜索"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setQuery('');
-                setHighlightedValue(null);
-                inputRef.current?.focus();
-              }}
+              onClick={handleClear}
             >
               <X size={14} aria-hidden="true" />
             </IconButton>
@@ -234,7 +221,7 @@ function QuickJumpDialogBody({
             ))
           )}
         </Combobox.Content>
-      </Combobox.Root>
+      </Combobox.RootProvider>
     </>
   );
 }

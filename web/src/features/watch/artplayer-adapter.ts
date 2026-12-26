@@ -9,6 +9,11 @@ export const DESKTOP_DOUBLE_CLICK_DELAY_MS = 220;
 export const SETTING_NAME_AUTO_PLAY = 'sctv-auto-play';
 export const SETTING_NAME_AUTO_PLAY_NEXT = 'sctv-auto-play-next';
 
+const SETTING_LABELS: Record<string, string> = {
+  [SETTING_NAME_AUTO_PLAY]: '自动播放',
+  [SETTING_NAME_AUTO_PLAY_NEXT]: '自动连播',
+};
+
 // Solid-thumb toggle icons supplied through Artplayer's official `icons` option
 // instead of brittle internal CSS overrides.
 export const SWITCH_ON_ICON =
@@ -204,7 +209,11 @@ export function defaultCreateArtplayer(option: ArtplayerOption): CinemaPlayerIns
     },
     syncSettingSwitch(name: string, nextValue: boolean) {
       try {
-        art.setting.update({ name, switch: nextValue });
+        art.setting.update({
+          name,
+          html: SETTING_LABELS[name] ?? name,
+          switch: nextValue,
+        });
       } catch {
         // Ignore if the setting item has not mounted yet.
       }

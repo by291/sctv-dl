@@ -57,11 +57,9 @@
 
   /* Typography */
   --font-sans:
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system,
-    BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
-  --font-mono:
-    ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas,
-    monospace;
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont,
+    'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;

@@ -47,9 +47,9 @@ export function ProgrammeGallery({
   );
 
   // Attach `@formkit/auto-animate` when the grid container mounts unless the
-  // user requested reduced motion.
+  // user requested reduced motion or WAAPI is unavailable (e.g. jsdom).
   const attachGridRef = useCallback((node: HTMLDivElement | null) => {
-    if (node && !prefersReducedMotion()) {
+    if (node && typeof node.animate === 'function' && !prefersReducedMotion()) {
       autoAnimate(node, { duration: 240, easing: 'ease-out' });
     }
   }, []);

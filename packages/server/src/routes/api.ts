@@ -53,7 +53,6 @@ const datesQuerySchema = z.object({
       const parsed = Number(value);
       return Number.isSafeInteger(parsed) && parsed > 0;
     })
-    .transform((value) => Number(value))
     .optional(),
 });
 
@@ -61,14 +60,13 @@ const spotlightQuerySchema = z.object({
   refresh: z.string().optional(),
   pinnedIds: z
     .string()
-    .transform((raw) =>
+    .refine((raw) =>
       raw
         .split(',')
         .map((token) => token.trim())
-        .filter((token) => token.length > 0),
+        .filter((token) => token.length > 0)
+        .every((id) => ENTITY_ID_PATTERN.test(id)),
     )
-    .refine((ids) => ids.every((id) => ENTITY_ID_PATTERN.test(id)))
-    .transform((ids) => Array.from(new Set(ids)).slice(0, MAX_SPOTLIGHT_SLIDES))
     .optional(),
 });
 
@@ -200,7 +198,16 @@ export function createApiRoutes(deps: ApiRoutesDependencies) {
       async (c) => {
         const query = c.req.valid('query');
         const bypass = query.refresh === '1';
-        const pinnedIds = query.pinnedIds ?? [];
+        const pinnedIds = query.pinnedIds
+          ? Array.from(
+              new Set(
+                query.pinnedIds
+                  .split(',')
+                  .map((token) => token.trim())
+                  .filter((token) => token.length > 0),
+              ),
+            ).slice(0, MAX_SPOTLIGHT_SLIDES)
+          : [];
 
         const programmes = await loadProgrammes(bypass);
         const targets = selectSpotlightProgrammes(programmes, pinnedIds);
@@ -253,8 +260,9 @@ export function createApiRoutes(deps: ApiRoutesDependencies) {
       zodValidator('query', datesQuerySchema, '无效的条数限制参数'),
       async (c) => {
         const { programmeId } = c.req.valid('param');
-        const { refresh, limit } = c.req.valid('query');
+        const { refresh, limit: rawLimit } = c.req.valid('query');
         const bypass = refresh === '1';
+        const limit = rawLimit !== undefined ? Number(rawLimit) : undefined;
 
         const fullDates = await loadDates(programmeId, bypass);
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { tinykeys } from 'tinykeys';
-import type { KeyBindingMap } from 'tinykeys';
+import type { KeybindingsMap } from 'tinykeys';
 
 /**
  * Returns `true` when keyboard input targets a form control or editable region
@@ -91,7 +91,7 @@ export function useShortcuts(
     }
 
     const chords = chordSignature.split('\0').filter(Boolean);
-    const keyMap: KeyBindingMap = {};
+    const keyMap: KeybindingsMap = {};
 
     for (const chord of chords) {
       keyMap[chord] = (event: KeyboardEvent) => {
