@@ -98,6 +98,7 @@ class SctvDownloadManager {
   int _attemptSequence = 0;
   bool _hydrated = false;
   bool _engineInitialized = false;
+  bool _notificationPermissionEnsured = false;
   bool _disposed = false;
 
   /// Creates an [SctvDownloadManager].
@@ -271,6 +272,7 @@ class SctvDownloadManager {
 
       if (changed) {
         _emitSnapshot();
+        await _ensureNotificationPermissionOnceLocked();
         await _drainQueueLocked();
       }
     });
@@ -284,6 +286,7 @@ class SctvDownloadManager {
       final changed = await _pauseOneLocked(contentId);
       if (changed) {
         _emitSnapshot();
+        await _ensureNotificationPermissionOnceLocked();
         await _drainQueueLocked();
       }
     });
@@ -533,6 +536,8 @@ class SctvDownloadManager {
         _activeIds.add(record.contentId);
       } else if (record.status == DownloadStatus.queued) {
         queued.add(record);
+      } else if (record.status == DownloadStatus.paused) {
+        await _recoverPausedEngineTaskLocked(record.contentId);
       }
     }
     queued.sort((a, b) {
@@ -545,6 +550,41 @@ class SctvDownloadManager {
       }
     }
     _hydrated = true;
+  }
+
+  /// Requests Android notification permission once per session on the first
+  /// user-initiated download, never blocking enqueueing on denial or failure.
+  Future<void> _ensureNotificationPermissionOnceLocked() async {
+    if (_notificationPermissionEnsured) {
+      return;
+    }
+    _notificationPermissionEnsured = true;
+    try {
+      await _engine.ensureNotificationPermission();
+    } catch (_) {
+      // Never block queue progression when permission handling fails.
+    }
+  }
+
+  /// Re-associates a persisted `paused` row with its prior-session OS engine
+  /// task ID so [resume] attempts native HTTP `Range` continuation before
+  /// falling back to a fresh enqueue.
+  Future<void> _recoverPausedEngineTaskLocked(String contentId) async {
+    if (_activeEngineTaskIdByContentId.containsKey(contentId)) {
+      return;
+    }
+    String? recoveredTaskId;
+    try {
+      recoveredTaskId = await _engine.findPausedEngineTaskId(contentId);
+    } catch (_) {
+      recoveredTaskId = null;
+    }
+    if (recoveredTaskId == null || recoveredTaskId.isEmpty) {
+      return;
+    }
+    _activeEngineTaskIdByContentId[contentId] = recoveredTaskId;
+    _contentIdByEngineTaskId[recoveredTaskId] = contentId;
+    _pausedInEngineIds.add(contentId);
   }
 
   Future<void> _drainQueueLocked() async {

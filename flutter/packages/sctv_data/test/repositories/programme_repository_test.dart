@@ -393,5 +393,33 @@ void main() {
 
       await subscription.cancel();
     });
+
+    test('prunes broadcast date metadata when programmes are evicted from dates cache', () async {
+      final upstream = _FakeUpstreamDataSource();
+      final repository = ProgrammeRepository(upstream, nowMs: () => 0);
+
+      // Keep p-cached-content in contentsCache while pushing it past the 64-entry dates cap.
+      await repository.getDates('p-cached-content');
+      await repository.getContents('p-cached-content', 'd-p-cached-content');
+
+      // Load dates for p-evicted without caching its contents, then evict both from datesCache.
+      await repository.getDates('p-evicted');
+      for (var i = 0; i < 64; i++) {
+        await repository.getDates('p-fill-$i');
+      }
+
+      // Programme still retained in contentsCache keeps its enriched broadcastDate.
+      final retainedClip = repository.currentCachedClips.firstWhere(
+        (clip) => clip.programmeId == 'p-cached-content',
+      );
+      expect(retainedClip.broadcastDate, '2026-12-25');
+
+      // Programme evicted from datesCache and absent from contentsCache was pruned.
+      await repository.getContents('p-evicted', 'd-p-evicted');
+      final evictedClip = repository.currentCachedClips.firstWhere(
+        (clip) => clip.programmeId == 'p-evicted',
+      );
+      expect(evictedClip.broadcastDate, isNull);
+    });
   });
 }

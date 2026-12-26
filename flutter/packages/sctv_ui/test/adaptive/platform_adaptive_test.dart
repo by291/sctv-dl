@@ -540,5 +540,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(undoneIos, isTrue);
     });
+
+    testWidgets('showAdaptiveFeedback clears caller bottom padding (e.g. frosted CupertinoTabBar) on iOS', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
+          builder: (context, child) => MediaQuery(
+            // Simulate root overlay seeing only the 34px home indicator.
+            data: MediaQuery.of(context).copyWith(
+              padding: const EdgeInsets.only(bottom: 34),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (outerContext) => MediaQuery(
+                // Simulate AdaptiveAppShell(extendBody: true) exposing 84px tab bar + safe area.
+                data: MediaQuery.of(outerContext).copyWith(
+                  padding: const EdgeInsets.only(bottom: 84),
+                ),
+                child: Builder(
+                  builder: (tabContext) => ElevatedButton(
+                    onPressed: () => showAdaptiveFeedback(
+                      tabContext,
+                      message: '已加入收藏',
+                      bottomOffset: 8,
+                    ),
+                    child: const Text('Tab Trigger'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Tab Trigger'));
+      await tester.pump();
+
+      final bannerRect = tester.getRect(find.text('已加入收藏'));
+      // Default test surface height is 600: bottom clearance must exceed
+      // 84 (tab bar + safe area) + 8 (extra bottomOffset) + 16 (margin) = 108.
+      expect(600 - bannerRect.bottom, greaterThanOrEqualTo(108));
+    });
   });
 }

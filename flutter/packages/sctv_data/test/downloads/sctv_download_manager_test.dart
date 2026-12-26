@@ -30,13 +30,16 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   final List<String> deletedPaths = <String>[];
   final Map<String, DownloadEngineTask> tasksById = <String, DownloadEngineTask>{};
   final Map<String, String> latestTaskIdByContentId = <String, String>{};
+  final Map<String, String> pausedEngineTaskIdByContentId = <String, String>{};
   final Set<String> existingPaths = <String>{};
 
+  int notificationPermissionCalls = 0;
   bool initialized = false;
   bool disposed = false;
   bool useIosPaths = false;
   bool throwOnFileExists = false;
   bool throwOnExport = false;
+  bool throwOnNotificationPermission = false;
   bool resumeShouldFail = false;
 
   Future<void> Function()? onInitialize;
@@ -59,6 +62,19 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
       await onInitialize!();
     }
     initialized = true;
+  }
+
+  @override
+  Future<void> ensureNotificationPermission() async {
+    notificationPermissionCalls++;
+    if (throwOnNotificationPermission) {
+      throw StateError('notification permission denied');
+    }
+  }
+
+  @override
+  Future<String?> findPausedEngineTaskId(String contentId) async {
+    return pausedEngineTaskIdByContentId[contentId];
   }
 
   @override
@@ -1126,6 +1142,106 @@ void main() {
       expect(await sctvFile.exists(), isFalse);
       expect(await dcimFile.exists(), isTrue);
       await adapter.dispose();
+    });
+
+    test('iOS ensureNotificationPermission is a safe no-op without touching FileDownloader', () async {
+      final adapter = BackgroundDownloaderAdapter(
+        platform: TargetPlatform.iOS,
+      );
+      await adapter.ensureNotificationPermission();
+      await adapter.ensureNotificationPermission();
+      await adapter.dispose();
+    });
+  });
+
+  group('Notification permission and cross-restart resume recovery', () {
+    test('requests notification permission once on first valid enqueue and ignores failures', () async {
+      fakeEngine.throwOnNotificationPermission = true;
+
+      // Invalid request must not consume the one-shot permission prompt.
+      await expectLater(
+        repository.enqueue(
+          _buildRequest(
+            contentId: 'invalid-before-perm',
+            videoUrl: 'https://evil.example.com/blocked.mp4',
+            standardVideoUrl: null,
+          ),
+        ),
+        throwsA(isA<MalformedFailure>()),
+      );
+      expect(fakeEngine.notificationPermissionCalls, 0);
+
+      // First valid enqueue invokes permission request; thrown error must not block enqueue.
+      await repository.enqueue(_buildRequest(contentId: 'perm-1'));
+      expect(fakeEngine.notificationPermissionCalls, 1);
+      expect(fakeEngine.enqueuedTasks, hasLength(1));
+
+      // Subsequent enqueues reuse the session guard and do not re-prompt.
+      await repository.enqueue(_buildRequest(contentId: 'perm-2'));
+      expect(fakeEngine.notificationPermissionCalls, 1);
+      expect(fakeEngine.enqueuedTasks, hasLength(2));
+    });
+
+    test('recovers prior-session paused engine task ID on hydrate and attempts Range resume before fresh enqueue', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter()
+        ..pausedEngineTaskIdByContentId['paused-ok'] = 'paused-ok#prev_1'
+        ..pausedEngineTaskIdByContentId['paused-expired'] =
+            'paused-expired#prev_2';
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+        nowMs: () => clockMs,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      for (final id in <String>['paused-ok', 'paused-expired']) {
+        await database.downloadTaskDao.upsert(
+          DownloadTaskRecord(
+            contentId: id,
+            programmeId: '1916834567890123456',
+            programmeName: '四川新闻联播',
+            dateId: '1916834567890123999',
+            broadcastDate: '2026-12-25',
+            title: '跨重启暂停-$id',
+            coverUrl: null,
+            sourceUrl: 'https://fscgc.scgchc.com/sctv/$id.mp4',
+            qualityLabel: '原画',
+            sanitizedFilename: '2026-12-25_$id.mp4',
+            status: DownloadStatus.paused,
+            downloadedBytes: 512,
+            totalBytes: 1024,
+          ).toCompanion(),
+        );
+      }
+
+      await repository.initialize();
+
+      // Valid prior-session resume data triggers engine.resume instead of enqueue.
+      await repository.resume('paused-ok');
+      expect(fakeEngine.resumedIds, equals(<String>['paused-ok#prev_1']));
+      expect(fakeEngine.enqueuedTasks, isEmpty);
+
+      // Expired resume data falls back cleanly to a fresh enqueue.
+      fakeEngine.resumeShouldFail = true;
+      await repository.resume('paused-expired');
+      expect(
+        fakeEngine.resumedIds,
+        equals(<String>['paused-ok#prev_1', 'paused-expired#prev_2']),
+      );
+      expect(fakeEngine.enqueuedTasks, hasLength(1));
+      expect(_contentIdOf(fakeEngine.enqueuedTasks.single.taskId), 'paused-expired');
     });
   });
 }

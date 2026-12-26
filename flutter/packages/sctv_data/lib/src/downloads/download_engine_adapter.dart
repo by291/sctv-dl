@@ -145,6 +145,14 @@ abstract interface class DownloadEngineAdapter {
   /// Initializes native callbacks, tracking, notifications, and background recovery.
   Future<void> initialize();
 
+  /// Requests OS notification permission contextually before starting a
+  /// user-initiated download, degrading silently if denied or unsupported.
+  Future<void> ensureNotificationPermission();
+
+  /// Looks up a recoverable prior-session paused engine task ID corresponding
+  /// to [contentId], or returns `null` when no resumable record exists.
+  Future<String?> findPausedEngineTaskId(String contentId);
+
   /// Submits [task] to the underlying download engine.
   Future<bool> enqueue(DownloadEngineTask task);
 
@@ -213,6 +221,7 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
 
   FileDownloader? _downloader;
   bool _initialized = false;
+  bool _notificationPermissionRequested = false;
 
   /// Creates a [BackgroundDownloaderAdapter].
   ///
@@ -274,6 +283,58 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
       markDownloadedComplete: true,
     );
     await downloader.resumeFromBackground();
+  }
+
+  @override
+  Future<void> ensureNotificationPermission() async {
+    if (_platform != TargetPlatform.android ||
+        _notificationPermissionRequested) {
+      return;
+    }
+    // Flip the guard before awaiting so concurrent enqueues cannot fire
+    // overlapping Android permission prompts.
+    _notificationPermissionRequested = true;
+    try {
+      await _requireDownloader.permissions
+          .request(PermissionType.notifications);
+    } catch (_) {
+      // Denial or platform error must never block downloads; transfers proceed
+      // cleanly without OS progress notifications.
+    }
+  }
+
+  @override
+  Future<String?> findPausedEngineTaskId(String contentId) async {
+    try {
+      final records =
+          await _requireDownloader.database.allRecords(group: downloadGroup);
+      TaskRecord? newestMatch;
+      for (final record in records) {
+        if (record.status != TaskStatus.paused) {
+          continue;
+        }
+        final taskId = record.taskId;
+        final matches = taskId == contentId || taskId.startsWith('$contentId#');
+        if (!matches) {
+          continue;
+        }
+        if (newestMatch == null ||
+            record.task.creationTime.isAfter(newestMatch.task.creationTime)) {
+          newestMatch = record;
+        }
+      }
+      if (newestMatch == null) {
+        return null;
+      }
+      final task = newestMatch.task;
+      if (task is DownloadTask) {
+        _tasksById[newestMatch.taskId] = task;
+      }
+      return newestMatch.taskId;
+    } catch (_) {
+      // Degrade cleanly to a fresh enqueue when prior-session DB lookup fails.
+      return null;
+    }
   }
 
   @override

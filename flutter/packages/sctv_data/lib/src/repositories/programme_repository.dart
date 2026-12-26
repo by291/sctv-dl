@@ -169,6 +169,26 @@ final class _SingleflightTtlCache<K, V> {
     _inFlight.clear();
   }
 
+  Set<K> snapshotKeys() {
+    final currentTime = _nowMs();
+    final liveKeys = <K>{};
+    final expiredKeys = <K>[];
+
+    _entries.forEach((key, entry) {
+      if (entry.expiresAtMs > currentTime) {
+        liveKeys.add(key);
+      } else {
+        expiredKeys.add(key);
+      }
+    });
+
+    for (final key in expiredKeys) {
+      _entries.remove(key);
+    }
+
+    return liveKeys;
+  }
+
   Map<K, V> snapshotValues() {
     final currentTime = _nowMs();
     final snapshot = <K, V>{};
@@ -267,8 +287,8 @@ class ProgrammeRepository {
       _contentsCache;
 
   final Map<String, String> _programmeNames = <String, String>{};
-  final Map<_ContentsCacheKey, String> _broadcastDates =
-      <_ContentsCacheKey, String>{};
+  final Map<String, Map<String, String>> _broadcastDatesByProgramme =
+      <String, Map<String, String>>{};
   final StreamController<List<CachedEditionClip>> _cachedClipsController =
       StreamController<List<CachedEditionClip>>.broadcast();
 
@@ -344,13 +364,11 @@ class ProgrammeRepository {
       forceRefresh: forceRefresh,
       loader: () => _upstreamDataSource.fetchDates(programmeId),
       onCommit: (dates) {
-        for (final broadcastDate in dates) {
-          _broadcastDates[
-              _ContentsCacheKey(
-                programmeId: programmeId,
-                dateId: broadcastDate.id,
-              )] = broadcastDate.date;
-        }
+        _broadcastDatesByProgramme[programmeId] = <String, String>{
+          for (final broadcastDate in dates)
+            broadcastDate.id: broadcastDate.date,
+        };
+        _pruneBroadcastDates();
         _rebuildCachedClips();
       },
     );
@@ -383,12 +401,32 @@ class ProgrammeRepository {
     _datesCache.clear();
     _contentsCache.clear();
     _programmeNames.clear();
-    _broadcastDates.clear();
+    _broadcastDatesByProgramme.clear();
     _publishCachedClips(const <CachedEditionClip>[]);
+  }
+
+  /// Drops broadcast date lookup tables for programmes no longer retained in
+  /// either `_datesCache` or `_contentsCache` so memory stays bounded by the
+  /// 64-entry LRU caps.
+  void _pruneBroadcastDates() {
+    if (_broadcastDatesByProgramme.isEmpty) {
+      return;
+    }
+    final liveDateProgrammes = _datesCache.snapshotKeys();
+    final liveContentProgrammes = _contentsCache
+        .snapshotKeys()
+        .map((key) => key.programmeId)
+        .toSet();
+    _broadcastDatesByProgramme.removeWhere(
+      (programmeId, _) =>
+          !liveDateProgrammes.contains(programmeId) &&
+          !liveContentProgrammes.contains(programmeId),
+    );
   }
 
   void _rebuildCachedClips() {
     final snapshot = _contentsCache.snapshotValues();
+    _pruneBroadcastDates();
     if (snapshot.isEmpty) {
       _publishCachedClips(const <CachedEditionClip>[]);
       return;
@@ -402,7 +440,8 @@ class ProgrammeRepository {
       final key = entries[i].key;
       final contents = entries[i].value;
       final programmeName = _programmeNames[key.programmeId] ?? key.programmeId;
-      final broadcastDate = _broadcastDates[key];
+      final broadcastDate =
+          _broadcastDatesByProgramme[key.programmeId]?[key.dateId];
 
       for (final content in contents) {
         clips.add(
