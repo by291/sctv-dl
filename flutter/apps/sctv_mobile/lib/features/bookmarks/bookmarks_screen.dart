@@ -102,7 +102,7 @@ class BookmarksScreen extends ConsumerWidget {
 
                 return ListView.separated(
                   physics: adaptiveScrollPhysics(context),
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+                  padding: EdgeInsets.fromLTRB(12, 8, 12, bottomClearance),
                   itemCount: entries.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
@@ -275,7 +275,7 @@ class _BookmarkSwipeTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             SizedBox(
-              width: 132,
+              width: 120,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(9),
                 child: Stack(
@@ -284,7 +284,7 @@ class _BookmarkSwipeTile extends StatelessWidget {
                       imageUrl: entry.coverUrl,
                       fallbackSeed: entry.programmeId,
                       fallbackLabel: entry.programmeName,
-                      width: 132,
+                      width: 120,
                       aspectRatio: 16 / 9,
                     ),
                     if (progressInfo != null)
@@ -304,39 +304,36 @@ class _BookmarkSwipeTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
+                    entry.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                      height: 1.32,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
                     metaLine,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                       fontFeatures: const <FontFeature>[
                         FontFeature.tabularFigures(),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    entry.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
-                    ),
-                  ),
                   if (progressInfo != null) ...<Widget>[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 5),
                     Text(
                       progressInfo.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: progressInfo.isCompleted
-                            ? colorScheme.primary
-                            : colorScheme.onSurfaceVariant,
-                        fontWeight: progressInfo.isCompleted
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
                         fontFeatures: const <FontFeature>[
                           FontFeature.tabularFigures(),
                         ],

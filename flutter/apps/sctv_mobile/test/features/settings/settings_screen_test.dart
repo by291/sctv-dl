@@ -112,9 +112,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(prefsRepo.current.useDynamicColor, isTrue);
 
-        // Change theme mode to 深色.
-        await tester.tap(find.text('主题模式'));
-        await tester.pumpAndSettle();
+        // Change theme mode to 深色 via direct inline segment.
         await tester.tap(find.text('深色'));
         await tester.pumpAndSettle();
         expect(prefsRepo.current.themeMode, equals(ThemePreference.dark));
@@ -130,17 +128,14 @@ void main() {
         expect(prefsRepo.current.autoPlay, isFalse);
         expect(prefsRepo.current.autoPlayNext, isFalse);
 
-        // Change 默认倍速 to 1.5x.
-        await tester.tap(find.text('默认倍速'));
-        await tester.pumpAndSettle();
+        // Change 默认倍速 to 1.5x via direct inline pill.
+        await tester.ensureVisible(find.text('1.5x'));
         await tester.tap(find.text('1.5x'));
         await tester.pumpAndSettle();
         expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.5));
 
-        // Change 默认下载画质 to 标清优先.
-        await tester.ensureVisible(find.text('默认下载画质'));
-        await tester.tap(find.text('默认下载画质'));
-        await tester.pumpAndSettle();
+        // Change 默认下载画质 to 标清优先 via direct inline segment.
+        await tester.ensureVisible(find.text('标清优先'));
         await tester.tap(find.text('标清优先'));
         await tester.pumpAndSettle();
         expect(

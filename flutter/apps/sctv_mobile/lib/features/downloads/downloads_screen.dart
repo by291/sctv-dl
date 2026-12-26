@@ -255,12 +255,24 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       _scheduleFileChecks(allTasks);
     }
 
+    final activeCount = allTasks
+            ?.where((task) => task.status != DownloadStatus.completed)
+            .length ??
+        0;
+    final completedCount = allTasks
+            ?.where((task) => task.status == DownloadStatus.completed)
+            .length ??
+        0;
+
     return Scaffold(
       body: Column(
         children: <Widget>[
           _DownloadsHeader(
             selectedTab: _selectedTab,
+            activeCount: activeCount,
+            completedCount: completedCount,
             onTabChanged: (tab) => setState(() => _selectedTab = tab),
+            onRefresh: _invalidateAndRecheckCompleted,
           ),
           Expanded(
             child: tasksAsync.when(
@@ -456,73 +468,126 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 class _DownloadsHeader extends StatelessWidget {
   const _DownloadsHeader({
     required this.selectedTab,
+    required this.activeCount,
+    required this.completedCount,
     required this.onTabChanged,
+    required this.onRefresh,
   });
 
   final DownloadsTab selectedTab;
+  final int activeCount;
+  final int completedCount;
   final ValueChanged<DownloadsTab> onTabChanged;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final isCupertino = isCupertinoPlatform(context);
+
+    Widget buildSegmentLabel(String label, int count) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Text(label),
+          if (count > 0)
+            Text(
+              ' ($count)',
+              style: const TextStyle(
+                fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
+      );
+    }
 
     return SafeArea(
       top: true,
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              '下载',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: isCupertino
-                  ? CupertinoSlidingSegmentedControl<DownloadsTab>(
-                      groupValue: selectedTab,
-                      onValueChanged: (value) {
-                        if (value != null) {
-                          onTabChanged(value);
-                        }
-                      },
-                      children: const <DownloadsTab, Widget>{
-                        DownloadsTab.active: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 6),
-                          child: Text('正在下载'),
-                        ),
-                        DownloadsTab.completed: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 6),
-                          child: Text('已完成'),
-                        ),
-                      },
-                    )
-                  : SegmentedButton<DownloadsTab>(
-                      showSelectedIcon: false,
-                      segments: const <ButtonSegment<DownloadsTab>>[
-                        ButtonSegment<DownloadsTab>(
-                          value: DownloadsTab.active,
-                          label: Text('正在下载'),
-                        ),
-                        ButtonSegment<DownloadsTab>(
-                          value: DownloadsTab.completed,
-                          label: Text('已完成'),
-                        ),
-                      ],
-                      selected: <DownloadsTab>{selectedTab},
-                      onSelectionChanged: (selection) {
-                        if (selection.isNotEmpty) {
-                          onTabChanged(selection.first);
-                        }
-                      },
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '下载管理',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
                     ),
+                  ),
+                ),
+                if (isCupertino)
+                  CupertinoButton(
+                    padding: const EdgeInsets.all(6),
+                    minimumSize: const Size(36, 36),
+                    onPressed: onRefresh,
+                    child: Icon(
+                      CupertinoIcons.refresh,
+                      size: 20,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  IconButton(
+                    tooltip: '刷新状态',
+                    onPressed: onRefresh,
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: SizedBox(
+                width: double.infinity,
+                child: isCupertino
+                    ? CupertinoSlidingSegmentedControl<DownloadsTab>(
+                        groupValue: selectedTab,
+                        onValueChanged: (value) {
+                          if (value != null) {
+                            onTabChanged(value);
+                          }
+                        },
+                        children: <DownloadsTab, Widget>{
+                          DownloadsTab.active: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: buildSegmentLabel('正在下载', activeCount),
+                          ),
+                          DownloadsTab.completed: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: buildSegmentLabel('已完成', completedCount),
+                          ),
+                        },
+                      )
+                    : SegmentedButton<DownloadsTab>(
+                        showSelectedIcon: true,
+                        segments: <ButtonSegment<DownloadsTab>>[
+                          ButtonSegment<DownloadsTab>(
+                            value: DownloadsTab.active,
+                            label: buildSegmentLabel('正在下载', activeCount),
+                          ),
+                          ButtonSegment<DownloadsTab>(
+                            value: DownloadsTab.completed,
+                            label: buildSegmentLabel('已完成', completedCount),
+                          ),
+                        ],
+                        selected: <DownloadsTab>{selectedTab},
+                        onSelectionChanged: (selection) {
+                          if (selection.isNotEmpty) {
+                            onTabChanged(selection.first);
+                          }
+                        },
+                      ),
+              ),
             ),
           ],
         ),

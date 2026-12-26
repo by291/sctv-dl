@@ -1,6 +1,7 @@
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sctv_domain/sctv_domain.dart';
@@ -48,6 +49,22 @@ class SctvApp extends ConsumerWidget {
             dynamicScheme: enableDynamic ? darkDynamic : null,
           ),
           scrollBehavior: const _AdaptiveScrollBehavior(),
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final baseStyle = isDark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark;
+            // Anchor root system bar icon polarity to the active app theme so
+            // popping WatchScreen (which overrides to light icons over cinema
+            // black) immediately restores dark status bar icons in light mode.
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: baseStyle.copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
         );
       },
     );

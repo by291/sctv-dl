@@ -10,7 +10,8 @@ import 'package:sctv_ui/sctv_ui.dart';
 import '../../app/providers.dart';
 
 /// Level-2 application settings screen (`设置`) with platform-adapted grouped
-/// sections (iOS inset-grouped cards vs Android M3 clean cards).
+/// sections and direct inline controls (one-tap theme, speed pills, and
+/// download quality segments on both iOS and Android).
 class SettingsScreen extends ConsumerStatefulWidget {
   /// Creates a [SettingsScreen].
   const SettingsScreen({super.key});
@@ -29,62 +30,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ];
 
   bool _isClearingCache = false;
-
-  Future<void> _selectThemeMode(ThemePreference current) async {
-    final prefsRepo = ref.read(preferencesRepositoryProvider);
-    final selected = await _showOptionPicker<ThemePreference>(
-      context: context,
-      title: '主题模式',
-      currentValue: current,
-      options: const <_PickerOption<ThemePreference>>[
-        _PickerOption(value: ThemePreference.system, label: '跟随系统'),
-        _PickerOption(value: ThemePreference.light, label: '浅色'),
-        _PickerOption(value: ThemePreference.dark, label: '深色'),
-      ],
-    );
-    if (!mounted || selected == null) {
-      return;
-    }
-    await prefsRepo.setThemeMode(selected);
-  }
-
-  Future<void> _selectPlaybackSpeed(double current) async {
-    final prefsRepo = ref.read(preferencesRepositoryProvider);
-    final selected = await _showOptionPicker<double>(
-      context: context,
-      title: '默认倍速',
-      currentValue: current,
-      options: _speedOptions
-          .map(
-            (speed) => _PickerOption<double>(
-              value: speed,
-              label: _formatSpeed(speed),
-            ),
-          )
-          .toList(growable: false),
-    );
-    if (!mounted || selected == null) {
-      return;
-    }
-    await prefsRepo.setDefaultPlaybackSpeed(selected);
-  }
-
-  Future<void> _selectDownloadQuality(DownloadQuality current) async {
-    final prefsRepo = ref.read(preferencesRepositoryProvider);
-    final selected = await _showOptionPicker<DownloadQuality>(
-      context: context,
-      title: '默认下载画质',
-      currentValue: current,
-      options: const <_PickerOption<DownloadQuality>>[
-        _PickerOption(value: DownloadQuality.original, label: '原画优先'),
-        _PickerOption(value: DownloadQuality.standard, label: '标清优先'),
-      ],
-    );
-    if (!mounted || selected == null) {
-      return;
-    }
-    await prefsRepo.setDefaultDownloadQuality(selected);
-  }
 
   Future<void> _clearCaches() async {
     if (_isClearingCache) {
@@ -130,19 +75,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Expanded(
             child: ListView(
               physics: adaptiveScrollPhysics(context),
-              padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+              padding: EdgeInsets.fromLTRB(12, 8, 12, bottomClearance),
               children: <Widget>[
                 _SettingsSectionGroup(
                   title: '外观',
                   isCupertino: isCupertino,
                   children: <Widget>[
-                    _SettingsValueTile(
+                    _SettingsSegmentedTile<ThemePreference>(
                       title: '主题模式',
-                      value: _themeModeLabel(preferences.themeMode),
                       isCupertino: isCupertino,
-                      onTap: () => unawaited(
-                        _selectThemeMode(preferences.themeMode),
-                      ),
+                      value: preferences.themeMode,
+                      options: const <_SegmentOption<ThemePreference>>[
+                        _SegmentOption(
+                          value: ThemePreference.system,
+                          label: '跟随系统',
+                        ),
+                        _SegmentOption(
+                          value: ThemePreference.light,
+                          label: '浅色',
+                        ),
+                        _SegmentOption(
+                          value: ThemePreference.dark,
+                          label: '深色',
+                        ),
+                      ],
+                      onChanged: (mode) =>
+                          unawaited(prefsRepo.setThemeMode(mode)),
                     ),
                     // Wallpaper dynamic theming is strictly Android 12+ only.
                     if (!isCupertino)
@@ -151,7 +109,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           'settings-dynamic-color-switch',
                         ),
                         title: '跟随壁纸动态取色',
-                        subtitle: '启用 Material You 动态主题配色',
+                        subtitle: preferences.useDynamicColor
+                            ? '当前：跟随系统壁纸（Material You）'
+                            : '当前：川台绯红（默认）',
                         value: preferences.useDynamicColor,
                         onChanged: (value) =>
                             unawaited(prefsRepo.setUseDynamicColor(value)),
@@ -163,12 +123,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: '播放偏好',
                   isCupertino: isCupertino,
                   children: <Widget>[
+                    _SettingsSpeedPillsTile(
+                      title: '默认倍速',
+                      selectedSpeed: preferences.defaultPlaybackSpeed,
+                      speedOptions: _speedOptions,
+                      onSelected: (speed) => unawaited(
+                        prefsRepo.setDefaultPlaybackSpeed(speed),
+                      ),
+                    ),
                     _SettingsSwitchTile(
                       switchKey: const ValueKey<String>(
                         'settings-auto-play-switch',
                       ),
                       title: '自动播放',
-                      subtitle: '打开或切换视频时自动开始播放',
+                      subtitle: '进入播放页或切换视频时自动开始播放',
                       value: preferences.autoPlay,
                       onChanged: (value) =>
                           unawaited(prefsRepo.setAutoPlay(value)),
@@ -178,18 +146,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         'settings-auto-play-next-switch',
                       ),
                       title: '自动连播',
-                      subtitle: '当前视频结束后自动播放下一条',
+                      subtitle: '当前分集播放完成后自动进入下一集',
                       value: preferences.autoPlayNext,
                       onChanged: (value) =>
                           unawaited(prefsRepo.setAutoPlayNext(value)),
-                    ),
-                    _SettingsValueTile(
-                      title: '默认倍速',
-                      value: _formatSpeed(preferences.defaultPlaybackSpeed),
-                      isCupertino: isCupertino,
-                      onTap: () => unawaited(
-                        _selectPlaybackSpeed(preferences.defaultPlaybackSpeed),
-                      ),
                     ),
                   ],
                 ),
@@ -198,16 +158,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: '下载偏好',
                   isCupertino: isCupertino,
                   children: <Widget>[
-                    _SettingsValueTile(
+                    _SettingsSegmentedTile<DownloadQuality>(
                       title: '默认下载画质',
-                      value: _downloadQualityLabel(
-                        preferences.defaultDownloadQuality,
-                      ),
                       isCupertino: isCupertino,
-                      onTap: () => unawaited(
-                        _selectDownloadQuality(
-                          preferences.defaultDownloadQuality,
+                      value: preferences.defaultDownloadQuality,
+                      options: const <_SegmentOption<DownloadQuality>>[
+                        _SegmentOption(
+                          value: DownloadQuality.original,
+                          label: '原画优先',
                         ),
+                        _SegmentOption(
+                          value: DownloadQuality.standard,
+                          label: '标清优先',
+                        ),
+                      ],
+                      onChanged: (quality) => unawaited(
+                        prefsRepo.setDefaultDownloadQuality(quality),
                       ),
                     ),
                     _SettingsSwitchTile(
@@ -215,7 +181,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         'settings-wifi-only-switch',
                       ),
                       title: '仅 Wi-Fi 下载',
-                      subtitle: '移动网络下等待连接 Wi-Fi 后再下载',
+                      subtitle: '关闭时允许在移动网络下继续离线下载',
                       value: preferences.wifiOnlyDownloads,
                       onChanged: (value) =>
                           unawaited(prefsRepo.setWifiOnlyDownloads(value)),
@@ -225,6 +191,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       value: isCupertino
                           ? '文件 App → 四川观察 → SCTV'
                           : 'Movies/SCTV',
+                      isCupertino: isCupertino,
                     ),
                   ],
                 ),
@@ -321,7 +288,6 @@ class _SettingsSectionGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
     final radius = BorderRadius.circular(isCupertino ? 12 : 16);
 
@@ -330,16 +296,18 @@ class _SettingsSectionGroup extends StatelessWidget {
       children: <Widget>[
         Padding(
           padding: EdgeInsets.only(
-            left: isCupertino ? 14 : 4,
-            bottom: 8,
+            left: isCupertino ? 12 : 4,
+            bottom: 10,
           ),
-          child: Text(
-            title,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          child: isCupertino
+              ? Text(
+                  title,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              : SctvSectionHeader(title: title),
         ),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -370,17 +338,150 @@ class _SettingsSectionGroup extends StatelessWidget {
   }
 }
 
-class _SettingsValueTile extends StatelessWidget {
-  const _SettingsValueTile({
-    required this.title,
+final class _SegmentOption<T> {
+  const _SegmentOption({
     required this.value,
+    required this.label,
+  });
+
+  final T value;
+  final String label;
+}
+
+class _SettingsSegmentedTile<T extends Object> extends StatelessWidget {
+  const _SettingsSegmentedTile({
+    required this.title,
     required this.isCupertino,
-    required this.onTap,
+    required this.value,
+    required this.options,
+    required this.onChanged,
   });
 
   final String title;
-  final String value;
   final bool isCupertino;
+  final T value;
+  final List<_SegmentOption<T>> options;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: isCupertino
+                ? CupertinoSlidingSegmentedControl<T>(
+                    groupValue: value,
+                    onValueChanged: (selected) {
+                      if (selected != null) {
+                        onChanged(selected);
+                      }
+                    },
+                    children: <T, Widget>{
+                      for (final option in options)
+                        option.value: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(option.label),
+                        ),
+                    },
+                  )
+                : SegmentedButton<T>(
+                    showSelectedIcon: true,
+                    segments: options
+                        .map(
+                          (option) => ButtonSegment<T>(
+                            value: option.value,
+                            label: Text(option.label),
+                          ),
+                        )
+                        .toList(growable: false),
+                    selected: <T>{value},
+                    onSelectionChanged: (selection) {
+                      if (selection.isNotEmpty) {
+                        onChanged(selection.first);
+                      }
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSpeedPillsTile extends StatelessWidget {
+  const _SettingsSpeedPillsTile({
+    required this.title,
+    required this.selectedSpeed,
+    required this.speedOptions,
+    required this.onSelected,
+  });
+
+  final String title;
+  final double selectedSpeed;
+  final List<double> speedOptions;
+  final ValueChanged<double> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              for (var i = 0; i < speedOptions.length; i++) ...<Widget>[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _SpeedPillButton(
+                    label: _formatSpeed(speedOptions[i]),
+                    selected: (speedOptions[i] - selectedSpeed).abs() < 0.01,
+                    onTap: () => onSelected(speedOptions[i]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpeedPillButton extends StatelessWidget {
+  const _SpeedPillButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
@@ -390,34 +491,36 @@ class _SettingsValueTile extends StatelessWidget {
 
     return AdaptivePressCard(
       onTap: onTap,
-      borderRadius: BorderRadius.zero,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: <Widget>[
-          Expanded(
+      borderRadius: BorderRadius.circular(10),
+      color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected
+                ? Colors.transparent
+                : colorScheme.outlineVariant,
+            width: 1,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Center(
             child: Text(
-              title,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w500,
+              label,
+              maxLines: 1,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? colorScheme.onSecondaryContainer
+                    : colorScheme.onSurface,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Icon(
-            isCupertino
-                ? CupertinoIcons.chevron_right
-                : Icons.chevron_right_rounded,
-            size: 18,
-            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -443,37 +546,40 @@ class _SettingsSwitchTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          AdaptiveSwitch(
-            key: switchKey,
-            value: value,
-            onChanged: onChanged,
-          ),
-        ],
+            const SizedBox(width: 12),
+            AdaptiveSwitch(
+              key: switchKey,
+              value: value,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -483,10 +589,12 @@ class _SettingsInfoTile extends StatelessWidget {
   const _SettingsInfoTile({
     required this.title,
     required this.value,
+    required this.isCupertino,
   });
 
   final String title;
   final String value;
+  final bool isCupertino;
 
   @override
   Widget build(BuildContext context) {
@@ -496,24 +604,33 @@ class _SettingsInfoTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            title,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w500,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 13,
-              ),
-            ),
+          const SizedBox(width: 12),
+          Icon(
+            isCupertino ? CupertinoIcons.folder : Icons.folder_outlined,
+            size: 20,
+            color: colorScheme.onSurfaceVariant,
           ),
         ],
       ),
@@ -544,7 +661,7 @@ class _SettingsActionTile extends StatelessWidget {
     return AdaptivePressCard(
       onTap: isBusy ? null : onTap,
       borderRadius: BorderRadius.zero,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         children: <Widget>[
           Expanded(
@@ -553,7 +670,7 @@ class _SettingsActionTile extends StatelessWidget {
               children: <Widget>[
                 Text(
                   title,
-                  style: theme.textTheme.bodyMedium?.copyWith(
+                  style: theme.textTheme.titleSmall?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w600,
                   ),
@@ -583,87 +700,6 @@ class _SettingsActionTile extends StatelessWidget {
     );
   }
 }
-
-final class _PickerOption<T> {
-  const _PickerOption({
-    required this.value,
-    required this.label,
-  });
-
-  final T value;
-  final String label;
-}
-
-Future<T?> _showOptionPicker<T>({
-  required BuildContext context,
-  required String title,
-  required T currentValue,
-  required List<_PickerOption<T>> options,
-}) {
-  if (isCupertinoPlatform(context)) {
-    return showCupertinoModalPopup<T>(
-      context: context,
-      builder: (sheetContext) => CupertinoActionSheet(
-        title: Text(title),
-        actions: options
-            .map(
-              (option) => CupertinoActionSheetAction(
-                isDefaultAction: option.value == currentValue,
-                onPressed: () => Navigator.of(sheetContext).pop(option.value),
-                child: Text(option.label),
-              ),
-            )
-            .toList(growable: false),
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.of(sheetContext).pop(),
-          child: const Text('取消'),
-        ),
-      ),
-    );
-  }
-
-  final colorScheme = Theme.of(context).colorScheme;
-  return showAdaptiveModalSheet<T>(
-    context,
-    title: title,
-    builder: (sheetContext) => ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.only(bottom: 12),
-      children: options
-          .map(
-            (option) => ListTile(
-              title: Text(
-                option.label,
-                style: TextStyle(
-                  fontWeight: option.value == currentValue
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                  color: option.value == currentValue
-                      ? colorScheme.primary
-                      : colorScheme.onSurface,
-                ),
-              ),
-              trailing: option.value == currentValue
-                  ? Icon(Icons.check_rounded, color: colorScheme.primary)
-                  : null,
-              onTap: () => Navigator.of(sheetContext).pop(option.value),
-            ),
-          )
-          .toList(growable: false),
-    ),
-  );
-}
-
-String _themeModeLabel(ThemePreference preference) => switch (preference) {
-      ThemePreference.system => '跟随系统',
-      ThemePreference.light => '浅色',
-      ThemePreference.dark => '深色',
-    };
-
-String _downloadQualityLabel(DownloadQuality quality) => switch (quality) {
-      DownloadQuality.original => '原画优先',
-      DownloadQuality.standard => '标清优先',
-    };
 
 String _formatSpeed(double speed) {
   final rounded = speed.toStringAsFixed(2);
