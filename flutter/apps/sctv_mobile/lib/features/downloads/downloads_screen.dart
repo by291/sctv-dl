@@ -390,7 +390,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
             : Icons.offline_pin_outlined,
         title: '暂无已下载视频',
         message: isCupertino
-            ? '下载完成后可在「文件 → 四川观察 → SCTV」中查看，支持离线播放。'
+            ? '下载完成后可在「文件 → 观察四川 → SCTV」中查看，支持离线播放。'
             : '下载完成后将自动保存至 Movies/SCTV，支持离线播放。',
       );
     }

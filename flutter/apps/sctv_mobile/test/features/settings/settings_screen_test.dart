@@ -84,7 +84,7 @@ void main() {
         expect(find.text('默认倍速'), findsOneWidget);
         expect(find.text('默认下载画质'), findsOneWidget);
         expect(find.text('仅 Wi-Fi 下载'), findsOneWidget);
-        expect(find.text('文件 App → 四川观察 → SCTV'), findsOneWidget);
+        expect(find.text('文件 App → 观察四川 → SCTV'), findsOneWidget);
         expect(find.text('Movies/SCTV'), findsNothing);
       },
     );
@@ -103,7 +103,7 @@ void main() {
         expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
         expect(find.text('跟随壁纸动态取色'), findsOneWidget);
         expect(find.text('Movies/SCTV'), findsOneWidget);
-        expect(find.text('文件 App → 四川观察 → SCTV'), findsNothing);
+        expect(find.text('文件 App → 观察四川 → SCTV'), findsNothing);
 
         // Toggle Android dynamic color.
         await tester.tap(

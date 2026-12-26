@@ -316,7 +316,7 @@ Future<SctvAudioHandler> initSctvAudioHandler() async {
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.sctv.dl.flutter.playback',
       androidNotificationChannelName: '正在播放',
-      androidNotificationChannelDescription: '四川观察视频后台播放与锁屏控制',
+      androidNotificationChannelDescription: '观察四川视频后台播放与锁屏控制',
       androidNotificationIcon: 'mipmap/ic_launcher',
       notificationColor: SctvColors.lightPrimary,
       androidShowNotificationBadge: false,

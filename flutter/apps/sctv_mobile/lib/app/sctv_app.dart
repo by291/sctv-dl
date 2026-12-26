@@ -38,7 +38,7 @@ class SctvApp extends ConsumerWidget {
             defaultTargetPlatform == TargetPlatform.android;
 
         return MaterialApp.router(
-          title: '四川观察',
+          title: '观察四川',
           debugShowCheckedModeBanner: false,
           routerConfig: activeRouter,
           themeMode: themeMode,

@@ -187,7 +187,7 @@ describe('react-router route helpers and AppShell navigation', () => {
 
     // Clicking the brand logo in the header navigates back to `/`.
     const header = screen.getByRole('banner');
-    await user.click(within(header).getByRole('button', { name: '返回四川观察首页' }));
+    await user.click(within(header).getByRole('button', { name: '返回观察四川首页' }));
     expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/$/);
   });
 
@@ -291,7 +291,7 @@ describe('AppHeader', () => {
     await user.click(screen.getByRole('button', { name: /快速搜索/ }));
     expect(onOpenSearch).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: '返回四川观察首页' }));
+    await user.click(screen.getByRole('button', { name: '返回观察四川首页' }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
 
     const savedButton = screen.getByRole('button', { name: '我的收藏' });

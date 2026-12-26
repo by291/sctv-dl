@@ -81,12 +81,12 @@ export function AppHeader({
             type="button"
             className={styles.brand}
             onClick={onGoHome}
-            aria-label="返回四川观察首页"
+            aria-label="返回观察四川首页"
           >
             <span className={styles.brandMark} aria-hidden="true">
               <Play size={15} fill="currentColor" strokeWidth={2.2} />
             </span>
-            <span className={styles.brandTitle}>四川观察</span>
+            <span className={styles.brandTitle}>观察四川</span>
           </button>
         </div>
 

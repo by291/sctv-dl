@@ -189,7 +189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _SettingsInfoTile(
                       title: '存储位置',
                       value: isCupertino
-                          ? '文件 App → 四川观察 → SCTV'
+                          ? '文件 App → 观察四川 → SCTV'
                           : 'Movies/SCTV',
                       isCupertino: isCupertino,
                     ),

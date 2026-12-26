@@ -219,7 +219,7 @@ class DownloadNotifications @Inject constructor(
         const val EXTRA_CONTENT_ID = "com.sctv.dl.core.download.EXTRA_CONTENT_ID"
 
         private const val CHANNEL_NAME = "视频下载"
-        private const val CHANNEL_DESCRIPTION = "SCTV 离线视频下载进度与控制"
+        private const val CHANNEL_DESCRIPTION = "观察四川离线视频下载进度与控制"
 
         private const val REQUEST_CONTENT = 4101
         private const val REQUEST_PAUSE = 4102
