@@ -14,6 +14,16 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface SctvNavKey : NavKey
 
+/**
+ * Transparent base sentinel for the full-screen detail overlay `NavDisplay`.
+ *
+ * Keeping the persistent top-level `NavigationSuiteScaffold` mounted underneath while pushing
+ * `WatchKey` and `SettingsKey` on top of [EmptyDetailKey] avoids tearing down and re-composing
+ * `HomeScreen` on every back navigation, eliminating Frame-1 pop jank and bottom-bar snapping.
+ */
+@Serializable
+internal data object EmptyDetailKey : SctvNavKey
+
 /** Primary discovery wall tab containing spotlight, continue watching, and programme grid. */
 @Serializable
 data object HomeKey : SctvNavKey

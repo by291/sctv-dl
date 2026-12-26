@@ -74,6 +74,7 @@ class PlaybackCoordinator internal constructor(
     private var activeEngine: PlaybackEngine? = null
     private var positionTickerJob: Job? = null
     private var persistTickerJob: Job? = null
+    private var delayedPersistJob: Job? = null
 
     // Tracks explicit quality switches so retryCurrent() honors the user's selected stream.
     private var explicitQualityOverride: DownloadQuality? = null
@@ -497,10 +498,13 @@ class PlaybackCoordinator internal constructor(
     }
 
     /**
-     * Pauses playback cleanly and immediately persists the latest watch-history position.
+     * Pauses playback cleanly and persists the latest watch-history position.
      * Invoked when navigating back from the Watch screen or dismissing PiP via `×`.
+     *
+     * Pass a non-zero [persistDelayMs] when popping Watch so the Room DB write does not trigger
+     * a mid-transition `ContinueWatchingRow` recomposition while the pop animation is running.
      */
-    fun pauseAndPersist() {
+    fun pauseAndPersist(persistDelayMs: Long = 0L) {
         stopTickers()
         val engine = activeEngine
         val snapshotPosition = engine?.currentPositionMs ?: _playbackState.value.positionMs
@@ -516,7 +520,17 @@ class PlaybackCoordinator internal constructor(
             )
         }
 
-        persistProgressNow(overridePositionMs = snapshotPosition)
+        if (persistDelayMs > 0L) {
+            val entry = buildHistoryEntry(overridePositionMs = snapshotPosition) ?: return
+            delayedPersistJob?.cancel()
+            delayedPersistJob = scope.launch {
+                delay(persistDelayMs)
+                watchHistoryRepository.recordProgress(entry)
+            }
+        } else {
+            delayedPersistJob?.cancel()
+            persistProgressNow(overridePositionMs = snapshotPosition)
+        }
     }
 
     /**

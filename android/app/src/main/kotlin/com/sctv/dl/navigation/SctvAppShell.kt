@@ -1,17 +1,21 @@
 package com.sctv.dl.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
@@ -26,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +41,10 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -63,28 +69,11 @@ import kotlinx.serialization.json.Json
 private const val PENDING_OPEN_WATCH_TIMEOUT_MS = 3_000L
 
 /**
- * Navigation 3 `NavEntry.metadata` key marking the three root tab destinations (`HomeKey`,
- * `DownloadsKey`, `HistoryKey`) with their ordered tab index.
- *
- * Navigation 3's default `NavEntry.contentKey` is a stringified representation rather than the
- * typed [SctvNavKey] instance, so transition specs must inspect explicit entry metadata instead
- * of checking `contentKey in SCTV_TOP_LEVEL_KEYS`.
+ * Builds the full-screen detail overlay `NavDisplay` stack by anchoring [EmptyDetailKey] beneath
+ * any pushed detail routes (`WatchKey`, `SettingsKey`) from the active tab.
  */
-internal const val META_TOP_LEVEL_TAB_INDEX = "sctv_top_level_tab_index"
-
-internal fun topLevelTabMetadata(index: Int): Map<String, Any> =
-    mapOf(META_TOP_LEVEL_TAB_INDEX to index)
-
-/**
- * Returns `true` when both [fromEntry] and [toEntry] are top-level tab root entries, ensuring
- * peer tab switches always use a symmetric crossfade rather than directional detail push/pop.
- */
-internal fun isTopLevelTabTransition(
-    fromEntry: NavEntry<SctvNavKey>?,
-    toEntry: NavEntry<SctvNavKey>?,
-): Boolean =
-    fromEntry?.metadata?.containsKey(META_TOP_LEVEL_TAB_INDEX) == true &&
-        toEntry?.metadata?.containsKey(META_TOP_LEVEL_TAB_INDEX) == true
+internal fun SctvBackStackState.toDetailOverlayStack(): List<SctvNavKey> =
+    listOf(EmptyDetailKey) + currentStack.drop(1)
 
 private data class TopLevelDestinationMeta(
     val key: SctvNavKey,
@@ -130,13 +119,13 @@ private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
 /**
  * Adaptive Navigation 3 application shell connecting all six feature modules.
  *
- * Uses [NavigationSuiteScaffold] to swap seamlessly between bottom bar (compact phones) and
- * navigation rail (expanded tablets/foldables) while hiding navigation chrome on `WatchKey`,
- * `SettingsKey`, and Picture-in-Picture mode.
+ * Uses a two-layer structure so full-screen detail routes (`WatchKey`, `SettingsKey`) slide
+ * smoothly over the persistent [NavigationSuiteScaffold] (bottom bar / navigation rail) without
+ * snapping or resizing the navigation chrome during push, pop, or Predictive Back transitions.
  *
- * Each top-level tab runs its own `rememberDecoratedNavEntries` chain so ViewModels, scroll
- * offsets, search state, and tab selections stay preserved across tab switches while popped
- * `WatchKey` and `SettingsKey` entries are disposed promptly.
+ * Each top-level tab keeps its own `rememberDecoratedNavEntries` chain at shell scope so
+ * ViewModels, scroll offsets, and search state stay preserved across tab switches and detail
+ * push/pop cycles, while popped detail entries dispose their `ViewModelStore` promptly.
  */
 @Composable
 fun SctvAppShell(
@@ -148,6 +137,7 @@ fun SctvAppShell(
     onRequestFullscreen: (Boolean) -> Unit,
     onUpdatePipState: (WatchPipState) -> Unit,
     onEnterPip: () -> Unit,
+    onPausePlayback: () -> Unit,
     onEnsureNotificationPermission: () -> Unit,
     onWatchRouteActiveChanged: (Boolean) -> Unit,
     onExitApp: () -> Unit,
@@ -163,9 +153,11 @@ fun SctvAppShell(
         controller.restore(savedState)
     }
 
+    val latestIsInPipMode by rememberUpdatedState(isInPipMode)
     val latestPendingOpenActiveWatch by rememberUpdatedState(pendingOpenActiveWatch)
     val latestOnOpenActiveWatchConsumed by rememberUpdatedState(onOpenActiveWatchConsumed)
     val latestOnWatchRouteActiveChanged by rememberUpdatedState(onWatchRouteActiveChanged)
+    val latestOnPausePlayback by rememberUpdatedState(onPausePlayback)
 
     val updateState: (SctvBackStackState) -> Unit = { next ->
         savedState = next
@@ -180,7 +172,11 @@ fun SctvAppShell(
     }
 
     val handleBack: () -> Unit = {
+        val wasWatchTop = controller.state.currentTopKey is WatchKey
         val popped = controller.pop()
+        if (wasWatchTop && popped) {
+            latestOnPausePlayback()
+        }
         if (popped) {
             navigateByUser(controller.state)
         } else {
@@ -210,7 +206,7 @@ fun SctvAppShell(
         latestOnWatchRouteActiveChanged(isWatchRouteActive)
     }
 
-    // NavDisplay handles system back only when the active stack has > 1 entry; map non-Home tab
+    // NavDisplay handles system back only when the outer stack has > 1 entry; map non-Home tab
     // roots back to Home before letting the Activity finish.
     BackHandler(
         enabled = !isInPipMode &&
@@ -220,16 +216,11 @@ fun SctvAppShell(
         handleBack()
     }
 
-    val sharedEntryProvider = remember(
-        isInPipMode,
-        onRequestFullscreen,
-        onUpdatePipState,
-        onEnterPip,
+    val tabEntryProvider = remember(
         onEnsureNotificationPermission,
-        onExitApp,
     ) {
         entryProvider<SctvNavKey> {
-            entry<HomeKey>(metadata = topLevelTabMetadata(0)) {
+            entry<HomeKey> {
                 HomeScreen(
                     onOpenProgramme = { programme ->
                         navigateByUser(controller.push(WatchKey(programmeId = programme.id)))
@@ -274,7 +265,7 @@ fun SctvAppShell(
                 )
             }
 
-            entry<DownloadsKey>(metadata = topLevelTabMetadata(1)) {
+            entry<DownloadsKey> {
                 DownloadsScreen(
                     onOpenOfflineVideo = { task ->
                         navigateByUser(
@@ -291,7 +282,7 @@ fun SctvAppShell(
                 )
             }
 
-            entry<HistoryKey>(metadata = topLevelTabMetadata(2)) {
+            entry<HistoryKey> {
                 HistoryScreen(
                     onResumeEntry = { entry ->
                         navigateByUser(
@@ -306,6 +297,40 @@ fun SctvAppShell(
                     },
                 )
             }
+        }
+    }
+
+    // Keep each top-level tab's SaveableStateHolder + ViewModelStore anchored at shell scope so
+    // switching tabs or pushing/popping detail screens preserves scroll positions and ViewModels.
+    val decoratedTabEntryByKey = mutableMapOf<SctvNavKey, NavEntry<SctvNavKey>>()
+    SCTV_TOP_LEVEL_KEYS.forEach { tab ->
+        key(tab) {
+            val tabBackStack = remember(tab) { listOf(tab) }
+            val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
+            val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<SctvNavKey>()
+            val decorators = remember(saveableDecorator, viewModelDecorator) {
+                listOf(saveableDecorator, viewModelDecorator)
+            }
+            decoratedTabEntryByKey[tab] = rememberDecoratedNavEntries(
+                backStack = tabBackStack,
+                entryDecorators = decorators,
+                entryProvider = tabEntryProvider,
+            ).single()
+        }
+    }
+    val latestDecoratedTabEntries by rememberUpdatedState(decoratedTabEntryByKey.toMap())
+
+    val detailEntryProvider = remember(
+        onRequestFullscreen,
+        onUpdatePipState,
+        onEnterPip,
+        onEnsureNotificationPermission,
+        onExitApp,
+    ) {
+        entryProvider<SctvNavKey> {
+            entry<EmptyDetailKey> {
+                // Transparent sentinel; lets all input and rendering flow to the persistent tab shell.
+            }
 
             entry<WatchKey> { watchKey ->
                 WatchScreen(
@@ -316,7 +341,7 @@ fun SctvAppShell(
                         videoId = watchKey.videoId,
                         offlineContentId = watchKey.offlineContentId,
                     ),
-                    isInPipMode = isInPipMode,
+                    isInPipMode = latestIsInPipMode,
                     onBack = handleBack,
                     onSwitchToOnlineProgramme = { programmeId, dateId, videoId ->
                         navigateByUser(
@@ -343,84 +368,106 @@ fun SctvAppShell(
         }
     }
 
-    // Isolate SaveableStateHolder + ViewModelStore decorators per top-level tab so switching
-    // tabs preserves each tab's state without cross-tab key collisions.
-    val decoratedEntriesByTab = mutableMapOf<SctvNavKey, List<NavEntry<SctvNavKey>>>()
-    SCTV_TOP_LEVEL_KEYS.forEach { tab ->
-        key(tab) {
-            val tabStack = savedState.stackFor(tab)
-            val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
-            val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<SctvNavKey>()
-            val decorators = remember(saveableDecorator, viewModelDecorator) {
-                listOf(saveableDecorator, viewModelDecorator)
+    val detailBackStack = savedState.toDetailOverlayStack()
+    val hasDetailOverlay = detailBackStack.size > 1
+
+    val detailSaveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
+    val detailViewModelDecorator = rememberViewModelStoreNavEntryDecorator<SctvNavKey>()
+    val detailDecorators = remember(detailSaveableDecorator, detailViewModelDecorator) {
+        listOf(detailSaveableDecorator, detailViewModelDecorator)
+    }
+    val detailEntries = rememberDecoratedNavEntries(
+        backStack = detailBackStack,
+        entryDecorators = detailDecorators,
+        entryProvider = detailEntryProvider,
+    )
+
+    val adaptiveLayoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
+        currentWindowAdaptiveInfo(),
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Layer 0: Persistent top-level tab shell stays composed and visible beneath detail
+        // overlays so Pop and edge-swipe Predictive Back immediately reveal Home at locked 60fps.
+        val baseLayerModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = if (isInPipMode) 0f else 1f
             }
-            decoratedEntriesByTab[tab] = rememberDecoratedNavEntries(
-                backStack = tabStack,
-                entryDecorators = decorators,
-                entryProvider = sharedEntryProvider,
+            .then(
+                if (hasDetailOverlay || isInPipMode) {
+                    Modifier.semantics { hideFromAccessibility() }
+                } else {
+                    Modifier
+                },
             )
-        }
-    }
 
-    val activeEntries = decoratedEntriesByTab.getValue(savedState.currentTab)
-    val adaptiveLayoutType = if (savedState.showTopLevelNav && !isInPipMode) {
-        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
-    } else {
-        NavigationSuiteType.None
-    }
-
-    NavigationSuiteScaffold(
-        modifier = modifier,
-        layoutType = adaptiveLayoutType,
-        navigationSuiteItems = {
-            TopLevelDestinations.forEach { destination ->
-                val selected = savedState.currentTab == destination.key
-                item(
-                    selected = selected,
-                    onClick = { navigateByUser(controller.selectTab(destination.key)) },
-                    icon = {
-                        val iconVector = if (selected) {
-                            destination.selectedIcon
-                        } else {
-                            destination.unselectedIcon
-                        }
-                        if (destination.key == DownloadsKey && activeDownloadCount > 0) {
-                            BadgedBox(
-                                badge = {
-                                    Badge {
-                                        Text(
-                                            text = if (activeDownloadCount > 99) {
-                                                "99+"
-                                            } else {
-                                                activeDownloadCount.toString()
-                                            },
-                                        )
-                                    }
-                                },
-                            ) {
+        NavigationSuiteScaffold(
+            modifier = baseLayerModifier,
+            layoutType = adaptiveLayoutType,
+            navigationSuiteItems = {
+                TopLevelDestinations.forEach { destination ->
+                    val selected = savedState.currentTab == destination.key
+                    item(
+                        selected = selected,
+                        onClick = { navigateByUser(controller.selectTab(destination.key)) },
+                        icon = {
+                            val iconVector = if (selected) {
+                                destination.selectedIcon
+                            } else {
+                                destination.unselectedIcon
+                            }
+                            if (destination.key == DownloadsKey && activeDownloadCount > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge {
+                                            Text(
+                                                text = if (activeDownloadCount > 99) {
+                                                    "99+"
+                                                } else {
+                                                    activeDownloadCount.toString()
+                                                },
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = iconVector,
+                                        contentDescription = destination.label,
+                                    )
+                                }
+                            } else {
                                 Icon(
                                     imageVector = iconVector,
                                     contentDescription = destination.label,
                                 )
                             }
-                        } else {
-                            Icon(
-                                imageVector = iconVector,
-                                contentDescription = destination.label,
-                            )
-                        }
-                    },
-                    label = { Text(text = destination.label) },
-                )
+                        },
+                        label = { Text(text = destination.label) },
+                    )
+                }
+            },
+        ) {
+            // Peer top-level tabs switch with a clean Material 3 crossfade while keeping
+            // the bottom bar / navigation rail completely stationary.
+            AnimatedContent(
+                targetState = savedState.currentTab,
+                transitionSpec = { sctvTopLevelCrossfade() },
+                label = "sctv_top_level_tab_crossfade",
+            ) { tab ->
+                latestDecoratedTabEntries.getValue(tab).Content()
             }
-        },
-    ) {
+        }
+
+        // Layer 1: Full-screen detail overlay NavDisplay (WatchKey, SettingsKey) sliding cleanly
+        // over the persistent tab shell with native pop and Predictive Back support.
         NavDisplay(
-            entries = activeEntries,
+            entries = detailEntries,
             onBack = handleBack,
             transitionSpec = { sctvForwardTransition() },
             popTransitionSpec = { sctvPopTransition() },
             predictivePopTransitionSpec = { swipeEdge -> sctvPredictivePopTransition(swipeEdge) },
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
@@ -433,58 +480,60 @@ private fun sctvTopLevelCrossfade(): ContentTransform =
         fadeOut(animationSpec = tween(durationMillis = 120))
 
 /**
- * Restrained, zero-bounce navigation transitions:
- * - Top-level tab switches use a clean `150ms` crossfade with no lateral slide or scaling.
- * - Detail pushes (`WatchKey`, `SettingsKey`) use a subtle `8%` horizontal glide + fade.
+ * Crisp native detail push transition: the incoming detail screen (`WatchKey`, `SettingsKey`)
+ * glides in cleanly on top (`zIndex = stackDepth`) over the persistent top-level shell.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
-    val fromEntry = initialState.entries.lastOrNull()
-    val toEntry = targetState.entries.lastOrNull()
-
-    if (isTopLevelTabTransition(fromEntry, toEntry)) {
-        return sctvTopLevelCrossfade()
-    }
-
-    val slideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
-    return (slideInHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.08f).toInt() } +
-        fadeIn(animationSpec = tween(durationMillis = 180))) togetherWith
-        fadeOut(animationSpec = tween(durationMillis = 150))
+    val slideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
+    return ContentTransform(
+        targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth ->
+            (fullWidth * 0.24f).toInt()
+        } + fadeIn(animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)),
+        initialContentExit = fadeOut(
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        ),
+        targetContentZIndex = targetState.entries.size.toFloat(),
+    )
 }
 
 /**
- * Crisp reverse pop transition returning smoothly from detail screens back to the originating tab,
- * while keeping top-level root returns (e.g. Back from a secondary tab to Home) as a clean fade.
+ * Crisp reverse detail pop transition: keeps the exiting detail screen drawn ON TOP
+ * (`initial zIndex > target zIndex`) as it glides cleanly to the right, revealing the already-laid
+ * out top-level shell and bottom bar instantaneously with zero double-exposure ghosting.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
-    val fromEntry = initialState.entries.lastOrNull()
-    val toEntry = targetState.entries.lastOrNull()
-
-    if (isTopLevelTabTransition(fromEntry, toEntry)) {
-        return sctvTopLevelCrossfade()
-    }
-
-    val slideSpec = tween<IntOffset>(durationMillis = 190, easing = FastOutSlowInEasing)
-    return fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
-        (slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> (fullWidth * 0.08f).toInt() } +
-            fadeOut(animationSpec = tween(durationMillis = 160)))
+    val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+    return ContentTransform(
+        targetContentEnter = fadeIn(
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        ),
+        initialContentExit = slideOutHorizontally(animationSpec = slideSpec) { fullWidth ->
+            (fullWidth * 0.28f).toInt()
+        } + fadeOut(animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing)),
+        targetContentZIndex = targetState.entries.size.toFloat(),
+    )
 }
 
 /**
- * Subtle finger-tracking Predictive Back transition matching Android system apps without
- * aggressive zoom or overshoot.
+ * Finger-tracking Predictive Back transition keeping the exiting detail screen on top
+ * (`initial zIndex > target zIndex`) as it scales and slides away to reveal the underlying tab.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopTransition(
     swipeEdge: Int,
 ): ContentTransform {
     val directionSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
-    return (scaleIn(
-        initialScale = 0.97f,
-        animationSpec = tween(durationMillis = 190),
-    ) + fadeIn(animationSpec = tween(durationMillis = 160))) togetherWith
-        (slideOutHorizontally(animationSpec = tween(durationMillis = 190)) { fullWidth ->
-            directionSign * (fullWidth * 0.05f).toInt()
+    return ContentTransform(
+        targetContentEnter = fadeIn(
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        ),
+        initialContentExit = slideOutHorizontally(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ) { fullWidth ->
+            directionSign * (fullWidth * 0.14f).toInt()
         } + scaleOut(
-            targetScale = 0.94f,
-            animationSpec = tween(durationMillis = 190),
-        ) + fadeOut(animationSpec = tween(durationMillis = 170)))
+            targetScale = 0.92f,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ) + fadeOut(animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing)),
+        targetContentZIndex = targetState.entries.size.toFloat(),
+    )
 }

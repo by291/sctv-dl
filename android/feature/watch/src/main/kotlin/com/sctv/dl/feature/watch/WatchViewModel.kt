@@ -124,7 +124,7 @@ private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackContro
 
         override suspend fun retryCurrent() = this@asWatchPlaybackController.retryCurrent()
 
-        override fun pauseAndPersist() = this@asWatchPlaybackController.pauseAndPersist()
+        override fun pauseAndPersist() = this@asWatchPlaybackController.pauseAndPersist(persistDelayMs = 300L)
 
         override fun clearResumedNotice() = this@asWatchPlaybackController.clearResumedNotice()
 

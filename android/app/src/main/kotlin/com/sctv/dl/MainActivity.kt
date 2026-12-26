@@ -11,14 +11,12 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -145,31 +144,23 @@ class MainActivity : ComponentActivity() {
             }
 
             // Watch renders a dark cinema stage behind the status bar even in light appearance mode.
+            // Flip only the status/nav bar appearance bits via WindowInsetsControllerCompat instead
+            // of re-running enableEdgeToEdge() on every Watch enter/exit transition.
             LaunchedEffect(darkTheme, isWatchRouteActive) {
-                val statusBarStyle = if (darkTheme || isWatchRouteActive) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                }
-                val navigationBarStyle = if (darkTheme) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                }
-                enableEdgeToEdge(
-                    statusBarStyle = statusBarStyle,
-                    navigationBarStyle = navigationBarStyle,
-                )
+                val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+                insetsController.isAppearanceLightStatusBars = !darkTheme && !isWatchRouteActive
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
             }
 
             // Keep PiP Play/Pause icon and Next action visibility live-updated while on Watch or in PiP.
+            // Teardown on Watch exit is handled once after exit animation finishes via onPipStateReported.
             LaunchedEffect(
                 playbackSummary.isPlaying,
                 playbackSummary.hasNext,
                 isWatchRouteActive,
                 isInPipMode,
             ) {
-                if (isWatchRouteActive || isInPipMode || latestPipState.isAutoPipEnabled) {
+                if (isWatchRouteActive || isInPipMode) {
                     updatePipParams(
                         pipState = latestPipState,
                         isPlaying = playbackSummary.isPlaying,
@@ -191,6 +182,9 @@ class MainActivity : ComponentActivity() {
                     onRequestFullscreen = ::requestFullscreen,
                     onUpdatePipState = ::onPipStateReported,
                     onEnterPip = ::enterPipMode,
+                    onPausePlayback = {
+                        playbackCoordinator.pauseAndPersist(persistDelayMs = 300L)
+                    },
                     onEnsureNotificationPermission = ::ensureNotificationPermission,
                     onWatchRouteActiveChanged = { active -> isWatchRouteActive = active },
                     onExitApp = ::finish,

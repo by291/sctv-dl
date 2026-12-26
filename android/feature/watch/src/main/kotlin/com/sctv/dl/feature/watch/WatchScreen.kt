@@ -102,7 +102,7 @@ import com.sctv.dl.feature.watch.components.PlaybackSettingsSheet
 import com.sctv.dl.feature.watch.components.downloadProgressPercent
 
 private val EXPANDED_LAYOUT_MIN_WIDTH = 840.dp
-private const val ENTRY_TRANSITION_SETTLE_MS = 230L
+private const val ENTRY_TRANSITION_SETTLE_MS = 280L
 private const val PIP_BOUNDS_DEBOUNCE_MS = 250L
 
 /**
@@ -257,7 +257,12 @@ fun WatchScreen(
         onRequestFullscreen(next)
     }
 
-    BackHandler(enabled = !isInPipMode) {
+    // Intercept Back only for in-screen modes (fullscreen, drawer, batch selection) so normal
+    // portrait Back and edge-swipe Predictive Back flow directly to NavDisplay's pop transition.
+    BackHandler(
+        enabled = !isInPipMode &&
+            (isFullscreen || uiState.isEpisodesDrawerOpen || uiState.isBatchMode),
+    ) {
         when {
             isFullscreen -> {
                 isFullscreen = false
@@ -266,7 +271,6 @@ fun WatchScreen(
 
             uiState.isEpisodesDrawerOpen -> viewModel.closeEpisodesDrawer()
             uiState.isBatchMode -> viewModel.exitBatchMode()
-            else -> exitWatch()
         }
     }
 

@@ -1,6 +1,5 @@
 package com.sctv.dl.navigation
 
-import androidx.navigation3.runtime.NavEntry
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.WatchHistoryEntry
@@ -309,37 +308,28 @@ class SctvBackStackTest {
     }
 
     @Test
-    fun topLevelTabTransitionDetectionMatchesTabEntriesAndExcludesDetailRoutes() {
-        val homeEntry = NavEntry<SctvNavKey>(
-            key = HomeKey,
-            metadata = topLevelTabMetadata(0),
-        ) {}
-        val downloadsEntry = NavEntry<SctvNavKey>(
-            key = DownloadsKey,
-            metadata = topLevelTabMetadata(1),
-        ) {}
-        val historyEntry = NavEntry<SctvNavKey>(
-            key = HistoryKey,
-            metadata = topLevelTabMetadata(2),
-        ) {}
-        val watchEntry = NavEntry<SctvNavKey>(
-            key = WatchKey(programmeId = "prog-1"),
-        ) {}
-        val settingsEntry = NavEntry<SctvNavKey>(
-            key = SettingsKey,
-        ) {}
+    fun detailOverlayStackAnchorsEmptySentinelBeneathDetailRoutes() {
+        val controller = SctvBackStackController()
 
-        // Nav3's default contentKey is a stringified key rather than the SctvNavKey instance;
-        // metadata-based detection must recognize every pair of top-level tabs reliably.
-        assertTrue(isTopLevelTabTransition(homeEntry, downloadsEntry))
-        assertTrue(isTopLevelTabTransition(downloadsEntry, historyEntry))
-        assertTrue(isTopLevelTabTransition(historyEntry, homeEntry))
+        // All three top-level tabs leave the overlay stack at the transparent EmptyDetailKey.
+        assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
 
-        // Pushing or popping detail routes must never be treated as a top-level tab switch.
-        assertFalse(isTopLevelTabTransition(homeEntry, watchEntry))
-        assertFalse(isTopLevelTabTransition(watchEntry, homeEntry))
-        assertFalse(isTopLevelTabTransition(homeEntry, settingsEntry))
-        assertFalse(isTopLevelTabTransition(settingsEntry, homeEntry))
-        assertFalse(isTopLevelTabTransition(null, homeEntry))
+        controller.selectTab(DownloadsKey)
+        assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
+
+        controller.selectTab(HistoryKey)
+        assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
+
+        // Pushing detail routes places them directly on top of EmptyDetailKey for full-screen
+        // push, pop, and Predictive Back transitions over the persistent tab shell.
+        val watchKey = WatchKey(programmeId = "prog-1", dateId = "date-1", videoId = "vid-1")
+        controller.push(watchKey)
+        assertEquals(listOf(EmptyDetailKey, watchKey), controller.state.toDetailOverlayStack())
+
+        controller.pop()
+        assertEquals(listOf(EmptyDetailKey), controller.state.toDetailOverlayStack())
+
+        controller.push(SettingsKey)
+        assertEquals(listOf(EmptyDetailKey, SettingsKey), controller.state.toDetailOverlayStack())
     }
 }
