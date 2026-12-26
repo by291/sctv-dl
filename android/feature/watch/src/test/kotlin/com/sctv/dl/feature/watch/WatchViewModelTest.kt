@@ -767,6 +767,7 @@ class WatchViewModelTest {
         mediaSourceResolver = mediaSourceResolver,
         downloadManager = downloadManager,
         playbackController = playbackController,
+        computationDispatcher = testDispatcher,
     )
 
     private fun clip(id: String, title: String, playable: Boolean) = ProgrammeContent(

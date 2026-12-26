@@ -21,6 +21,8 @@ import com.sctv.dl.core.player.PlaybackQueueItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Navigation arguments accepted by [WatchScreen].
@@ -264,6 +267,7 @@ class WatchViewModel internal constructor(
     private val playbackController: WatchPlaybackController,
     /** Live in-process Media3 player exposed to `SctvVideoPlayer`. */
     val playerFlow: StateFlow<Player?> = MutableStateFlow(null),
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     @Inject
@@ -284,6 +288,7 @@ class WatchViewModel internal constructor(
         downloadManager = downloadManager,
         playbackController = playbackCoordinator.asWatchPlaybackController(),
         playerFlow = playbackCoordinator.playerFlow,
+        computationDispatcher = Dispatchers.Default,
     )
 
     private val localState = MutableStateFlow(LocalWatchState())
@@ -1007,7 +1012,11 @@ class WatchViewModel internal constructor(
                 return@launch
             }
 
-            val index = BroadcastDateIndex.from(rawDates)
+            // Build the 10-year (3,400+ row) broadcast date index off the main thread so cache
+            // hits never stall the Watch screen's entry transition animation.
+            val index = withContext(computationDispatcher) {
+                BroadcastDateIndex.from(rawDates)
+            }
             if (index.entries.isEmpty()) {
                 localState.update { state ->
                     state.copy(

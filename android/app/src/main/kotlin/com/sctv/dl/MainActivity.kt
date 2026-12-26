@@ -12,6 +12,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -38,11 +40,27 @@ import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.player.EXTRA_OPEN_ACTIVE_WATCH
 import com.sctv.dl.core.player.PlaybackCoordinator
+import com.sctv.dl.core.player.PlaybackQueueItem
 import com.sctv.dl.feature.watch.WatchPipState
 import com.sctv.dl.navigation.SctvAppShell
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private data class MainPlaybackSummary(
+    val currentItem: PlaybackQueueItem? = null,
+    val isPlaying: Boolean = false,
+    val hasNext: Boolean = false,
+)
+
+private data class PipParamsSignature(
+    val isAutoPipEnabled: Boolean,
+    val videoSourceRect: Rect?,
+    val isPlaying: Boolean,
+    val hasNext: Boolean,
+)
 
 /**
  * Single-activity host managing splash screen handoff, edge-to-edge system bar polarity,
@@ -64,7 +82,8 @@ class MainActivity : ComponentActivity() {
     private var isInPipMode by mutableStateOf(false)
     private var pendingOpenActiveWatch by mutableStateOf(false)
     private var isWatchRouteActive by mutableStateOf(false)
-    private var latestPipState by mutableStateOf(WatchPipState(isAutoPipEnabled = false))
+    private var latestPipState = WatchPipState(isAutoPipEnabled = false)
+    private var lastAppliedPipSignature: PipParamsSignature? = null
     private var isPipReceiverRegistered = false
 
     private val pipActionReceiver = object : BroadcastReceiver() {
@@ -101,7 +120,22 @@ class MainActivity : ComponentActivity() {
             )
             val activeDownloadCount by downloadRepository.observeActiveCount()
                 .collectAsStateWithLifecycle(initialValue = 0)
-            val playbackState by playbackCoordinator.playbackState.collectAsStateWithLifecycle()
+            // Observe only low-frequency playback fields so 250ms position ticks never recompose
+            // the root theme or Navigation 3 shell.
+            val playbackSummaryFlow = remember(playbackCoordinator) {
+                playbackCoordinator.playbackState
+                    .map { state ->
+                        MainPlaybackSummary(
+                            currentItem = state.currentItem,
+                            isPlaying = state.isPlaying,
+                            hasNext = state.hasNext,
+                        )
+                    }
+                    .distinctUntilChanged()
+            }
+            val playbackSummary by playbackSummaryFlow.collectAsStateWithLifecycle(
+                initialValue = MainPlaybackSummary(),
+            )
 
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (preferences.themeMode) {
@@ -130,17 +164,16 @@ class MainActivity : ComponentActivity() {
 
             // Keep PiP Play/Pause icon and Next action visibility live-updated while on Watch or in PiP.
             LaunchedEffect(
-                latestPipState,
-                playbackState.isPlaying,
-                playbackState.hasNext,
+                playbackSummary.isPlaying,
+                playbackSummary.hasNext,
                 isWatchRouteActive,
                 isInPipMode,
             ) {
                 if (isWatchRouteActive || isInPipMode || latestPipState.isAutoPipEnabled) {
                     updatePipParams(
                         pipState = latestPipState,
-                        isPlaying = playbackState.isPlaying,
-                        hasNext = playbackState.hasNext,
+                        isPlaying = playbackSummary.isPlaying,
+                        hasNext = playbackSummary.hasNext,
                     )
                 }
             }
@@ -151,7 +184,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 SctvAppShell(
                     activeDownloadCount = activeDownloadCount,
-                    activePlaybackItem = playbackState.currentItem,
+                    activePlaybackItem = playbackSummary.currentItem,
                     pendingOpenActiveWatch = pendingOpenActiveWatch,
                     onOpenActiveWatchConsumed = { pendingOpenActiveWatch = false },
                     isInPipMode = isInPipMode,
@@ -317,6 +350,16 @@ class MainActivity : ComponentActivity() {
         isPlaying: Boolean,
         hasNext: Boolean,
     ) {
+        val signature = PipParamsSignature(
+            isAutoPipEnabled = pipState.isAutoPipEnabled,
+            videoSourceRect = pipState.videoSourceRect?.let(::Rect),
+            isPlaying = isPlaying,
+            hasNext = hasNext,
+        )
+        if (signature == lastAppliedPipSignature) {
+            return
+        }
+
         val params = buildPipParams(
             pipState = pipState,
             isPlaying = isPlaying,
@@ -325,6 +368,7 @@ class MainActivity : ComponentActivity() {
 
         try {
             setPictureInPictureParams(params)
+            lastAppliedPipSignature = signature
         } catch (_: IllegalStateException) {
             // Ignore when the window cannot update PiP params in its current lifecycle state.
         } catch (_: UnsupportedOperationException) {

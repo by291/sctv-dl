@@ -66,6 +66,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +102,8 @@ import com.sctv.dl.feature.watch.components.PlaybackSettingsSheet
 import com.sctv.dl.feature.watch.components.downloadProgressPercent
 
 private val EXPANDED_LAYOUT_MIN_WIDTH = 840.dp
+private const val ENTRY_TRANSITION_SETTLE_MS = 230L
+private const val PIP_BOUNDS_DEBOUNCE_MS = 250L
 
 /**
  * Adaptive native Watch screen supporting portrait single-column, expanded 2-pane tablet/foldable
@@ -124,11 +129,20 @@ fun WatchScreen(
     val player by viewModel.playerFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
-    var videoSourceRect by remember { mutableStateOf<Rect?>(null) }
+    var isEntryTransitionSettled by rememberSaveable { mutableStateOf(false) }
+    val videoSourceRectFlow = remember { MutableStateFlow<Rect?>(null) }
 
     val latestOnUpdatePipState by rememberUpdatedState(onUpdatePipState)
     val latestOnRequestFullscreen by rememberUpdatedState(onRequestFullscreen)
     val latestIsFullscreen by rememberUpdatedState(isFullscreen)
+
+    // Defer TextureView inflation until the 220ms entry glide settles so Frame 1 stays jank-free.
+    LaunchedEffect(Unit) {
+        if (!isEntryTransitionSettled) {
+            delay(ENTRY_TRANSITION_SETTLE_MS)
+            isEntryTransitionSettled = true
+        }
+    }
 
     // Subscribe before bindArgs so buffered snackbars from synchronous cache hits render immediately.
     LaunchedEffect(viewModel) {
@@ -168,36 +182,54 @@ fun WatchScreen(
         }
     }
 
-    // Hide system bars immersively in landscape fullscreen or PiP, and restore cleanly on exit.
-    DisposableEffect(context, isFullscreen, isInPipMode) {
+    // Hide system bars immersively only in landscape fullscreen or PiP, avoiding redundant
+    // WindowInsetsController dispatches during normal portrait entry transitions.
+    val shouldHideSystemBars = isFullscreen || isInPipMode
+    DisposableEffect(context, shouldHideSystemBars) {
+        if (!shouldHideSystemBars) {
+            return@DisposableEffect onDispose {}
+        }
+
         val activity = context.findActivity()
         val controller = activity?.window?.let { window ->
             WindowInsetsControllerCompat(window, window.decorView)
         }
-        if (isFullscreen || isInPipMode) {
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-        }
+        controller?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
 
         onDispose {
-            if (isFullscreen && activity?.isChangingConfigurations != true) {
+            if (activity?.isChangingConfigurations != true) {
                 controller?.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
 
-    // Report auto-PiP eligibility and player window rect to MainActivity.
+    // Report auto-PiP eligibility immediately when playback state flips, while debouncing
+    // player window bounds so entry/exit horizontal slide transitions never spam PiP IPCs.
     val isAutoPipEnabled = uiState.playbackState.isPlaying && uiState.playbackState.currentItem != null
-    LaunchedEffect(isAutoPipEnabled, videoSourceRect) {
-        latestOnUpdatePipState(
-            WatchPipState(
-                isAutoPipEnabled = isAutoPipEnabled,
-                videoSourceRect = videoSourceRect,
-            ),
-        )
+    val latestIsAutoPipEnabled by rememberUpdatedState(isAutoPipEnabled)
+    LaunchedEffect(isAutoPipEnabled) {
+        if (isEntryTransitionSettled || isAutoPipEnabled) {
+            latestOnUpdatePipState(
+                WatchPipState(
+                    isAutoPipEnabled = isAutoPipEnabled,
+                    videoSourceRect = videoSourceRectFlow.value,
+                ),
+            )
+        }
+    }
+    LaunchedEffect(videoSourceRectFlow) {
+        videoSourceRectFlow.collectLatest { rect ->
+            if (rect == null) return@collectLatest
+            delay(PIP_BOUNDS_DEBOUNCE_MS)
+            latestOnUpdatePipState(
+                WatchPipState(
+                    isAutoPipEnabled = latestIsAutoPipEnabled,
+                    videoSourceRect = rect,
+                ),
+            )
+        }
     }
 
     DisposableEffect(Unit) {
@@ -269,7 +301,7 @@ fun WatchScreen(
         latestOnUpdatePipState(
             WatchPipState(
                 isAutoPipEnabled = uiState.playbackState.currentItem != null,
-                videoSourceRect = videoSourceRect,
+                videoSourceRect = videoSourceRectFlow.value,
             ),
         )
         onEnterPip()
@@ -283,8 +315,8 @@ fun WatchScreen(
             bounds.right.toInt(),
             bounds.bottom.toInt(),
         )
-        if (!rect.isEmpty && rect != videoSourceRect) {
-            videoSourceRect = rect
+        if (!rect.isEmpty && rect != videoSourceRectFlow.value) {
+            videoSourceRectFlow.value = rect
         }
     }
 
@@ -294,6 +326,7 @@ fun WatchScreen(
             state = uiState.playbackState,
             isLandscapeFullscreen = isFullscreen,
             isInPipMode = isInPipMode,
+            attachVideoSurface = isEntryTransitionSettled || isInPipMode,
             onBack = exitWatch,
             onToggleFullscreen = toggleFullscreen,
             onEnterPip = triggerEnterPip,

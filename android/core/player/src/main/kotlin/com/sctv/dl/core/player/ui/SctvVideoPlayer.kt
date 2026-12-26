@@ -80,7 +80,7 @@ private const val CONTROLS_AUTO_HIDE_MS = 3_500L
 private val PLAYBACK_SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 /**
- * Cinema-stage video player built on Media3 Compose [PlayerSurface] (`SURFACE_TYPE_SURFACE_VIEW`)
+ * Cinema-stage video player built on Media3 Compose [PlayerSurface] (`SURFACE_TYPE_TEXTURE_VIEW`)
  * with distinct overlays for PiP, portrait, and landscape fullscreen modes.
  *
  * - **PiP (`isInPipMode = true`)**: hides all chrome and gesture handlers so the system window
@@ -110,6 +110,7 @@ fun SctvVideoPlayer(
     onNext: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    attachVideoSurface: Boolean = true,
     onTogglePlayPause: () -> Unit = {
         player?.let { if (it.isPlaying) it.pause() else it.play() }
     },
@@ -191,6 +192,7 @@ fun SctvVideoPlayer(
         VideoSurfaceLayer(
             player = player,
             backdropColor = cinemaStage,
+            attachVideoSurface = attachVideoSurface,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -290,13 +292,14 @@ fun SctvVideoPlayer(
 private fun VideoSurfaceLayer(
     player: Player?,
     backdropColor: Color,
+    attachVideoSurface: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier.background(backdropColor),
         contentAlignment = Alignment.Center,
     ) {
-        if (player != null) {
+        if (player != null && attachVideoSurface) {
             val presentationState = rememberPresentationState(player)
             // Use TextureView instead of SurfaceView so the video surface participates in Compose
             // HWUI compositing (alpha, translation, scale, and Predictive Back) during NavDisplay
