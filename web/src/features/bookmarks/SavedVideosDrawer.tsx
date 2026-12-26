@@ -1,7 +1,7 @@
 import { Dialog } from '@ark-ui/react/dialog';
 import { Portal } from '@ark-ui/react/portal';
 import { Bookmark, Play, Trash2, X } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useSavedVideosStore } from '../../services/storage/saved-videos-store.js';
 import type { SavedVideoEntry } from '../../services/storage/saved-videos-store.js';
@@ -58,6 +58,15 @@ export function SavedVideosDrawer({
   const handleRemove = onRemoveProp ?? storeRemove;
   const handleClear = onClearProp ?? storeClear;
 
+  // Require an explicit two-step confirmation before wiping saved bookmarks.
+  const [confirmingClear, setConfirmingClear] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!open || visibleEntries.length === 0) {
+      setConfirmingClear(false);
+    }
+  }, [open, visibleEntries.length]);
+
   // Index watch history by `contentId` so each saved card can reflect whether
   // the video is already in progress or finished without mutating bookmarks.
   const historyByContentId = useMemo(() => {
@@ -99,18 +108,46 @@ export function SavedVideosDrawer({
               </div>
 
               <div className={styles.headerActions}>
-                {visibleEntries.length > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    pill
-                    leftIcon={<Trash2 size={14} aria-hidden="true" />}
-                    className={styles.clearButton}
-                    onClick={handleClear}
-                  >
-                    清空全部
-                  </Button>
-                )}
+                {visibleEntries.length > 0 &&
+                  (confirmingClear ? (
+                    <div
+                      className={styles.clearConfirmGroup}
+                      role="group"
+                      aria-label="确认清空收藏"
+                    >
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        pill
+                        onClick={() => {
+                          handleClear();
+                          setConfirmingClear(false);
+                        }}
+                      >
+                        确认清空
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        pill
+                        onClick={() => setConfirmingClear(false)}
+                      >
+                        取消
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      pill
+                      leftIcon={<Trash2 size={14} aria-hidden="true" />}
+                      className={styles.clearButton}
+                      onClick={() => setConfirmingClear(true)}
+                    >
+                      清空全部
+                    </Button>
+                  ))}
 
                 <Dialog.CloseTrigger
                   className={styles.closeButton}

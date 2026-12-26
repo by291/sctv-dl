@@ -341,7 +341,14 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   }
                   onClick={handleToggleBookmark}
                 >
-                  {isSaved ? '已收藏' : '收藏'}
+                  <span className={styles.stableLabel}>
+                    <span className={styles.stableLabelText}>
+                      {isSaved ? '已收藏' : '收藏'}
+                    </span>
+                    <span className={styles.stableLabelSizer} aria-hidden="true">
+                      已收藏
+                    </span>
+                  </span>
                 </Button>
 
                 <Button
@@ -358,7 +365,14 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   }
                   onClick={() => void handleCopyPageLink()}
                 >
-                  {linkCopied ? '已复制' : '复制链接'}
+                  <span className={styles.stableLabel}>
+                    <span className={styles.stableLabelText}>
+                      {linkCopied ? '已复制' : '复制链接'}
+                    </span>
+                    <span className={styles.stableLabelSizer} aria-hidden="true">
+                      复制链接
+                    </span>
+                  </span>
                 </Button>
               </div>
             </div>

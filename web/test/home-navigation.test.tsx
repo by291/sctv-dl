@@ -647,7 +647,16 @@ describe('SavedVideosDrawer', () => {
     await user.click(screen.getByRole('button', { name: '取消收藏 专题报道 第二期' }));
     expect(onRemove).toHaveBeenCalledWith('v2');
 
+    // Clearing saved videos requires a two-step inline confirmation.
     await user.click(screen.getByRole('button', { name: '清空全部' }));
+    expect(onClear).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(onClear).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '清空全部' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '清空全部' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 

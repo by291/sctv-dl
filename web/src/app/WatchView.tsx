@@ -16,7 +16,6 @@ import type { CinemaPlayerHandle } from '../features/player/CinemaPlayer.js';
 import type { ActiveWatchContext } from '../features/search/quick-jump-engine.js';
 import { programmeApi } from '../services/api/programme-api.js';
 import { useFavoritesStore } from '../services/storage/favorites-store.js';
-import { useSavedVideosStore } from '../services/storage/saved-videos-store.js';
 import { getErrorMessage } from '../shared/error-utils.js';
 import { StateView } from '../ui/StateView.js';
 import { appToaster } from '../ui/Toaster.js';
@@ -88,7 +87,6 @@ export function WatchView({
 }: WatchViewProps) {
   const pinnedIds = useFavoritesStore((state) => state.ids);
   const togglePin = useFavoritesStore((state) => state.toggle);
-  const toggleSavedVideo = useSavedVideosStore((state) => state.toggle);
   const cancelBatchDownloadRef = useRef<(() => void) | null>(null);
 
   const programmeName = programme?.name ?? `节目 #${programmeId}`;
@@ -158,36 +156,6 @@ export function WatchView({
       handlePlayContent(edition.nextPlayableContent);
     }
   }, [edition.nextPlayableContent, handlePlayContent]);
-
-  const handleToggleBookmark = useCallback(
-    (item: ProgrammeContent) => {
-      if (!item.playable || !edition.resolvedDateId) {
-        return;
-      }
-
-      const nowSaved = toggleSavedVideo({
-        programmeId,
-        programmeName,
-        dateId: edition.resolvedDateId,
-        date: edition.activeDate ?? '',
-        contentId: item.id,
-        title: item.title,
-        coverUrl: item.coverUrl,
-      });
-
-      appToaster.create({
-        type: 'info',
-        title: nowSaved ? '已收藏视频' : '已取消收藏',
-      });
-    },
-    [
-      edition.activeDate,
-      edition.resolvedDateId,
-      programmeId,
-      programmeName,
-      toggleSavedVideo,
-    ],
-  );
 
   const handleDownloadSingle = useCallback(
     (item: ProgrammeContent, filename: string) => {
@@ -369,10 +337,6 @@ export function WatchView({
                     }
                     onRetry={edition.refetchContents}
                     onPlay={handlePlayContent}
-                    onToggleBookmark={
-                      edition.resolvedDateId ? handleToggleBookmark : undefined
-                    }
-                    onDownloadSingle={handleDownloadSingle}
                     onBatchDownload={handleBatchDownload}
                     batchMode={batchMode}
                     onBatchModeChange={onBatchModeChange}

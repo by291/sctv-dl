@@ -10,7 +10,6 @@ import {
   findClosestBroadcastDate,
 } from '../src/features/dates/date-index.js';
 import { DateNavigator } from '../src/features/dates/DateNavigator.js';
-import { useSavedVideosStore } from '../src/services/storage/saved-videos-store.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../src/services/storage/watch-history-store.js';
 
@@ -305,7 +304,6 @@ describe('DateNavigator and HistoricalCalendarPopover', () => {
 describe('EpisodesSection', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    useSavedVideosStore.getState().hydrate();
     useWatchHistoryStore.getState().hydrate();
   });
 
@@ -365,92 +363,30 @@ describe('EpisodesSection', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('renders episode rows without nested buttons and triggers play and single download', async () => {
+  it('renders clean episode rows without nested or hover action buttons and triggers playback', async () => {
     const user = userEvent.setup();
     const onPlay = vi.fn();
-    const onDownloadSingle = vi.fn();
 
     const { container } = render(
       <EpisodesSection
         contents={SAMPLE_CONTENTS}
-        broadcastDate="2026-12-24"
         historyEntries={[]}
         onPlay={onPlay}
-        onDownloadSingle={onDownloadSingle}
       />,
     );
 
     expect(container.querySelectorAll('button button')).toHaveLength(0);
-
-    // Single download icon button sits as a sibling and supplies sanitized filename.
-    await user.click(
-      screen.getByRole('button', { name: `下载 ${SAMPLE_CONTENTS[1]!.title}` }),
-    );
-    expect(onDownloadSingle).toHaveBeenCalledWith(
-      SAMPLE_CONTENTS[1],
-      '2026-12-24_聚焦成渝地区双城经济圈建设新进展.mp4',
-    );
-    expect(onPlay).not.toHaveBeenCalled();
-
-    // Unplayable row has no download button.
     expect(
-      screen.queryByRole('button', { name: `下载 ${SAMPLE_CONTENTS[2]!.title}` }),
+      screen.queryByRole('button', { name: `下载 ${SAMPLE_CONTENTS[1]!.title}` }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: `收藏 ${SAMPLE_CONTENTS[1]!.title}` }),
     ).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', { name: `播放 ${SAMPLE_CONTENTS[1]!.title}` }),
     );
     expect(onPlay).toHaveBeenCalledWith(SAMPLE_CONTENTS[1]);
-  });
-
-  it('renders sibling bookmark action on playable rows, indicates saved rows, and hides actions in batch mode', async () => {
-    const user = userEvent.setup();
-    const onPlay = vi.fn();
-    const onToggleBookmark = vi.fn();
-
-    const { container } = render(
-      <EpisodesSection
-        contents={SAMPLE_CONTENTS}
-        broadcastDate="2026-12-24"
-        historyEntries={[]}
-        savedContentIds={new Set(['c1'])}
-        onPlay={onPlay}
-        onToggleBookmark={onToggleBookmark}
-      />,
-    );
-
-    expect(container.querySelectorAll('button button')).toHaveLength(0);
-
-    // Saved row shows persistent saved indicator and unbookmark button.
-    const savedButton = screen.getByRole('button', {
-      name: `取消收藏 ${SAMPLE_CONTENTS[0]!.title}`,
-    });
-    expect(savedButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('已收藏')).toBeInTheDocument();
-
-    // Unsaved playable row triggers bookmark toggle without starting playback.
-    const saveButton = screen.getByRole('button', {
-      name: `收藏 ${SAMPLE_CONTENTS[1]!.title}`,
-    });
-    expect(saveButton).toHaveAttribute('aria-pressed', 'false');
-    await user.click(saveButton);
-    expect(onToggleBookmark).toHaveBeenCalledWith(SAMPLE_CONTENTS[1]);
-    expect(onPlay).not.toHaveBeenCalled();
-
-    // Unplayable row has no bookmark button.
-    expect(
-      screen.queryByRole('button', {
-        name: `收藏 ${SAMPLE_CONTENTS[2]!.title}`,
-      }),
-    ).not.toBeInTheDocument();
-
-    // Entering batch mode hides inline bookmark/download buttons cleanly.
-    await user.click(screen.getByRole('button', { name: '批量下载' }));
-    expect(
-      screen.queryByRole('button', {
-        name: `收藏 ${SAMPLE_CONTENTS[1]!.title}`,
-      }),
-    ).not.toBeInTheDocument();
   });
 
   it('opens tooltips on keyboard focus and hover for long playable and unplayable titles', async () => {

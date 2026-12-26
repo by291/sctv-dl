@@ -4,7 +4,6 @@ import { Check, Download, Film, Minus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { useSavedVideosStore } from '../../services/storage/saved-videos-store.js';
 import { useWatchHistoryStore } from '../../services/storage/watch-history-store.js';
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { Button } from '../../ui/Button.js';
@@ -38,16 +37,8 @@ export interface EpisodesSectionProps {
   onRetry?: (() => void) | undefined;
   /** Invoked when selecting a playable clip to play. */
   onPlay: (item: ProgrammeContent) => void;
-  /** Invoked when toggling a single clip's bookmark state from the row hover actions. */
-  onToggleBookmark?: ((item: ProgrammeContent) => void) | undefined;
-  /** Invoked when clicking an individual clip's download button. */
-  onDownloadSingle?:
-    | ((item: ProgrammeContent, filename: string) => void)
-    | undefined;
   /** Invoked when confirming a batch download with selected playable items. */
   onBatchDownload?: ((items: ProgrammeContent[]) => void) | undefined;
-  /** Optional saved video IDs override (defaults to `useSavedVideosStore`). */
-  savedContentIds?: ReadonlySet<string> | undefined;
   /** Optional watch history override (defaults to `useWatchHistoryStore`). */
   historyEntries?: readonly WatchHistoryEntry[] | undefined;
   /** Optional controlled batch mode flag. */
@@ -77,10 +68,7 @@ export function EpisodesSection({
   error = null,
   onRetry,
   onPlay,
-  onToggleBookmark,
-  onDownloadSingle,
   onBatchDownload,
-  savedContentIds: savedContentIdsProp,
   historyEntries: historyEntriesProp,
   batchMode: controlledBatchMode,
   onBatchModeChange,
@@ -88,17 +76,8 @@ export function EpisodesSection({
   onSelectedIdsChange,
   className,
 }: EpisodesSectionProps) {
-  const storeSaved = useSavedVideosStore((state) => state.entries);
   const storeHistory = useWatchHistoryStore((state) => state.entries);
   const sourceHistory = historyEntriesProp ?? storeHistory;
-
-  const resolvedSavedIds = useMemo(() => {
-    if (savedContentIdsProp) {
-      return savedContentIdsProp;
-    }
-
-    return new Set(storeSaved.map((entry) => entry.contentId));
-  }, [savedContentIdsProp, storeSaved]);
 
   // Support both uncontrolled (isolated) and controlled (WatchView) batch state.
   const [internalBatchMode, setInternalBatchMode] = useState(false);
@@ -323,16 +302,12 @@ export function EpisodesSection({
               <EpisodeRow
                 key={item.id}
                 item={item}
-                broadcastDate={broadcastDate}
                 isActive={item.id === activeContentId}
                 isSelected={item.playable && selectedIds.has(item.id)}
-                isSaved={resolvedSavedIds.has(item.id)}
                 batchMode={batchMode}
                 historyEntry={historyByContentId.get(item.id)}
                 onPlay={onPlay}
                 onToggleSelection={toggleItemSelection}
-                onToggleBookmark={onToggleBookmark}
-                onDownloadSingle={onDownloadSingle}
               />
             ))}
           </ul>
