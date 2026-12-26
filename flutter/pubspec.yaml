@@ -1,0 +1,9 @@
+name: sctv_workspace
+description: Dart Pub Workspace root for the standalone SCTV Flutter mobile client.
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+workspace:
+  - packages/sctv_domain

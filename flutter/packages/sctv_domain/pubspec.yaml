@@ -1,0 +1,16 @@
+name: sctv_domain
+description: Pure-Dart domain models, validators, archive indexing, and search logic for SCTV mobile.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+resolution: workspace
+
+dependencies:
+  lpinyin: ^2.0.3
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0
