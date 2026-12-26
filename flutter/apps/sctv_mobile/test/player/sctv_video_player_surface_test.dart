@@ -343,6 +343,83 @@ void main() {
         expect(fakeEngine.speedHistory.last, equals(1.0));
       },
     );
+
+    testWidgets(
+      'Important #3: horizontal drag seek stays anchored to drag start position while playback advances',
+      (tester) async {
+        await pumpSurface(
+          tester,
+          isFullscreen: true,
+          size: const Size(844, 390),
+        );
+        final rect = tester.getRect(
+          find.byKey(const ValueKey<String>('player-gesture-layer')),
+        );
+
+        // Start horizontal drag at 00:30, advance live playback to 01:00 mid-drag.
+        final gesture = await tester.startGesture(rect.center);
+        await gesture.moveBy(const Offset(40, 0));
+        await tester.pump();
+
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 60),
+            duration: Duration(minutes: 2),
+            isPipSupported: true,
+          ),
+        );
+        await tester.pump();
+
+        await gesture.moveBy(const Offset(60, 0));
+        await tester.pump();
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // After the initial 40px move crosses touch slop to start the drag,
+        // the subsequent 60px move adds ~8.5s to startPosition (30s -> ~39s)
+        // rather than drifting from the advancing 60s playback position (~69s).
+        expect(fakeEngine.seekHistory.last.inSeconds, inInclusiveRange(35, 45));
+      },
+    );
+
+    testWidgets(
+      'Important #4: portrait top overlay respects top safe-area inset',
+      (tester) async {
+        await pumpSurface(tester, isFullscreen: false);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: SctvTheme.dark(),
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(390, 220),
+                  padding: EdgeInsets.only(top: 44),
+                ),
+                child: Scaffold(
+                  body: SizedBox(
+                    width: 390,
+                    height: 220,
+                    child: SctvVideoPlayerSurface(
+                      isFullscreen: false,
+                      onBack: () {},
+                      onToggleFullscreen: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final backRect = tester.getRect(
+          find.byKey(const ValueKey<String>('player-back-button')),
+        );
+        expect(backRect.top, greaterThanOrEqualTo(48.0));
+      },
+    );
   });
 }
 

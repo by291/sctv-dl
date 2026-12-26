@@ -134,6 +134,7 @@ class _SctvVideoPlayerSurfaceState
   _DragGestureMode _dragMode = _DragGestureMode.none;
   double _dragStartValue = 0.5;
   double _dragDelta = 0.0;
+  Duration _dragStartPosition = Duration.zero;
   Duration? _dragSeekTarget;
   String? _hudText;
   IconData? _hudIcon;
@@ -338,6 +339,7 @@ class _SctvVideoPlayerSurfaceState
     }
     _dragMode = _DragGestureMode.seek;
     _dragDelta = 0.0;
+    _dragStartPosition = state.position;
     _dragSeekTarget = state.position;
   }
 
@@ -358,7 +360,7 @@ class _SctvVideoPlayerSurfaceState
     final maxSeekSpanMs = state.duration.inMilliseconds.clamp(30000, 180000);
     final deltaMs =
         (_dragDelta / width.clamp(200.0, 1200.0) * maxSeekSpanMs).round();
-    final targetMs = (state.position.inMilliseconds + deltaMs)
+    final targetMs = (_dragStartPosition.inMilliseconds + deltaMs)
         .clamp(0, state.duration.inMilliseconds);
     final target = Duration(milliseconds: targetMs);
     _dragSeekTarget = target;
@@ -664,7 +666,7 @@ class _PortraitOverlay extends StatelessWidget {
           ),
         ),
         Positioned(
-          top: topSafe > 0 ? 4 : 6,
+          top: topSafe > 0 ? topSafe + 4 : 6,
           left: 6,
           right: 6,
           child: Row(

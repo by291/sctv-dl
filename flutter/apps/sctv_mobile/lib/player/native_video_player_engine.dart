@@ -7,6 +7,19 @@ import 'package:sctv_domain/sctv_domain.dart';
 
 import 'sctv_video_engine.dart';
 
+/// Normalizes a local video path or URI for native playback.
+///
+/// Preserves Android `content://` URIs and already-encoded `file://` URIs
+/// verbatim while encoding raw filesystem paths via [Uri.file] so Chinese
+/// characters, spaces, `#`, `?`, and `%` remain valid URI components.
+@visibleForTesting
+String resolveLocalMediaUri(String path) {
+  if (path.startsWith('content://') || path.startsWith('file://')) {
+    return path;
+  }
+  return Uri.file(path).toString();
+}
+
 /// Production [SctvVideoEngine] wrapping `better_native_video_player`.
 ///
 /// All imports and calls into `package:better_native_video_player` are isolated
@@ -350,12 +363,7 @@ class NativeVideoPlayerEngine implements SctvVideoEngine {
     Duration? startAt,
   }) async {
     try {
-      // Preserve Android content:// URIs verbatim; otherwise normalize local
-      // filesystem paths to file:// URIs and apply startAt natively via load().
-      final resolvedUri =
-          (path.startsWith('content://') || path.startsWith('file://'))
-              ? path
-              : 'file://$path';
+      final resolvedUri = resolveLocalMediaUri(path);
       await _controller.load(
         url: resolvedUri,
         startAt: startAt,

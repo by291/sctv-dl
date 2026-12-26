@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sctv_data/sctv_data.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_mobile/app/providers.dart';
+import 'package:sctv_mobile/player/native_video_player_engine.dart';
 import 'package:sctv_mobile/player/sctv_audio_handler.dart';
 import 'package:sctv_mobile/player/sctv_playback_controller.dart';
 import 'package:sctv_mobile/player/sctv_playback_state.dart';
@@ -407,6 +408,154 @@ void main() {
       await controller().setTemporarySpeed(null);
       expect(fakeEngine.speedHistory.last, equals(1.25));
     });
+
+    test(
+      'Critical #1: late completed and playing snapshots after stopAndClearSession neither advance queue nor republish media state',
+      () async {
+        prefsRepo.seed(
+          UserPreferences.defaults.copyWith(
+            autoPlay: true,
+            autoPlayNext: true,
+          ),
+        );
+        final items = <SctvPlaybackItem>[
+          _sampleItem(
+            contentId: 'stop-1',
+            videoUrl: 'https://fscgc.scgchc.com/stop1.mp4',
+          ),
+          _sampleItem(
+            contentId: 'stop-2',
+            videoUrl: 'https://fscgc.scgchc.com/stop2.mp4',
+          ),
+        ];
+
+        await controller().loadQueue(items: items, initialIndex: 0);
+        await controller().stopAndClearSession();
+
+        final loadsAfterStop = fakeEngine.loadedNetworks.length;
+        final playsAfterStop = fakeEngine.playCallCount;
+        final statePublishesAfterStop = audioSink.publishStateCallCount;
+        final nowPlayingPublishesAfterStop =
+            audioSink.publishNowPlayingCallCount;
+
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.completed,
+            position: Duration(seconds: 120),
+            duration: Duration(seconds: 120),
+          ),
+        );
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 30),
+            duration: Duration(seconds: 120),
+          ),
+        );
+        await _pumpMicrotasks();
+
+        expect(currentState().currentIndex, equals(0));
+        expect(fakeEngine.loadedNetworks.length, equals(loadsAfterStop));
+        expect(fakeEngine.playCallCount, equals(playsAfterStop));
+        expect(
+          audioSink.publishStateCallCount,
+          equals(statePublishesAfterStop),
+        );
+        expect(
+          audioSink.publishNowPlayingCallCount,
+          equals(nowPlayingPublishesAfterStop),
+        );
+      },
+    );
+
+    test(
+      'Important #1: resolveLocalMediaUri encodes Chinese, spaces, #, ?, % and preserves content:// and file:// URIs',
+      () {
+        const rawPath =
+            '/Documents/SCTV/2026-12-25_阿坝特工程“特”在哪儿 #1?100%.mp4';
+        final encoded = resolveLocalMediaUri(rawPath);
+        expect(encoded, equals(Uri.file(rawPath).toString()));
+        expect(encoded, contains('%20'));
+        expect(encoded, contains('%23'));
+        expect(encoded, contains('%3F'));
+        expect(encoded, contains('%25'));
+
+        const contentUri = 'content://media/external/video/media/42';
+        expect(resolveLocalMediaUri(contentUri), equals(contentUri));
+
+        const encodedFileUri = 'file:///tmp/already%20encoded.mp4';
+        expect(resolveLocalMediaUri(encodedFileUri), equals(encodedFileUri));
+      },
+    );
+
+    test(
+      'Important #5: load-time engine error is not clobbered to playing and missing offline file clears intendedPlaying',
+      () async {
+        final item = _sampleItem(
+          contentId: 'err-load',
+          videoUrl: 'https://fscgc.scgchc.com/err.mp4',
+        );
+        fakeEngine.errorOnNextLoad = '资源失效 (404)';
+
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+
+        expect(currentState().hasError, isTrue);
+        expect(currentState().errorMessage, equals('资源失效 (404)'));
+        expect(fakeEngine.playCallCount, equals(0));
+
+        final missingOffline = SctvPlaybackItem.fromDownload(
+          _completedDownload(
+            contentId: 'missing-off',
+            qualityLabel: '原画',
+            localFilePath: '/Documents/SCTV/missing.mp4',
+          ),
+        );
+        await controller().loadQueue(items: <SctvPlaybackItem>[missingOffline]);
+        expect(currentState().hasError, isTrue);
+
+        // Emitting ready must stay paused because _intendedPlaying was cleared.
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.ready,
+            duration: Duration(minutes: 2),
+          ),
+        );
+        await _pumpMicrotasks();
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+      },
+    );
+
+    test(
+      'Important #2: disposing container while loadQueue awaits repository completes cleanly',
+      () async {
+        final gate = Completer<DownloadTaskRecord?>();
+        downloadRepo.pendingCompletedCompleter = gate;
+
+        final item = _sampleItem(
+          contentId: 'dispose-mid-load',
+          videoUrl: 'https://fscgc.scgchc.com/dispose.mp4',
+        );
+        final loadFuture = controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        await _pumpMicrotasks();
+
+        container.dispose();
+        gate.complete(null);
+        await loadFuture;
+
+        // Re-create container so tearDown disposes cleanly.
+        container = ProviderContainer(
+          overrides: [
+            sctvVideoEngineProvider.overrideWithValue(fakeEngine),
+            sctvMediaSessionSinkProvider.overrideWithValue(audioSink),
+            sctvPlaybackClockProvider.overrideWithValue(() => now),
+            watchHistoryRepositoryProvider.overrideWithValue(historyRepo),
+            downloadRepositoryProvider.overrideWithValue(downloadRepo),
+            preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+          ],
+        );
+        expect(fakeEngine.loadedNetworks, isEmpty);
+      },
+    );
   });
 }
 
@@ -497,6 +646,7 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   int playCallCount = 0;
   int pauseCallCount = 0;
   int pipEnableCallCount = 0;
+  String? errorOnNextLoad;
   bool disposed = false;
 
   void emit(SctvEngineSnapshot snapshot) {
@@ -521,6 +671,16 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
     loadedNetworks.add(
       LoadedNetworkCall(url: url, headers: headers, startAt: startAt),
     );
+    final pendingError = errorOnNextLoad;
+    if (pendingError != null) {
+      errorOnNextLoad = null;
+      emit(
+        SctvEngineSnapshot(
+          phase: SctvEnginePhase.error,
+          errorMessage: pendingError,
+        ),
+      );
+    }
   }
 
   @override
@@ -607,10 +767,17 @@ class _FakeDownloadRepository implements DownloadRepository {
   final Map<String, DownloadTaskRecord> completedById =
       <String, DownloadTaskRecord>{};
   final Map<String, bool> fileExistsById = <String, bool>{};
+  Completer<DownloadTaskRecord?>? pendingCompletedCompleter;
 
   @override
-  Future<DownloadTaskRecord?> getCompletedByContentId(String contentId) async =>
-      completedById[contentId];
+  Future<DownloadTaskRecord?> getCompletedByContentId(String contentId) async {
+    final pending = pendingCompletedCompleter;
+    if (pending != null) {
+      pendingCompletedCompleter = null;
+      return pending.future;
+    }
+    return completedById[contentId];
+  }
 
   @override
   Future<bool> verifyLocalFileExists(DownloadTaskRecord task) async =>
@@ -714,6 +881,8 @@ class _FakePreferencesRepository implements PreferencesRepository {
 
 class _FakeAudioSessionSink implements SctvMediaSessionSink {
   int clearSessionCallCount = 0;
+  int publishNowPlayingCallCount = 0;
+  int publishStateCallCount = 0;
 
   @override
   void attachCallbacks({
@@ -736,7 +905,9 @@ class _FakeAudioSessionSink implements SctvMediaSessionSink {
     required String programmeName,
     String? coverUrl,
     Duration? duration,
-  }) async {}
+  }) async {
+    publishNowPlayingCallCount++;
+  }
 
   @override
   Future<void> publishPlaybackState({
@@ -748,7 +919,9 @@ class _FakeAudioSessionSink implements SctvMediaSessionSink {
     required bool hasNext,
     required bool hasPrevious,
     int? queueIndex,
-  }) async {}
+  }) async {
+    publishStateCallCount++;
+  }
 
   @override
   Future<void> clearSession() async {

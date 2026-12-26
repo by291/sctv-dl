@@ -50,6 +50,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   int _loadGeneration = 0;
   int _completedHandledGeneration = -1;
   bool _hasLoadedCurrentItem = false;
+  bool _sessionStopped = false;
   bool _intendedPlaying = false;
   double _persistedSpeed = 1.0;
   double? _temporarySpeed;
@@ -108,6 +109,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     bool isOfflineQueue = false,
   }) async {
     await _flushHistoryImmediately();
+    if (!ref.mounted) {
+      return;
+    }
 
     final prefs = ref.read(preferencesRepositoryProvider).current;
     _persistedSpeed = prefs.defaultPlaybackSpeed;
@@ -115,7 +119,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
 
     if (items.isEmpty) {
       _loadGeneration++;
+      _completedHandledGeneration = _loadGeneration;
       _hasLoadedCurrentItem = false;
+      _sessionStopped = true;
       _activeItem = null;
       _intendedPlaying = false;
       state = SctvPlaybackState(
@@ -151,6 +157,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       return;
     }
     await _flushHistoryImmediately();
+    if (!ref.mounted) {
+      return;
+    }
     await _loadItemAt(index, forceAutoPlay: null);
   }
 
@@ -175,6 +184,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
     _intendedPlaying = true;
     await engine.play();
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(status: SctvPlaybackStatus.playing, errorMessage: null);
     await _publishMediaState();
   }
@@ -187,10 +199,16 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
     _intendedPlaying = false;
     await engine.pause();
+    if (!ref.mounted) {
+      return;
+    }
     if (state.currentItem != null && state.status != SctvPlaybackStatus.error) {
       state = state.copyWith(status: SctvPlaybackStatus.paused);
     }
     await _flushHistoryImmediately();
+    if (!ref.mounted) {
+      return;
+    }
     await _publishMediaState();
   }
 
@@ -207,6 +225,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _lastKnownPosition = target;
     state = state.copyWith(position: target);
     await engine.seekTo(target);
+    if (!ref.mounted) {
+      return;
+    }
     await _publishMediaState();
   }
 
@@ -222,6 +243,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       resumeHintPosition: null,
     );
     await seekTo(Duration.zero);
+    if (!ref.mounted) {
+      return;
+    }
     if (!state.isPlaying) {
       await play();
     }
@@ -280,14 +304,26 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
         path: verifiedLocalPath,
         startAt: preservePosition > Duration.zero ? preservePosition : null,
       );
-      if (generation != _loadGeneration) {
+      if (!ref.mounted || generation != _loadGeneration) {
         return;
       }
       await engine.setSpeed(_effectiveSpeed);
+      if (!ref.mounted || generation != _loadGeneration) {
+        return;
+      }
+      if (state.hasError) {
+        _intendedPlaying = false;
+        return;
+      }
       _intendedPlaying = shouldResume;
       if (shouldResume) {
         await engine.play();
-        state = state.copyWith(status: SctvPlaybackStatus.playing);
+        if (!ref.mounted || generation != _loadGeneration) {
+          return;
+        }
+        if (!state.hasError) {
+          state = state.copyWith(status: SctvPlaybackStatus.playing);
+        }
       } else {
         state = state.copyWith(status: SctvPlaybackStatus.paused);
       }
@@ -322,15 +358,27 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       headers: buildTrustedRefererHeaders(targetUrl),
       startAt: preservePosition > Duration.zero ? preservePosition : null,
     );
-    if (generation != _loadGeneration) {
+    if (!ref.mounted || generation != _loadGeneration) {
       return;
     }
 
     await engine.setSpeed(_effectiveSpeed);
+    if (!ref.mounted || generation != _loadGeneration) {
+      return;
+    }
+    if (state.hasError) {
+      _intendedPlaying = false;
+      return;
+    }
     _intendedPlaying = shouldResume;
     if (shouldResume) {
       await engine.play();
-      state = state.copyWith(status: SctvPlaybackStatus.playing);
+      if (!ref.mounted || generation != _loadGeneration) {
+        return;
+      }
+      if (!state.hasError) {
+        state = state.copyWith(status: SctvPlaybackStatus.playing);
+      }
     } else {
       state = state.copyWith(status: SctvPlaybackStatus.paused);
     }
@@ -345,7 +393,13 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _persistedSpeed = speed;
     _temporarySpeed = null;
     await ref.read(preferencesRepositoryProvider).setDefaultPlaybackSpeed(speed);
+    if (!ref.mounted) {
+      return;
+    }
     await _engine?.setSpeed(speed);
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(speed: speed);
     await _publishMediaState();
   }
@@ -356,6 +410,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _temporarySpeed = speed;
     final effective = _effectiveSpeed;
     await _engine?.setSpeed(effective);
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(speed: effective);
     await _publishMediaState();
   }
@@ -363,12 +420,18 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   /// Toggles and persists independent `自动播放` preference.
   Future<void> setAutoPlay(bool enabled) async {
     await ref.read(preferencesRepositoryProvider).setAutoPlay(enabled);
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(autoPlay: enabled);
   }
 
   /// Toggles and persists independent `自动连播` preference.
   Future<void> setAutoPlayNext(bool enabled) async {
     await ref.read(preferencesRepositoryProvider).setAutoPlayNext(enabled);
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(autoPlayNext: enabled);
   }
 
@@ -395,6 +458,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       return;
     }
     await _flushHistoryImmediately();
+    if (!ref.mounted) {
+      return;
+    }
     await _loadItemAt(nextIndex, forceAutoPlay: true);
   }
 
@@ -405,6 +471,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       return;
     }
     await _flushHistoryImmediately();
+    if (!ref.mounted) {
+      return;
+    }
     await _loadItemAt(previousIndex, forceAutoPlay: true);
   }
 
@@ -421,12 +490,17 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   /// the active OS media session notification on Watch screen exit.
   Future<void> stopAndClearSession() async {
     await _flushHistoryImmediately();
-    _loadGeneration++;
+    final generation = ++_loadGeneration;
+    _completedHandledGeneration = generation;
+    _sessionStopped = true;
     _hasLoadedCurrentItem = false;
     _activeItem = null;
     _intendedPlaying = false;
     await _engine?.pause();
     await _mediaSession?.clearSession();
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(
       status: SctvPlaybackStatus.paused,
       errorMessage: null,
@@ -448,6 +522,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     final item = state.queue[index];
     final generation = ++_loadGeneration;
     _completedHandledGeneration = -1;
+    _sessionStopped = false;
     _hasLoadedCurrentItem = false;
     _activeItem = null;
     _verifiedDownloadForCurrent = null;
@@ -503,7 +578,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       verifiedLocalPath = null;
     }
 
-    if (generation != _loadGeneration) {
+    if (!ref.mounted || generation != _loadGeneration) {
       return;
     }
 
@@ -523,7 +598,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       } catch (_) {}
     }
 
-    if (generation != _loadGeneration) {
+    if (!ref.mounted || generation != _loadGeneration) {
       return;
     }
 
@@ -550,6 +625,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     } else if (item.isOfflineMode &&
         item.offlineLocalPath != null &&
         item.offlineLocalPath!.isNotEmpty) {
+      _intendedPlaying = false;
       state = state.copyWith(
         status: SctvPlaybackStatus.error,
         isPlayingOfflineFile: false,
@@ -583,7 +659,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       );
     }
 
-    if (generation != _loadGeneration || !ref.mounted) {
+    if (!ref.mounted || generation != _loadGeneration) {
       return;
     }
 
@@ -591,11 +667,23 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _activeItem = item;
     _lastKnownPosition = startAt ?? Duration.zero;
     await engine.setSpeed(_effectiveSpeed);
+    if (!ref.mounted || generation != _loadGeneration) {
+      return;
+    }
 
     if (shouldAutoPlay) {
-      await engine.play();
-      state = state.copyWith(status: SctvPlaybackStatus.playing);
-    } else {
+      if (!state.hasError) {
+        await engine.play();
+        if (!ref.mounted || generation != _loadGeneration) {
+          return;
+        }
+        if (!state.hasError) {
+          state = state.copyWith(status: SctvPlaybackStatus.playing);
+        }
+      } else {
+        _intendedPlaying = false;
+      }
+    } else if (!state.hasError) {
       state = state.copyWith(status: SctvPlaybackStatus.paused);
     }
 
@@ -606,11 +694,14 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       coverUrl: item.coverUrl,
       duration: state.duration > Duration.zero ? state.duration : null,
     );
+    if (!ref.mounted || generation != _loadGeneration) {
+      return;
+    }
     await _publishMediaState();
   }
 
   void _onEngineSnapshot(SctvEngineSnapshot snapshot) {
-    if (!ref.mounted) {
+    if (!ref.mounted || _sessionStopped) {
       return;
     }
     final previousStatus = state.status;
@@ -653,7 +744,11 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
           : null,
     );
 
-    if (snapshot.phase == SctvEnginePhase.playing && _hasLoadedCurrentItem) {
+    if (!_hasLoadedCurrentItem || _activeItem == null) {
+      return;
+    }
+
+    if (snapshot.phase == SctvEnginePhase.playing) {
       _maybeSaveHistoryThrottled();
     }
 
@@ -661,7 +756,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       unawaited(_handleClipCompleted());
     }
 
-    final item = state.currentItem;
+    final item = _activeItem;
     if (item != null && previousDuration != state.duration && state.duration > Duration.zero) {
       unawaited(
         _mediaSession?.publishNowPlaying(
@@ -679,11 +774,21 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   }
 
   Future<void> _handleClipCompleted() async {
-    if (_completedHandledGeneration == _loadGeneration) {
+    if (_sessionStopped ||
+        !_hasLoadedCurrentItem ||
+        _activeItem == null ||
+        _completedHandledGeneration == _loadGeneration) {
       return;
     }
-    _completedHandledGeneration = _loadGeneration;
+    final generation = _loadGeneration;
+    _completedHandledGeneration = generation;
     await _flushHistoryImmediately();
+    if (!ref.mounted ||
+        _sessionStopped ||
+        !_hasLoadedCurrentItem ||
+        generation != _loadGeneration) {
+      return;
+    }
 
     if (!state.autoPlayNext) {
       _intendedPlaying = false;
