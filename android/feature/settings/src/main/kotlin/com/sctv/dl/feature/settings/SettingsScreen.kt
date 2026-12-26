@@ -50,8 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sctv.dl.core.designsystem.component.SectionHeader
-import com.sctv.dl.core.designsystem.theme.SctvTheme
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.theme.SctvTheme
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.ThemeMode
 

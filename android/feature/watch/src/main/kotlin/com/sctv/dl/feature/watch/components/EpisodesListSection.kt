@@ -45,11 +45,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.designsystem.component.PosterImage
-import com.sctv.dl.core.designsystem.component.SectionHeader
-import com.sctv.dl.core.designsystem.motion.SctvMotion
-import com.sctv.dl.core.designsystem.theme.SctvTheme
-import com.sctv.dl.core.designsystem.util.formatBytes
+import com.sctv.dl.core.ui.component.PosterImage
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.motion.SctvMotion
+import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.ui.util.formatBytes
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent

@@ -14,7 +14,7 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.download)
     implementation(projects.core.player)
-    implementation(projects.core.designsystem)
+    implementation(projects.core.ui)
 
     implementation(projects.feature.home)
     implementation(projects.feature.bookmarks)

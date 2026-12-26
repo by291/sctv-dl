@@ -56,7 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.designsystem.util.formatDurationMs
+import com.sctv.dl.core.ui.util.formatDurationMs
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay

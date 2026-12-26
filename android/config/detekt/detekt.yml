@@ -36,6 +36,8 @@ naming:
     ignoreAnnotated:
       - Composable
       - Preview
+  MatchingDeclarationName:
+    active: false
   TopLevelPropertyNaming:
     active: true
     constantPattern: '[A-Z][_A-Z0-9]*'

@@ -64,10 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sctv.dl.core.designsystem.component.PosterImage
-import com.sctv.dl.core.designsystem.component.SectionHeader
-import com.sctv.dl.core.designsystem.component.StateMessageView
-import com.sctv.dl.core.designsystem.motion.SctvMotion
+import com.sctv.dl.core.ui.component.PosterImage
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.component.StateMessageView
+import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.core.model.search.QuickJumpAction
 import com.sctv.dl.core.model.search.QuickJumpGroupKind
 import com.sctv.dl.core.model.search.QuickJumpItem

@@ -77,9 +77,9 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
-import com.sctv.dl.core.designsystem.motion.SctvMotion
-import com.sctv.dl.core.designsystem.theme.SctvTheme
-import com.sctv.dl.core.designsystem.util.formatDurationMs
+import com.sctv.dl.core.ui.motion.SctvMotion
+import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.ui.util.formatDurationMs
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.player.ActivePlaybackState
 import com.sctv.dl.core.player.PlaybackProgress

@@ -11,7 +11,7 @@ android {
 dependencies {
     api(projects.core.model)
     implementation(projects.core.data)
-    implementation(projects.core.designsystem)
+    implementation(projects.core.ui)
 
     implementation(libs.okhttp)
     implementation(libs.androidx.media3.exoplayer)

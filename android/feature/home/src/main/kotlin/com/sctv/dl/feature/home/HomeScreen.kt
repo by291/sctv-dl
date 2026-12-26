@@ -45,9 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sctv.dl.core.designsystem.component.SectionHeader
-import com.sctv.dl.core.designsystem.component.ShimmerBox
-import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.component.ShimmerBox
+import com.sctv.dl.core.ui.component.StateMessageView
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.feature.home.components.ContinueWatchingRow

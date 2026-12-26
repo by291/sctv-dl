@@ -34,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.sctv.dl.core.data.repository.DownloadRepository
 import com.sctv.dl.core.data.repository.PreferencesRepository
-import com.sctv.dl.core.designsystem.theme.SctvTheme
+import com.sctv.dl.core.ui.theme.SctvTheme
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.player.EXTRA_OPEN_ACTIVE_WATCH

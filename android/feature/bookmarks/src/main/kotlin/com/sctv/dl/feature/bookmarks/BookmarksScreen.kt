@@ -54,12 +54,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sctv.dl.core.designsystem.component.PosterImage
-import com.sctv.dl.core.designsystem.component.StateMessageView
-import com.sctv.dl.core.designsystem.motion.SctvMotion
-import com.sctv.dl.core.designsystem.theme.SctvTheme
-import com.sctv.dl.core.designsystem.util.formatDurationMs
-import com.sctv.dl.core.designsystem.util.watchProgressFraction
+import com.sctv.dl.core.ui.component.PosterImage
+import com.sctv.dl.core.ui.component.StateMessageView
+import com.sctv.dl.core.ui.motion.SctvMotion
+import com.sctv.dl.core.ui.theme.SctvTheme
+import com.sctv.dl.core.ui.util.formatDurationMs
+import com.sctv.dl.core.ui.util.watchProgressFraction
 import com.sctv.dl.core.model.SavedVideoEntry
 import kotlinx.coroutines.flow.collectLatest
 

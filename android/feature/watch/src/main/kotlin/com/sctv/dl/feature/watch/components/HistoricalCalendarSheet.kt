@@ -56,7 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.ui.component.StateMessageView
 import com.sctv.dl.core.model.BroadcastDateIndex
 import java.time.LocalDate
 import java.time.YearMonth

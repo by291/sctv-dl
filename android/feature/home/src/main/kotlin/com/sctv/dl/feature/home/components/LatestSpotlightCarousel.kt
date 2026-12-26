@@ -39,9 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sctv.dl.core.designsystem.component.PosterImage
-import com.sctv.dl.core.designsystem.component.SectionHeader
-import com.sctv.dl.core.designsystem.component.ShimmerBox
+import com.sctv.dl.core.ui.component.PosterImage
+import com.sctv.dl.core.ui.component.SectionHeader
+import com.sctv.dl.core.ui.component.ShimmerBox
 import com.sctv.dl.feature.home.SpotlightItem
 import kotlinx.coroutines.delay
 
