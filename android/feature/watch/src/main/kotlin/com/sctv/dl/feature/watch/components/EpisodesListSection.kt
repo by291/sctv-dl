@@ -1,5 +1,11 @@
 package com.sctv.dl.feature.watch.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sctv.dl.core.designsystem.component.PosterImage
 import com.sctv.dl.core.designsystem.component.SectionHeader
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatBytes
 import com.sctv.dl.core.model.DownloadStatus
@@ -121,11 +129,24 @@ fun EpisodeListRow(
     val canPlay = content.playable || isLocallyCompleted
     val canSelectForBatch = content.playable
 
-    val containerColor = when {
-        isBatchMode && isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            isBatchMode && isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = SctvMotion.effectsSpring(),
+        label = "episode_row_container",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (isActive) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = SctvMotion.effectsSpring(),
+        label = "episode_row_title",
+    )
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -156,13 +177,21 @@ fun EpisodeListRow(
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isBatchMode) {
-                Checkbox(
-                    checked = isSelected,
-                    enabled = canSelectForBatch,
-                    onCheckedChange = { if (canSelectForBatch) onToggleSelect() },
-                )
-                Spacer(modifier = Modifier.width(4.dp))
+            AnimatedVisibility(
+                visible = isBatchMode,
+                enter = expandHorizontally(animationSpec = SctvMotion.spatialSpring()) +
+                    fadeIn(animationSpec = SctvMotion.effectsSpring()),
+                exit = shrinkHorizontally(animationSpec = SctvMotion.spatialSpring()) +
+                    fadeOut(animationSpec = SctvMotion.effectsSpring()),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = isSelected,
+                        enabled = canSelectForBatch,
+                        onCheckedChange = { if (canSelectForBatch) onToggleSelect() },
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
             }
 
             Box {
@@ -184,11 +213,7 @@ fun EpisodeListRow(
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (isActive) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = titleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -2,6 +2,7 @@ package com.sctv.dl.feature.home.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sctv.dl.core.designsystem.component.PosterImage
 import com.sctv.dl.core.designsystem.component.SectionHeader
+import com.sctv.dl.core.designsystem.motion.pressScale
 import com.sctv.dl.core.designsystem.util.formatDurationMs
 import com.sctv.dl.core.designsystem.util.watchProgressFraction
 import com.sctv.dl.core.model.WatchHistoryEntry
@@ -86,11 +90,18 @@ private fun ContinueWatchingCard(
         entry.broadcastDate?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
 
+    val interactionSource = remember { MutableInteractionSource() }
+
     Column(
         modifier = Modifier
             .width(216.dp)
+            .pressScale(interactionSource)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = onClick,
+            )
             .padding(bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

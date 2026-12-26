@@ -1,5 +1,15 @@
 package com.sctv.dl.feature.watch.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.model.BroadcastDate
 
 /**
@@ -92,20 +103,32 @@ fun DateNavigatorBar(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = buildDatePillLabel(
-                            isoDate = activeCalendarDate,
-                            editionCount = editionsForActiveDay.size,
-                            activeEditionNumber = activeEditionNumber,
-                        ),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    val pillLabel = buildDatePillLabel(
+                        isoDate = activeCalendarDate,
+                        editionCount = editionsForActiveDay.size,
+                        activeEditionNumber = activeEditionNumber,
                     )
+                    AnimatedContent(
+                        targetState = pillLabel,
+                        transitionSpec = {
+                            (slideInVertically(animationSpec = tween(durationMillis = 180)) { it / 2 } +
+                                fadeIn(animationSpec = tween(durationMillis = 180))) togetherWith
+                                (slideOutVertically(animationSpec = tween(durationMillis = 140)) { -it / 2 } +
+                                    fadeOut(animationSpec = tween(durationMillis = 140)))
+                        },
+                        label = "date_pill_transition",
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
@@ -127,31 +150,39 @@ fun DateNavigatorBar(
             }
         }
 
-        if (editionsForActiveDay.size > 1) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                itemsIndexed(
-                    items = editionsForActiveDay,
-                    key = { _, edition -> edition.id },
-                ) { index, edition ->
-                    val isSelected = edition.id == activeDateId
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectEdition(edition.id) },
-                        label = {
-                            Text(
-                                text = "第 ${index + 1} 档",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
+        AnimatedVisibility(
+            visible = editionsForActiveDay.size > 1,
+            enter = expandVertically(animationSpec = SctvMotion.spatialSpring()) +
+                fadeIn(animationSpec = SctvMotion.effectsSpring()),
+            exit = shrinkVertically(animationSpec = SctvMotion.spatialSpring()) +
+                fadeOut(animationSpec = SctvMotion.effectsSpring()),
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    itemsIndexed(
+                        items = editionsForActiveDay,
+                        key = { _, edition -> edition.id },
+                    ) { index, edition ->
+                        val isSelected = edition.id == activeDateId
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectEdition(edition.id) },
+                            label = {
+                                Text(
+                                    text = "第 ${index + 1} 档",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
+                    }
                 }
             }
         }

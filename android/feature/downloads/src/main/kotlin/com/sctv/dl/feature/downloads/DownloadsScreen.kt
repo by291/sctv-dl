@@ -5,6 +5,14 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -80,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sctv.dl.core.designsystem.component.PosterImage
 import com.sctv.dl.core.designsystem.component.SectionHeader
 import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatBytes
 import com.sctv.dl.core.designsystem.util.formatSpeed
@@ -165,42 +175,66 @@ fun DownloadsScreen(
 
                 if (!uiState.isLoaded) {
                     Spacer(modifier = Modifier.weight(1f))
-                } else if (selectedTab == TAB_ACTIVE) {
-                    ActiveDownloadsTab(
-                        tasks = uiState.activeTasks,
-                        canPauseAll = uiState.canPauseAll,
-                        canResumeAll = uiState.canResumeAll,
-                        onPauseAll = viewModel::pauseAll,
-                        onResumeAll = {
-                            onEnsureNotificationPermission()
-                            viewModel.resumeAll()
-                        },
-                        onPause = viewModel::pause,
-                        onResume = { contentId ->
-                            onEnsureNotificationPermission()
-                            viewModel.resume(contentId)
-                        },
-                        onCancel = viewModel::cancel,
-                        onRetry = { contentId ->
-                            onEnsureNotificationPermission()
-                            viewModel.retry(contentId)
-                        },
-                    )
                 } else {
-                    CompletedDownloadsTab(
-                        items = uiState.completedTasks,
-                        onOpenVideo = onOpenOfflineVideo,
-                        onShare = { task ->
-                            if (!shareDownloadedVideo(context, task)) {
-                                viewModel.notifyMessage("无法打开分享面板")
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val slideSpec = SctvMotion.spatialSpring(
+                                visibilityThreshold = IntOffset(1, 1),
+                            )
+                            val movingRight = targetState > initialState
+                            val enterOffset: (Int) -> Int = { width ->
+                                if (movingRight) (width * 0.12f).toInt() else -(width * 0.12f).toInt()
                             }
+                            val exitOffset: (Int) -> Int = { width ->
+                                if (movingRight) -(width * 0.08f).toInt() else (width * 0.08f).toInt()
+                            }
+                            (slideInHorizontally(animationSpec = slideSpec, initialOffsetX = enterOffset) +
+                                fadeIn(animationSpec = tween(durationMillis = 190))) togetherWith
+                                (slideOutHorizontally(animationSpec = slideSpec, targetOffsetX = exitOffset) +
+                                    fadeOut(animationSpec = tween(durationMillis = 130)))
                         },
-                        onRequestDelete = { item -> pendingDeleteItem = item },
-                        onRedownload = { task ->
-                            onEnsureNotificationPermission()
-                            viewModel.redownload(task)
-                        },
-                    )
+                        modifier = Modifier.weight(1f),
+                        label = "downloads_tab_transition",
+                    ) { tab ->
+                        if (tab == TAB_ACTIVE) {
+                            ActiveDownloadsTab(
+                                tasks = uiState.activeTasks,
+                                canPauseAll = uiState.canPauseAll,
+                                canResumeAll = uiState.canResumeAll,
+                                onPauseAll = viewModel::pauseAll,
+                                onResumeAll = {
+                                    onEnsureNotificationPermission()
+                                    viewModel.resumeAll()
+                                },
+                                onPause = viewModel::pause,
+                                onResume = { contentId ->
+                                    onEnsureNotificationPermission()
+                                    viewModel.resume(contentId)
+                                },
+                                onCancel = viewModel::cancel,
+                                onRetry = { contentId ->
+                                    onEnsureNotificationPermission()
+                                    viewModel.retry(contentId)
+                                },
+                            )
+                        } else {
+                            CompletedDownloadsTab(
+                                items = uiState.completedTasks,
+                                onOpenVideo = onOpenOfflineVideo,
+                                onShare = { task ->
+                                    if (!shareDownloadedVideo(context, task)) {
+                                        viewModel.notifyMessage("无法打开分享面板")
+                                    }
+                                },
+                                onRequestDelete = { item -> pendingDeleteItem = item },
+                                onRedownload = { task ->
+                                    onEnsureNotificationPermission()
+                                    viewModel.redownload(task)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -408,8 +442,13 @@ private fun ActiveDownloadCard(
                         .clip(CircleShape),
                 )
             } else {
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progressFraction,
+                    animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f),
+                    label = "download_progress",
+                )
                 LinearProgressIndicator(
-                    progress = { progressFraction },
+                    progress = { animatedProgress },
                     color = if (task.status == DownloadStatus.FAILED) {
                         extraColors.statusDanger
                     } else {

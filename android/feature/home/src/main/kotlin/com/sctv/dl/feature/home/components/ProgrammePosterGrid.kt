@@ -1,7 +1,15 @@
 package com.sctv.dl.feature.home.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +31,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sctv.dl.core.designsystem.component.PosterImage
+import com.sctv.dl.core.designsystem.motion.SctvMotion
+import com.sctv.dl.core.designsystem.motion.pressScale
 import com.sctv.dl.core.model.Programme
 
 /**
@@ -103,12 +117,35 @@ fun ProgrammePosterCard(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val cardInteractionSource = remember { MutableInteractionSource() }
+    val pinSurfaceColor by animateColorAsState(
+        targetValue = if (isPinned) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+        } else {
+            Color.Black.copy(alpha = 0.42f)
+        },
+        animationSpec = SctvMotion.effectsSpring(),
+        label = "pin_surface_color",
+    )
+    val pinIconTint by animateColorAsState(
+        targetValue = if (isPinned) MaterialTheme.colorScheme.onPrimary else Color.White,
+        animationSpec = SctvMotion.effectsSpring(),
+        label = "pin_icon_tint",
+    )
+    val pinRotation by animateFloatAsState(
+        targetValue = if (isPinned) 0f else -24f,
+        animationSpec = SctvMotion.bouncySpatialSpring(visibilityThreshold = 0.5f),
+        label = "pin_icon_rotation",
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .pressScale(cardInteractionSource)
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
+                interactionSource = cardInteractionSource,
+                indication = ripple(),
                 onClickLabel = "打开「${programme.name}」",
                 onLongClickLabel = if (isPinned) "取消置顶" else "置顶节目",
                 onClick = { onOpenProgramme(programme) },
@@ -130,13 +167,23 @@ fun ProgrammePosterCard(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (isPinned) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isPinned,
+                enter = scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = SctvMotion.bouncySpatialSpring(visibilityThreshold = 0.01f),
+                ) + fadeIn(animationSpec = SctvMotion.effectsSpring()),
+                exit = scaleOut(
+                    targetScale = 0.72f,
+                    animationSpec = SctvMotion.effectsSpring(),
+                ) + fadeOut(animationSpec = SctvMotion.effectsSpring()),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp),
+            ) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -166,11 +213,7 @@ fun ProgrammePosterCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (isPinned) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
-                    } else {
-                        Color.Black.copy(alpha = 0.42f)
-                    },
+                    color = pinSurfaceColor,
                     modifier = Modifier.size(28.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -181,8 +224,10 @@ fun ProgrammePosterCard(
                             } else {
                                 "置顶「${programme.name}」"
                             },
-                            tint = if (isPinned) MaterialTheme.colorScheme.onPrimary else Color.White,
-                            modifier = Modifier.size(15.dp),
+                            tint = pinIconTint,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .graphicsLayer { rotationZ = pinRotation },
                         )
                     }
                 }
