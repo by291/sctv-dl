@@ -286,7 +286,6 @@ class SctvDownloadManager {
       final changed = await _pauseOneLocked(contentId);
       if (changed) {
         _emitSnapshot();
-        await _ensureNotificationPermissionOnceLocked();
         await _drainQueueLocked();
       }
     });
@@ -314,6 +313,7 @@ class SctvDownloadManager {
       }
       await _persistLocked(queued);
       _emitSnapshot();
+      await _ensureNotificationPermissionOnceLocked();
       await _drainQueueLocked();
     });
   }
@@ -384,6 +384,7 @@ class SctvDownloadManager {
       }
 
       _emitSnapshot();
+      await _ensureNotificationPermissionOnceLocked();
       await _drainQueueLocked();
     });
   }

@@ -347,7 +347,11 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     final isTablet =
         !_isFullscreen && MediaQuery.sizeOf(context).width >= _tabletBreakpoint;
 
-    return PopScope(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Keep status bar clock and system icons crisp white above the pure
+      // cinema-black top safe area on both light and dark app themes.
+      value: SystemUiOverlayStyle.light,
+      child: PopScope(
       canPop: !_isFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
@@ -405,6 +409,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
                 onEnqueue: () => unawaited(_handleEnqueueBatch()),
               )
             : null,
+      ),
       ),
     );
   }

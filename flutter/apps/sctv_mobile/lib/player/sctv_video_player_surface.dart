@@ -453,14 +453,21 @@ class _SctvVideoPlayerSurfaceState
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                engine.buildView(context),
-                GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _toggleControls,
-                  onDoubleTapDown: (details) =>
-                      _lastDoubleTapX = details.localPosition.dx,
-                  onDoubleTap: () => _handleDoubleTap(width),
-                  child: const SizedBox.expand(),
+                // Ignore native PlatformView pointer events so taps,
+                // double-taps, and fullscreen drag gestures always route to
+                // Flutter's custom player overlay on both Android and iOS.
+                IgnorePointer(
+                  child: engine.buildView(context),
+                ),
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggleControls,
+                    onDoubleTapDown: (details) =>
+                        _lastDoubleTapX = details.localPosition.dx,
+                    onDoubleTap: () => _handleDoubleTap(width),
+                    child: const SizedBox.expand(),
+                  ),
                 ),
               if (state.hasError)
                 _ErrorOverlay(
