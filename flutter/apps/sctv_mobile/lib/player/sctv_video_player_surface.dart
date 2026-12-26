@@ -405,6 +405,14 @@ class _SctvVideoPlayerSurfaceState
     );
   }
 
+  Future<void> _openFullscreenDrawer(Future<void> Function() open) async {
+    _autoHideTimer?.cancel();
+    await open();
+    if (mounted) {
+      _scheduleAutoHide();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(sctvPlaybackControllerProvider);
@@ -508,8 +516,16 @@ class _SctvVideoPlayerSurfaceState
                         onToggleAutoPlayNext: () => unawaited(
                           controller.setAutoPlayNext(!state.autoPlayNext),
                         ),
-                        onOpenSettings: () =>
-                            unawaited(showPlaybackSettingsSheet(context)),
+                        onOpenQualityDrawer: () => unawaited(
+                          _openFullscreenDrawer(
+                            () => showFullscreenQualityDrawer(context),
+                          ),
+                        ),
+                        onOpenSpeedDrawer: () => unawaited(
+                          _openFullscreenDrawer(
+                            () => showFullscreenSpeedDrawer(context),
+                          ),
+                        ),
                         onOpenEpisodesDrawer: widget.onOpenEpisodesDrawer,
                         onScrubStart: (ms) {
                           _autoHideTimer?.cancel();
@@ -786,7 +802,8 @@ class _LandscapeOverlay extends StatelessWidget {
     required this.onTogglePlayPause,
     required this.onNext,
     required this.onToggleAutoPlayNext,
-    required this.onOpenSettings,
+    required this.onOpenQualityDrawer,
+    required this.onOpenSpeedDrawer,
     required this.onOpenEpisodesDrawer,
     required this.onScrubStart,
     required this.onScrubUpdate,
@@ -804,7 +821,8 @@ class _LandscapeOverlay extends StatelessWidget {
   final VoidCallback onTogglePlayPause;
   final VoidCallback onNext;
   final VoidCallback onToggleAutoPlayNext;
-  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenQualityDrawer;
+  final VoidCallback onOpenSpeedDrawer;
   final VoidCallback? onOpenEpisodesDrawer;
   final ValueChanged<double> onScrubStart;
   final ValueChanged<double> onScrubUpdate;
@@ -985,13 +1003,19 @@ class _LandscapeOverlay extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     _LandscapeTextAction(
+                      key: const ValueKey<String>(
+                        'player-landscape-quality-button',
+                      ),
                       label: state.qualityBadgeLabel,
-                      onTap: onOpenSettings,
+                      onTap: onOpenQualityDrawer,
                     ),
                     const SizedBox(width: 8),
                     _LandscapeTextAction(
+                      key: const ValueKey<String>(
+                        'player-landscape-speed-button',
+                      ),
                       label: '${state.speed}x',
-                      onTap: onOpenSettings,
+                      onTap: onOpenSpeedDrawer,
                     ),
                     if (onOpenEpisodesDrawer != null) ...<Widget>[
                       const SizedBox(width: 8),
@@ -1386,6 +1410,7 @@ class _ResumeHintBanner extends StatelessWidget {
 
 class _LandscapeTextAction extends StatelessWidget {
   const _LandscapeTextAction({
+    super.key,
     required this.label,
     required this.onTap,
     this.highlighted = false,

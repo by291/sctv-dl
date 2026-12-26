@@ -491,6 +491,51 @@ void main() {
         expect(zeroDurationSlider.value, equals(0.0));
       },
     );
+
+    testWidgets(
+      'landscape speed and quality buttons open dark right-side drawers instead of full settings sheet',
+      (tester) async {
+        await pumpSurface(
+          tester,
+          isFullscreen: true,
+          size: const Size(844, 390),
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('player-landscape-speed-button')),
+        );
+        await tester.pumpAndSettle();
+
+        // Focused speed drawer only — no portrait settings sheet toggles.
+        expect(find.text('倍速'), findsOneWidget);
+        expect(find.text('播放设置'), findsNothing);
+        expect(find.text('自动播放'), findsNothing);
+        expect(find.text('1.5x'), findsOneWidget);
+
+        await tester.tap(find.text('1.5x'));
+        await tester.pumpAndSettle();
+        expect(fakeEngine.speedHistory.last, equals(1.5));
+        expect(find.text('倍速'), findsNothing);
+
+        // Quality drawer switches cleanly to 标清 and dismisses.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('player-landscape-quality-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('画质'), findsOneWidget);
+        expect(find.text('播放设置'), findsNothing);
+        expect(find.text('标清'), findsOneWidget);
+
+        await tester.tap(find.text('标清'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(sctvPlaybackControllerProvider).activeQuality,
+          equals(DownloadQuality.standard),
+        );
+        expect(find.text('画质'), findsNothing);
+      },
+    );
   });
 }
 
