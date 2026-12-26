@@ -17,6 +17,10 @@ import type { ProgrammeContent } from '@sctv/core';
 
 import { WatchView } from '../src/app/WatchView.js';
 import { dispatchPacedDownloads } from '../src/features/downloads/download-utils.js';
+import {
+  DESKTOP_DOUBLE_CLICK_DELAY_MS,
+  attachDesktopClickDisambiguator,
+} from '../src/features/player/artplayer-adapter.js';
 import { CinemaPlayer } from '../src/features/player/CinemaPlayer.js';
 import type {
   CinemaPlayerFactory,
@@ -279,6 +283,93 @@ describe('download utilities', () => {
     });
     expect(clickedDownloads).toHaveLength(1);
     cancel();
+  });
+});
+
+describe('attachDesktopClickDisambiguator', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('toggles fullscreen on double-click without invoking play/pause and debounces single-click', () => {
+    vi.useFakeTimers();
+
+    const video = document.createElement('video');
+    const artplayerBubbleSpy = vi.fn();
+    video.addEventListener('click', artplayerBubbleSpy);
+
+    const togglePlay = vi.fn();
+    const toggleFullscreen = vi.fn();
+    const detach = attachDesktopClickDisambiguator(video, {
+      togglePlay,
+      toggleFullscreen,
+    });
+
+    // Double-click within the debounce window enters/exits fullscreen cleanly without pausing.
+    fireEvent.click(video);
+    act(() => {
+      vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS - 40);
+    });
+    fireEvent.click(video);
+    act(() => {
+      vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS + 50);
+    });
+
+    expect(toggleFullscreen).toHaveBeenCalledTimes(1);
+    expect(togglePlay).not.toHaveBeenCalled();
+    expect(artplayerBubbleSpy).not.toHaveBeenCalled();
+
+    // Single click waits for the debounce window then toggles playback once.
+    fireEvent.click(video);
+    act(() => {
+      vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS - 1);
+    });
+    expect(togglePlay).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(togglePlay).toHaveBeenCalledTimes(1);
+    expect(toggleFullscreen).toHaveBeenCalledTimes(1);
+
+    detach();
+  });
+
+  it('dismisses open transient menus without toggling playback and cleans up pending timers on detach', () => {
+    vi.useFakeTimers();
+
+    const video = document.createElement('video');
+    const togglePlay = vi.fn();
+    const toggleFullscreen = vi.fn();
+    let menuOpen = true;
+
+    const detach = attachDesktopClickDisambiguator(video, {
+      togglePlay,
+      toggleFullscreen,
+      dismissTransientMenus: () => {
+        if (!menuOpen) {
+          return false;
+        }
+        menuOpen = false;
+        return true;
+      },
+    });
+
+    // Click while menu is open only closes the menu.
+    fireEvent.click(video);
+    act(() => {
+      vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS + 50);
+    });
+    expect(menuOpen).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+
+    // Detaching cancels any in-flight click timer so destroyed players never fire.
+    fireEvent.click(video);
+    detach();
+    act(() => {
+      vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS + 50);
+    });
+    expect(togglePlay).not.toHaveBeenCalled();
   });
 });
 

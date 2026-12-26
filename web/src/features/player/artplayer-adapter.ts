@@ -3,6 +3,12 @@ import type { Option as ArtplayerOption } from 'artplayer';
 
 export const PLAYBACK_THEME_ACCENT = '#d92d3b';
 
+/**
+ * Single-click debounce window on desktop `<video>` surfaces so double-clicking
+ * fullscreen never triggers a spurious pause before the second click arrives.
+ */
+export const DESKTOP_DOUBLE_CLICK_DELAY_MS = 220;
+
 // Clean solid-thumb toggle icons supplied through Artplayer's official `icons`
 // option instead of brittle internal CSS overrides (Artplayer's built-in
 // switchOn icon hardcodes blue #648FFC with a hollow thumb cutout).
@@ -62,12 +68,113 @@ export interface CinemaPlayerHandle {
 }
 
 /**
+ * Minimal control surface required by {@link attachDesktopClickDisambiguator}.
+ */
+export interface VideoClickController {
+  togglePlay: () => void;
+  toggleFullscreen: () => void;
+  /**
+   * Closes any open transient overlay (settings panel or context menu).
+   * Returns `true` when an overlay was open and dismissed so the click does
+   * not also toggle video playback.
+   */
+  dismissTransientMenus?: (() => boolean) | undefined;
+}
+
+function isTouchPointerEvent(event: MouseEvent): boolean {
+  const pointerType = (event as PointerEvent).pointerType;
+  if (pointerType === 'touch') {
+    return true;
+  }
+
+  if (typeof navigator !== 'undefined') {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  }
+
+  return false;
+}
+
+/**
+ * Intercepts desktop primary clicks on the `<video>` surface in the capture
+ * phase so double-clicking to enter or exit fullscreen never triggers
+ * Artplayer's synchronous click-1 `toggle()` pause.
+ */
+export function attachDesktopClickDisambiguator(
+  video: HTMLElement,
+  controller: VideoClickController,
+  delayMs: number = DESKTOP_DOUBLE_CLICK_DELAY_MS,
+): () => void {
+  let pendingClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPendingTimer = () => {
+    if (pendingClickTimer !== null) {
+      clearTimeout(pendingClickTimer);
+      pendingClickTimer = null;
+    }
+  };
+
+  const handleVideoClick = (event: MouseEvent) => {
+    // Keep Artplayer's native touch gestures untouched on mobile/touch inputs.
+    if (event.button !== 0 || isTouchPointerEvent(event)) {
+      return;
+    }
+
+    // Stop Artplayer's target/bubble `$video` click handler from pausing on click #1.
+    event.stopImmediatePropagation();
+
+    if (controller.dismissTransientMenus?.()) {
+      clearPendingTimer();
+      return;
+    }
+
+    if (pendingClickTimer !== null) {
+      clearPendingTimer();
+      controller.toggleFullscreen();
+      return;
+    }
+
+    pendingClickTimer = setTimeout(() => {
+      pendingClickTimer = null;
+      controller.togglePlay();
+    }, delayMs);
+  };
+
+  video.addEventListener('click', handleVideoClick, true);
+
+  return () => {
+    clearPendingTimer();
+    video.removeEventListener('click', handleVideoClick, true);
+  };
+}
+
+/**
  * Wraps the real `Artplayer` instance behind {@link CinemaPlayerInstance}.
  */
 export function defaultCreateArtplayer(
   option: ArtplayerOption,
 ): CinemaPlayerInstance {
   const art = new Artplayer(option);
+  const detachClickDisambiguator = art.video
+    ? attachDesktopClickDisambiguator(art.video, {
+        togglePlay: () => {
+          art.toggle();
+        },
+        toggleFullscreen: () => {
+          art.fullscreen = !art.fullscreen;
+        },
+        dismissTransientMenus: () => {
+          const hadOpenMenu = Boolean(art.setting.show || art.contextmenu.show);
+          if (art.setting.show) {
+            art.setting.show = false;
+          }
+          if (art.contextmenu.show) {
+            art.contextmenu.show = false;
+          }
+          art.controls.show = true;
+          return hadOpenMenu;
+        },
+      })
+    : null;
 
   return {
     get video() {
@@ -124,6 +231,7 @@ export function defaultCreateArtplayer(
       art.on(event, handler);
     },
     destroy() {
+      detachClickDisambiguator?.();
       art.destroy(true);
     },
   };
