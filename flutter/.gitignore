@@ -1,0 +1,44 @@
+# Dart & Flutter build outputs
+.dart_tool/
+.packages
+build/
+pubspec.lock
+
+# Flutter plugin metadata
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# IDE & editor files
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# OS metadata
+.DS_Store
+
+# Android generated files
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/android/key.properties
+**/android/**/GeneratedPluginRegistrant.java
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+
+# iOS generated files
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/app.flx
+**/ios/Flutter/app.zip
+**/ios/Flutter/flutter_assets/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/ios/DerivedData/
+**/ios/build/

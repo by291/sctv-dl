@@ -9,3 +9,4 @@ workspace:
   - packages/sctv_domain
   - packages/sctv_data
   - packages/sctv_ui
+  - apps/sctv_mobile
