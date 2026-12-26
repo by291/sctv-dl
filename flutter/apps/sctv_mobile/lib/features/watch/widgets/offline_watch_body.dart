@@ -4,6 +4,7 @@ import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
 import '../watch_controller.dart';
+import 'expandable_watch_title.dart';
 
 /// Clip metadata card and quiet `在线查看该节目 ›` link shown in Offline Watch Mode.
 class OfflineClipMetadataSection extends StatelessWidget {
@@ -51,18 +52,10 @@ class OfflineClipMetadataSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onToggleExpanded,
-          child: Text(
-            task.title,
-            maxLines: isExpanded ? 8 : 2,
-            overflow: isExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              height: 1.32,
-            ),
-          ),
+        ExpandableWatchTitle(
+          title: task.title,
+          isExpanded: isExpanded,
+          onToggleExpanded: onToggleExpanded,
         ),
         if (metaLine.isNotEmpty) ...<Widget>[
           const SizedBox(height: 6),

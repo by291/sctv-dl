@@ -886,6 +886,179 @@ void main() {
         expect(find.text('已加入 2 个下载任务'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'switching dates keeps metadata header and action bar visible while next edition loads',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        final pendingNextEdition = Completer<List<ProgrammeContent>>();
+        programmeRepo.pendingContentsByEdition['d-2026-12-24'] =
+            pendingNextEdition;
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('watch-prev-date-button')),
+        );
+        await tester.pump();
+
+        // While the next edition is still loading, header & action bar stay mounted.
+        expect(
+          find.text('第一条新闻：成都枢纽建设提速迈向新高地与区域协同发展新篇章'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-bookmark')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-share')),
+          findsOneWidget,
+        );
+
+        pendingNextEdition.complete(const <ProgrammeContent>[
+          ProgrammeContent(
+            id: 'v-25-1',
+            title: '前一天的新闻标题',
+            coverUrl: null,
+            videoUrl: 'https://fscgc.scgchc.com/v25.mp4',
+            standardVideoUrl: null,
+            pubTime: '2026-12-25 18:30:00',
+            playable: true,
+          ),
+        ]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('前一天的新闻标题'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'episode row keeps 播放中 chip, download chip, and timestamp on a single line even in batch select',
+      (tester) async {
+        _setViewport(tester, const Size(360, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        downloadRepo.seedCompleted(
+          const DownloadTaskRecord(
+            contentId: 'v-1',
+            programmeId: '1001',
+            programmeName: '四川新闻联播',
+            dateId: 'd-2026-12-26-1',
+            broadcastDate: '2026-12-26',
+            title: '第一条新闻',
+            coverUrl: null,
+            sourceUrl: 'https://fscgc.scgchc.com/v1.mp4',
+            qualityLabel: '原画',
+            sanitizedFilename: '2026-12-26_v1.mp4',
+            status: DownloadStatus.completed,
+            localFilePath: '/tmp/v1.mp4',
+            updatedAtEpochMs: 1000,
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        final row1 = find.byKey(const ValueKey<String>('episode-row-v-1'));
+        await tester.ensureVisible(row1);
+        await tester.pumpAndSettle();
+
+        void expectSingleLine() {
+          final playingCenterY = tester
+              .getCenter(find.descendant(of: row1, matching: find.text('播放中')))
+              .dy;
+          final downloadedCenterY = tester
+              .getCenter(find.descendant(of: row1, matching: find.text('已下载')))
+              .dy;
+          final timeCenterY = tester
+              .getCenter(
+                find.descendant(
+                  of: row1,
+                  matching: find.text('2026-12-26 19:00:00'),
+                ),
+              )
+              .dy;
+          expect((playingCenterY - downloadedCenterY).abs(), lessThan(2.0));
+          expect((playingCenterY - timeCenterY).abs(), lessThan(2.0));
+        }
+
+        expectSingleLine();
+
+        // Enter batch selection mode (narrows text column by 34dp) — still single line.
+        await tester.longPress(row1);
+        await tester.pumpAndSettle();
+        expectSingleLine();
+      },
+    );
+
+    testWidgets(
+      'long title defaults to 1 line with stable action bar height, expands on tap, and collapses when switching episodes',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        final actionBar =
+            find.byKey(const ValueKey<String>('watch-action-download'));
+        final expandIcon =
+            find.byKey(const ValueKey<String>('watch-title-expand-icon'));
+
+        // v-1 has a long title: collapsed to 1 line with trailing chevron.
+        expect(expandIcon, findsOneWidget);
+        final longCollapsedActionY = tester.getTopLeft(actionBar).dy;
+
+        // Tapping title expands it and pushes action bar down.
+        await tester.tap(expandIcon);
+        await tester.pumpAndSettle();
+        final expandedActionY = tester.getTopLeft(actionBar).dy;
+        expect(expandedActionY, greaterThan(longCollapsedActionY));
+
+        // Switching to v-2 (short 1-line title) collapses back cleanly and
+        // matches the exact collapsed action bar Y of v-1 (zero height jump!).
+        final row2 = find.byKey(const ValueKey<String>('episode-row-v-2'));
+        await tester.ensureVisible(row2);
+        await tester.pumpAndSettle();
+        await tester.tap(row2);
+        await tester.pumpAndSettle();
+
+        expect(expandIcon, findsNothing);
+        expect(
+          tester.getTopLeft(actionBar).dy,
+          closeTo(longCollapsedActionY, 0.5),
+        );
+      },
+    );
   });
 }
 
@@ -1004,6 +1177,8 @@ final class _FakeProgrammeRepository implements ProgrammeRepository {
   final List<Programme> programmes;
   final Map<String, List<BroadcastDate>> datesByProgramme;
   final Map<String, List<ProgrammeContent>> contentsByEdition;
+  final Map<String, Completer<List<ProgrammeContent>>> pendingContentsByEdition =
+      <String, Completer<List<ProgrammeContent>>>{};
   bool shouldFailDates = false;
   int getProgrammesCalls = 0;
   int getDatesCalls = 0;
@@ -1041,6 +1216,10 @@ final class _FakeProgrammeRepository implements ProgrammeRepository {
     bool forceRefresh = false,
   }) async {
     getContentsCalls++;
+    final pending = pendingContentsByEdition[dateId];
+    if (pending != null) {
+      return pending.future;
+    }
     return contentsByEdition[dateId] ?? const <ProgrammeContent>[];
   }
 

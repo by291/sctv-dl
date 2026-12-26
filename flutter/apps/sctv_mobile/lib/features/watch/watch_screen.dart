@@ -15,6 +15,7 @@ import '../../player/sctv_video_player_surface.dart';
 import 'watch_controller.dart';
 import 'widgets/date_navigator_strip.dart';
 import 'widgets/episodes_list_section.dart';
+import 'widgets/expandable_watch_title.dart';
 import 'widgets/historical_calendar_sheet.dart';
 import 'widgets/offline_watch_body.dart';
 import 'widgets/watch_action_bar.dart';
@@ -61,6 +62,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   late final SctvPlaybackController _playbackController;
   bool _isFullscreen = false;
   bool _isTitleExpanded = false;
+  String _expandedTitleContentId = '';
   bool _sessionStopped = false;
   bool _replacedWithOnline = false;
 
@@ -105,6 +107,21 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     if (context.canPop()) {
       context.pop();
     }
+  }
+
+  bool _isTitleExpandedFor(String contentId) =>
+      _isTitleExpanded && _expandedTitleContentId == contentId;
+
+  void _toggleTitleExpandedFor(String contentId) {
+    setState(() {
+      if (_isTitleExpandedFor(contentId)) {
+        _isTitleExpanded = false;
+        _expandedTitleContentId = '';
+      } else {
+        _isTitleExpanded = true;
+        _expandedTitleContentId = contentId;
+      }
+    });
   }
 
   void _toggleFullscreen() {
@@ -592,9 +609,9 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
           OfflineWatchBody(
             activeTask: activeOfflineTask,
             queue: watchState.offlineQueue,
-            isTitleExpanded: _isTitleExpanded,
+            isTitleExpanded: _isTitleExpandedFor(activeOfflineTask.contentId),
             onToggleTitleExpanded: () =>
-                setState(() => _isTitleExpanded = !_isTitleExpanded),
+                _toggleTitleExpandedFor(activeOfflineTask.contentId),
             onShare: (origin) => unawaited(
               _handleShareTap(
                 activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
@@ -815,9 +832,9 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       return <Widget>[
         OfflineClipMetadataSection(
           task: activeOfflineTask,
-          isExpanded: _isTitleExpanded,
+          isExpanded: _isTitleExpandedFor(activeOfflineTask.contentId),
           onToggleExpanded: () =>
-              setState(() => _isTitleExpanded = !_isTitleExpanded),
+              _toggleTitleExpandedFor(activeOfflineTask.contentId),
           onShare: (origin) => unawaited(
             _handleShareTap(
               activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
@@ -853,19 +870,11 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       ];
 
       widgets.addAll(<Widget>[
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _isTitleExpanded = !_isTitleExpanded),
-          child: Text(
-            activeItem.title,
-            maxLines: _isTitleExpanded ? 8 : 2,
-            overflow:
-                _isTitleExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              height: 1.32,
-            ),
-          ),
+        ExpandableWatchTitle(
+          title: activeItem.title,
+          isExpanded: _isTitleExpandedFor(activeItem.contentId),
+          onToggleExpanded: () =>
+              _toggleTitleExpandedFor(activeItem.contentId),
         ),
         if (metaParts.isNotEmpty) ...<Widget>[
           const SizedBox(height: 6),
@@ -957,11 +966,39 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       return SctvPlaybackItem.fromDownload(offlineFallback);
     }
 
+    if (watchState.isLoadingEdition) {
+      // Keep the currently playing episode's header & action bar anchored while
+      // the newly selected edition is still loading so the top block never
+      // disappears and reappears mid-switch.
+      if (candidate != null &&
+          candidate.programmeId == watchState.programmeId &&
+          watchState.contents.any((item) => item.id == candidate.contentId)) {
+        return candidate;
+      }
+      return null;
+    }
+
     if (candidate != null &&
         watchState.contents.any((item) => item.id == candidate.contentId) &&
         (watchState.selectedEditionId == null ||
             candidate.dateId == watchState.selectedEditionId)) {
       return candidate;
+    }
+
+    // Bridge the single-frame gap between updating `watchState.contents` and
+    // `playbackController.loadQueue(...)` publishing the new edition's item.
+    if (watchState.contents.isNotEmpty) {
+      final fallbackContent = watchState.contents.firstWhere(
+        (item) => item.playable,
+        orElse: () => watchState.contents.first,
+      );
+      return SctvPlaybackItem.fromContent(
+        programmeId: watchState.programmeId,
+        programmeName: watchState.programmeName,
+        dateId: watchState.selectedEditionId ?? '',
+        broadcastDate: watchState.selectedDate,
+        content: fallbackContent,
+      );
     }
     return null;
   }
