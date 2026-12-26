@@ -116,7 +116,7 @@ final class SctvEngineSnapshot {
 }
 
 /// Thin abstraction decoupling playback orchestration and UI from the concrete
-/// native video plugin (`better_native_video_player`).
+/// video player plugin (`video_player`).
 abstract interface class SctvVideoEngine {
   /// Loads a remote media stream using validated HTTP [headers] and an optional
   /// initial [startAt] seek offset.

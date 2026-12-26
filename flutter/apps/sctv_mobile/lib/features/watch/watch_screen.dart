@@ -55,8 +55,8 @@ class WatchScreen extends ConsumerStatefulWidget {
 class _WatchScreenState extends ConsumerState<WatchScreen> {
   static const double _tabletBreakpoint = 600.0;
 
-  // Stable GlobalKey keeps SctvVideoPlayerSurface (and its NativeVideoPlayer
-  // PlatformView) alive across portrait, fullscreen, and tablet reparenting.
+  // Stable GlobalKey keeps SctvVideoPlayerSurface (and its video texture host)
+  // alive across portrait, fullscreen, and tablet reparenting.
   final GlobalKey _playerSurfaceKey = GlobalKey();
   late final SctvPlaybackController _playbackController;
   bool _isFullscreen = false;

@@ -5,10 +5,10 @@ import 'package:sctv_data/sctv_data.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 
 import '../app/providers.dart';
-import 'native_video_player_engine.dart';
 import 'sctv_audio_handler.dart';
 import 'sctv_playback_state.dart';
 import 'sctv_video_engine.dart';
+import 'video_player_engine.dart';
 
 /// Minimum interval between periodic watch-history writes during playback.
 const Duration sctvHistorySaveInterval = Duration(seconds: 5);
@@ -24,7 +24,7 @@ const double sctvMaxResumeFraction = 0.95;
 /// Overridden in tests with a `FakeSctvVideoEngine` so controller and surface
 /// behavior are verified without native platform channels.
 final sctvVideoEngineProvider = Provider<SctvVideoEngine>((ref) {
-  final engine = NativeVideoPlayerEngine();
+  final engine = VideoPlayerEngine();
   ref.onDispose(() {
     unawaited(engine.dispose());
   });

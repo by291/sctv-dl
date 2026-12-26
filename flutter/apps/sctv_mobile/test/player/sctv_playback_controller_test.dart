@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sctv_data/sctv_data.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:sctv_mobile/app/providers.dart';
-import 'package:sctv_mobile/player/native_video_player_engine.dart';
 import 'package:sctv_mobile/player/sctv_audio_handler.dart';
 import 'package:sctv_mobile/player/sctv_playback_controller.dart';
 import 'package:sctv_mobile/player/sctv_playback_state.dart';
 import 'package:sctv_mobile/player/sctv_video_engine.dart';
+import 'package:sctv_mobile/player/video_player_engine.dart';
 
 void main() {
   group('SctvPlaybackController', () {
