@@ -60,6 +60,14 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         test.useJUnitPlatform()
                     }
                 }
+
+                lint {
+                    lintConfig = rootProject.file("config/lint/lint.xml")
+                    abortOnError = true
+                    warningsAsErrors = false
+                    checkDependencies = true
+                    checkReleaseBuilds = false
+                }
             }
 
             // Emit Java 17 bytecode directly on the pinned Daemon JVM rather than requiring a second JDK.

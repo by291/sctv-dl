@@ -1,0 +1,67 @@
+# Shared Detekt 2.0 ruleset tuned for Kotlin 2.5 + Jetpack Compose.
+# Built upon Detekt's default configuration with targeted Compose overrides.
+
+complexity:
+  LongMethod:
+    active: true
+    allowedLines: 140
+    ignoreAnnotated:
+      - Composable
+      - Preview
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 10
+    allowedConstructorParameters: 10
+    ignoreDefaultParameters: true
+    ignoreAnnotated:
+      - Composable
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 25
+    allowedFunctionsPerClass: 25
+    allowedFunctionsPerInterface: 20
+    allowedFunctionsPerObject: 20
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 20
+    ignoreAnnotated:
+      - Composable
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 5
+
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - Composable
+      - Preview
+  TopLevelPropertyNaming:
+    active: true
+    constantPattern: '[A-Z][_A-Z0-9]*'
+
+style:
+  MaxLineLength:
+    active: true
+    maxLineLength: 120
+    excludeCommentStatements: true
+  MagicNumber:
+    active: false
+  ReturnCount:
+    active: true
+    max: 6
+    excludeGuardClauses: true
+  WildcardImport:
+    active: false
+  UnusedPrivateFunction:
+    active: true
+    ignoreAnnotated:
+      - Preview
+  UnusedPrivateProperty:
+    active: true
+    ignoreAnnotated:
+      - Preview
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false

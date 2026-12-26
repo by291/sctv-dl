@@ -9,18 +9,6 @@ android {
     namespace = "com.sctv.dl"
 }
 
-// Hilt 2.61 (latest release as of Kotlin 2.5.0) transitively pulls kotlin-metadata-jvm 2.3.21,
-// which only reads metadata up to 2.4.0. Align the metadata reader with the project Kotlin version
-// until Hilt ships an upgraded transitive dependency.
-configurations.configureEach {
-    resolutionStrategy.eachDependency {
-        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
-            useVersion(libs.versions.kotlin.get())
-            because("Hilt 2.61 must parse Kotlin 2.5.0 metadata during root component compilation")
-        }
-    }
-}
-
 dependencies {
     implementation(projects.core.model)
     implementation(projects.core.network)

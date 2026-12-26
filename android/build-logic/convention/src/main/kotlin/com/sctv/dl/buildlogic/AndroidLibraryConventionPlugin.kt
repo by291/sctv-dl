@@ -40,6 +40,13 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                         test.useJUnitPlatform()
                     }
                 }
+
+                lint {
+                    lintConfig = rootProject.file("config/lint/lint.xml")
+                    abortOnError = true
+                    warningsAsErrors = false
+                    checkReleaseBuilds = false
+                }
             }
 
             // AGP 9 registers the `kotlin` extension automatically for Android modules;

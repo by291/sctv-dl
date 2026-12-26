@@ -39,6 +39,10 @@ junitJupiter = "5.14.5"
 junitPlatform = "1.14.5"
 turbine = "1.2.1"
 
+# Static analysis & formatting (Gradle 9 + Kotlin 2.5 compatible)
+spotless = "8.12.0"
+detekt = "2.0.0-alpha.8"
+
 # Pinyin search matching (pure JVM)
 pinyin4j = "2.5.1"
 
@@ -131,6 +135,8 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 room = { id = "androidx.room", version.ref = "androidxRoom" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 
 # Local convention plugins provided by build-logic
 sctv-jvm-library = { id = "sctv.jvm.library" }

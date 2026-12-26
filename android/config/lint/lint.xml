@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Keep version-catalog dependency bump suggestions informational so CI stays deterministic. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+
+    <!-- Treat real correctness & security problems as hard errors. -->
+    <issue id="MissingPermission" severity="error" />
+    <issue id="ProtectedPermissions" severity="error" />
+    <issue id="NewApi" severity="error" />
+    <issue id="InlinedApi" severity="warning" />
+</lint>
