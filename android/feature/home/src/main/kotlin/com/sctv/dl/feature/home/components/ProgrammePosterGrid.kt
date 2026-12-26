@@ -1,8 +1,7 @@
 package com.sctv.dl.feature.home.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,10 +95,8 @@ fun ProgrammePosterGrid(
 }
 
 /**
- * Single 16:9 programme poster card supporting tap to browse, discreet corner pin toggle,
- * and long-press haptic pin toggle.
+ * Single 16:9 programme poster card supporting tap to browse and discreet corner pin toggle.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProgrammePosterCard(
     programme: Programme,
@@ -130,16 +127,11 @@ fun ProgrammePosterCard(
             .fillMaxWidth()
             .pressScale(cardInteractionSource)
             .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(
+            .clickable(
                 interactionSource = cardInteractionSource,
                 indication = ripple(),
                 onClickLabel = "打开「${programme.name}」",
-                onLongClickLabel = if (isPinned) "取消置顶" else "置顶节目",
                 onClick = { onOpenProgramme(programme) },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onTogglePin(programme)
-                },
             )
             .padding(bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
