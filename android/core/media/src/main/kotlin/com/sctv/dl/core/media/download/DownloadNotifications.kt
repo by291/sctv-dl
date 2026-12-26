@@ -26,7 +26,7 @@ data class ActiveDownloadSnapshot(
     val title: String,
     val downloadedBytes: Long,
     val totalBytes: Long,
-    val speedBytesPerSec: Long,
+    val speedBytesPerSec: Long
 )
 
 /**
@@ -38,7 +38,7 @@ data class ActiveDownloadSnapshot(
 @Singleton
 class DownloadNotifications @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val monotonicClock: MonotonicClock,
+    private val monotonicClock: MonotonicClock
 ) {
 
     private val notificationManager: NotificationManager =
@@ -62,7 +62,7 @@ class DownloadNotifications @Inject constructor(
             context,
             REQUEST_CONTENT,
             launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
@@ -88,7 +88,7 @@ class DownloadNotifications @Inject constructor(
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = CHANNEL_DESCRIPTION
             setShowBadge(false)
@@ -99,21 +99,17 @@ class DownloadNotifications @Inject constructor(
     /**
      * Creates the WorkManager [ForegroundInfo] typed as `FOREGROUND_SERVICE_TYPE_DATA_SYNC`.
      */
-    fun createForegroundInfo(activeDownloads: List<ActiveDownloadSnapshot>): ForegroundInfo =
-        ForegroundInfo(
-            NOTIFICATION_ID,
-            buildNotification(activeDownloads),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
+    fun createForegroundInfo(activeDownloads: List<ActiveDownloadSnapshot>): ForegroundInfo = ForegroundInfo(
+        NOTIFICATION_ID,
+        buildNotification(activeDownloads),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    )
 
     /**
      * Updates the ongoing notification immediately for lifecycle transitions (start/finish) and
      * resets the shared monotonic throttle window.
      */
-    fun updateNotification(
-        activeDownloads: List<ActiveDownloadSnapshot>,
-        nowMs: Long = monotonicClock.elapsedMs(),
-    ) {
+    fun updateNotification(activeDownloads: List<ActiveDownloadSnapshot>, nowMs: Long = monotonicClock.elapsedMs()) {
         ensureChannel()
         lastNotificationMs.set(nowMs)
         notificationManager.notify(NOTIFICATION_ID, buildNotification(activeDownloads))
@@ -125,7 +121,7 @@ class DownloadNotifications @Inject constructor(
      */
     fun updateNotificationThrottled(
         activeDownloads: List<ActiveDownloadSnapshot>,
-        nowMs: Long = monotonicClock.elapsedMs(),
+        nowMs: Long = monotonicClock.elapsedMs()
     ): Boolean {
         while (true) {
             val previous = lastNotificationMs.get()
@@ -169,7 +165,7 @@ class DownloadNotifications @Inject constructor(
             downloadedBytes = totalDownloaded,
             totalBytes = totalSize,
             percent = percent,
-            speedBytesPerSec = totalSpeed,
+            speedBytesPerSec = totalSpeed
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -189,23 +185,23 @@ class DownloadNotifications @Inject constructor(
             builder.addAction(
                 android.R.drawable.ic_media_pause,
                 "暂停",
-                actions.pauseIntent,
+                actions.pauseIntent
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "取消",
-                actions.cancelIntent,
+                actions.cancelIntent
             )
         } else if (activeDownloads.isNotEmpty()) {
             builder.addAction(
                 android.R.drawable.ic_media_pause,
                 "全部暂停",
-                pauseAllIntent,
+                pauseAllIntent
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "全部取消",
-                cancelAllIntent,
+                cancelAllIntent
             )
         }
 
@@ -217,7 +213,7 @@ class DownloadNotifications @Inject constructor(
         downloadedBytes: Long,
         totalBytes: Long,
         percent: Int,
-        speedBytesPerSec: Long,
+        speedBytesPerSec: Long
     ): String {
         if (activeCount == 0) {
             return "准备下载…"
@@ -242,17 +238,13 @@ class DownloadNotifications @Inject constructor(
         val created = SingleItemActions(
             contentId = contentId,
             pauseIntent = createActionIntent(ACTION_PAUSE, contentId, REQUEST_PAUSE),
-            cancelIntent = createActionIntent(ACTION_CANCEL, contentId, REQUEST_CANCEL),
+            cancelIntent = createActionIntent(ACTION_CANCEL, contentId, REQUEST_CANCEL)
         )
         cachedSingleActions = created
         return created
     }
 
-    private fun createActionIntent(
-        action: String,
-        contentId: String?,
-        requestCode: Int,
-    ): PendingIntent {
+    private fun createActionIntent(action: String, contentId: String?, requestCode: Int): PendingIntent {
         val intent = Intent(context, DownloadActionReceiver::class.java).apply {
             this.action = action
             if (contentId != null) {
@@ -264,14 +256,14 @@ class DownloadNotifications @Inject constructor(
             context,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
     private data class SingleItemActions(
         val contentId: String,
         val pauseIntent: PendingIntent,
-        val cancelIntent: PendingIntent,
+        val cancelIntent: PendingIntent
     )
 
     companion object {

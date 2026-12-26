@@ -58,8 +58,7 @@ object DataProvidersModule {
     @Provides
     @Singleton
     @ApplicationScope
-    fun provideApplicationScope(): CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun provideApplicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Provides
     @Singleton
@@ -78,9 +77,7 @@ object DataProvidersModule {
     @Provides
     @Singleton
     @MediaOkHttp
-    fun provideMediaOkHttpClient(
-        @BaseOkHttp baseClient: OkHttpClient,
-    ): OkHttpClient = baseClient.newBuilder()
+    fun provideMediaOkHttpClient(@BaseOkHttp baseClient: OkHttpClient): OkHttpClient = baseClient.newBuilder()
         .readTimeout(MEDIA_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
@@ -89,39 +86,34 @@ object DataProvidersModule {
 
     @Provides
     @Singleton
-    fun provideSctvDatabase(
-        @ApplicationContext context: Context,
-    ): SctvDatabase = Room.databaseBuilder(
+    fun provideSctvDatabase(@ApplicationContext context: Context): SctvDatabase = Room.databaseBuilder(
         context = context,
         klass = SctvDatabase::class.java,
-        name = SctvDatabase.DATABASE_NAME,
+        name = SctvDatabase.DATABASE_NAME
     )
         .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
 
     @Provides
     @Singleton
-    fun provideWatchHistoryDao(database: SctvDatabase): WatchHistoryDao =
-        database.watchHistoryDao()
+    fun provideWatchHistoryDao(database: SctvDatabase): WatchHistoryDao = database.watchHistoryDao()
 
     @Provides
     @Singleton
-    fun provideDownloadTaskDao(database: SctvDatabase): DownloadTaskDao =
-        database.downloadTaskDao()
+    fun provideDownloadTaskDao(database: SctvDatabase): DownloadTaskDao = database.downloadTaskDao()
 
     @Provides
     @Singleton
-    fun provideSavedVideoDao(database: SctvDatabase): SavedVideoDao =
-        database.savedVideoDao()
+    fun provideSavedVideoDao(database: SctvDatabase): SavedVideoDao = database.savedVideoDao()
 
     @Provides
     @Singleton
     fun providePreferencesDataStore(
         @ApplicationContext context: Context,
-        @ApplicationScope applicationScope: CoroutineScope,
+        @ApplicationScope applicationScope: CoroutineScope
     ): DataStore<Preferences> = createSctvPreferencesDataStore(
         produceFile = { context.preferencesDataStoreFile(PREFERENCES_FILE_NAME) },
-        scope = applicationScope,
+        scope = applicationScope
     )
 }
 
@@ -135,49 +127,35 @@ abstract class DataModule {
 
     @Binds
     @Singleton
-    abstract fun bindUpstreamProgrammeDataSource(
-        impl: OkHttpUpstreamProgrammeDataSource,
-    ): UpstreamProgrammeDataSource
+    abstract fun bindUpstreamProgrammeDataSource(impl: OkHttpUpstreamProgrammeDataSource): UpstreamProgrammeDataSource
 
     @Binds
     @Singleton
-    abstract fun bindProgrammeRepository(
-        impl: DefaultProgrammeRepository,
-    ): ProgrammeRepository
+    abstract fun bindProgrammeRepository(impl: DefaultProgrammeRepository): ProgrammeRepository
 
     @Binds
     @Singleton
-    abstract fun bindWatchHistoryRepository(
-        impl: DefaultWatchHistoryRepository,
-    ): WatchHistoryRepository
+    abstract fun bindWatchHistoryRepository(impl: DefaultWatchHistoryRepository): WatchHistoryRepository
 
     @Binds
     @Singleton
-    abstract fun bindSavedVideoRepository(
-        impl: DefaultSavedVideoRepository,
-    ): SavedVideoRepository
+    abstract fun bindSavedVideoRepository(impl: DefaultSavedVideoRepository): SavedVideoRepository
 
     @Binds
     @Singleton
-    abstract fun bindPreferencesRepository(
-        impl: DataStorePreferencesRepository,
-    ): PreferencesRepository
+    abstract fun bindPreferencesRepository(impl: DataStorePreferencesRepository): PreferencesRepository
 
     @Binds
     @Singleton
-    abstract fun bindDownloadRepository(
-        impl: DefaultDownloadRepository,
-    ): DownloadRepository
+    abstract fun bindDownloadRepository(impl: DefaultDownloadRepository): DownloadRepository
 
     @Binds
     @Singleton
     abstract fun bindLocalUriAvailabilityChecker(
-        impl: ContentResolverUriAvailabilityChecker,
+        impl: ContentResolverUriAvailabilityChecker
     ): LocalUriAvailabilityChecker
 
     @Binds
     @Singleton
-    abstract fun bindMediaSourceResolver(
-        impl: DefaultMediaSourceResolver,
-    ): MediaSourceResolver
+    abstract fun bindMediaSourceResolver(impl: DefaultMediaSourceResolver): MediaSourceResolver
 }

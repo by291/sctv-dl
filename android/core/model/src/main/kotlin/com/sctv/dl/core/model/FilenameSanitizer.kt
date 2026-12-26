@@ -49,12 +49,11 @@ fun sanitizeVideoFilename(title: String, date: String? = null): String {
  * as `"\uD800.abc"` do not leave a leading dot behind), removing control and OS-illegal
  * characters, collapsing full-width and repeated spaces, and trimming edge dots/spaces.
  */
-private fun cleanFilenameSegment(raw: String): String =
-    stripUnpairedSurrogates(raw)
-        .replace(CONTROL_CHARACTERS_PATTERN, "")
-        .replace(OS_ILLEGAL_CHARACTERS_PATTERN, "")
-        .replace(REPEATED_SPACES_PATTERN, " ")
-        .replace(EDGE_DOTS_AND_SPACES_PATTERN, "")
+private fun cleanFilenameSegment(raw: String): String = stripUnpairedSurrogates(raw)
+    .replace(CONTROL_CHARACTERS_PATTERN, "")
+    .replace(OS_ILLEGAL_CHARACTERS_PATTERN, "")
+    .replace(REPEATED_SPACES_PATTERN, " ")
+    .replace(EDGE_DOTS_AND_SPACES_PATTERN, "")
 
 /**
  * Strips lone UTF-16 surrogates while preserving valid surrogate pairs.

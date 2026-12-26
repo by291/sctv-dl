@@ -15,8 +15,8 @@ import com.sctv.dl.core.model.WatchHistoryEntry
 @Entity(
     tableName = "watch_history",
     indices = [
-        Index(value = ["watched_at_epoch_ms"]),
-    ],
+        Index(value = ["watched_at_epoch_ms"])
+    ]
 )
 data class WatchHistoryEntity(
     @PrimaryKey
@@ -39,7 +39,7 @@ data class WatchHistoryEntity(
     @ColumnInfo(name = "duration_ms")
     val durationMs: Long,
     @ColumnInfo(name = "watched_at_epoch_ms")
-    val watchedAtEpochMs: Long,
+    val watchedAtEpochMs: Long
 )
 
 /** Maps this persisted Room row to the pure-JVM [WatchHistoryEntry] domain model. */
@@ -53,7 +53,7 @@ fun WatchHistoryEntity.toDomain(): WatchHistoryEntry = WatchHistoryEntry(
     coverUrl = coverUrl,
     positionMs = positionMs,
     durationMs = durationMs,
-    watchedAtEpochMs = watchedAtEpochMs,
+    watchedAtEpochMs = watchedAtEpochMs
 )
 
 /** Maps this [WatchHistoryEntry] domain model to a Room [WatchHistoryEntity] for upsertion. */
@@ -67,5 +67,5 @@ fun WatchHistoryEntry.toEntity(): WatchHistoryEntity = WatchHistoryEntity(
     coverUrl = coverUrl,
     positionMs = positionMs,
     durationMs = durationMs,
-    watchedAtEpochMs = watchedAtEpochMs,
+    watchedAtEpochMs = watchedAtEpochMs
 )

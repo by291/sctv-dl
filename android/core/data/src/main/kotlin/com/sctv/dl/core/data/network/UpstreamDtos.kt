@@ -31,26 +31,17 @@ internal val UPSTREAM_JSON = Json {
 internal data class UpstreamEnvelopeDto(
     val rs: JsonPrimitive? = null,
     val error: JsonElement? = null,
-    val data: JsonElement? = null,
+    val data: JsonElement? = null
 )
 
 @Serializable
-internal data class ProgrammesPageDto(
-    val records: List<RawProgrammeDto>,
-)
+internal data class ProgrammesPageDto(val records: List<RawProgrammeDto>)
 
 @Serializable
-internal data class RawProgrammeDto(
-    val id: String,
-    val name: String,
-    val cover: JsonElement? = null,
-)
+internal data class RawProgrammeDto(val id: String, val name: String, val cover: JsonElement? = null)
 
 @Serializable
-internal data class RawBroadcastDateDto(
-    val id: String,
-    val date: String,
-)
+internal data class RawBroadcastDateDto(val id: String, val date: String)
 
 @Serializable
 internal data class RawContentDto(
@@ -59,7 +50,7 @@ internal data class RawContentDto(
     val cover: JsonElement? = null,
     val video: JsonElement? = null,
     val videoStandard: JsonElement? = null,
-    val pubTime: JsonElement? = null,
+    val pubTime: JsonElement? = null
 )
 
 /**
@@ -105,7 +96,7 @@ internal object UpstreamEnvelopeParser {
             Programme(
                 id = id,
                 name = name,
-                coverUrl = normalizeCoverUrl(extractOptionalString(record.cover)),
+                coverUrl = normalizeCoverUrl(extractOptionalString(record.cover))
             )
         }
     }
@@ -152,24 +143,20 @@ internal object UpstreamEnvelopeParser {
                 videoUrl = videoUrl,
                 standardVideoUrl = standardVideoUrl,
                 pubTime = extractOptionalText(row.pubTime),
-                playable = videoUrl != null || standardVideoUrl != null,
+                playable = videoUrl != null || standardVideoUrl != null
             )
         }
     }
 
-    private inline fun <reified T> decodeOrMalformed(rawJson: String, errorMessage: String): T =
-        try {
-            UPSTREAM_JSON.decodeFromString<T>(rawJson)
-        } catch (error: SerializationException) {
-            throw ProgrammeFailure(ProgrammeFailureKind.MALFORMED, errorMessage, cause = error)
-        } catch (error: IllegalArgumentException) {
-            throw ProgrammeFailure(ProgrammeFailureKind.MALFORMED, errorMessage, cause = error)
-        }
+    private inline fun <reified T> decodeOrMalformed(rawJson: String, errorMessage: String): T = try {
+        UPSTREAM_JSON.decodeFromString<T>(rawJson)
+    } catch (error: SerializationException) {
+        throw ProgrammeFailure(ProgrammeFailureKind.MALFORMED, errorMessage, cause = error)
+    } catch (error: IllegalArgumentException) {
+        throw ProgrammeFailure(ProgrammeFailureKind.MALFORMED, errorMessage, cause = error)
+    }
 
-    private inline fun <reified T> decodeElementOrMalformed(
-        element: JsonElement,
-        errorMessage: String,
-    ): T = try {
+    private inline fun <reified T> decodeElementOrMalformed(element: JsonElement, errorMessage: String): T = try {
         UPSTREAM_JSON.decodeFromJsonElement(kotlinx.serialization.serializer<T>(), element)
     } catch (error: SerializationException) {
         throw ProgrammeFailure(ProgrammeFailureKind.MALFORMED, errorMessage, cause = error)

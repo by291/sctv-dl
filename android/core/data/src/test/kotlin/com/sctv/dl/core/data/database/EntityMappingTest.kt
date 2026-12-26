@@ -24,7 +24,7 @@ class EntityMappingTest {
             coverUrl = "https://kscgc.scgchc.com/sctv/a.jpg",
             positionMs = 45_000L,
             durationMs = 180_000L,
-            watchedAtEpochMs = 1_700_000_000_000L,
+            watchedAtEpochMs = 1_700_000_000_000L
         )
 
         assertEquals(original, original.toEntity().toDomain())
@@ -40,7 +40,7 @@ class EntityMappingTest {
             broadcastDate = "2026-12-26",
             title = "收藏视频",
             coverUrl = null,
-            savedAtMs = 1_700_000_001_000L,
+            savedAtMs = 1_700_000_001_000L
         )
 
         assertEquals(original, original.toEntity().toDomain())
@@ -64,7 +64,7 @@ class EntityMappingTest {
             totalBytes = 1024L,
             mediaStoreUri = "content://media/external/video/media/1",
             createdAtEpochMs = 100L,
-            updatedAtEpochMs = 200L,
+            updatedAtEpochMs = 200L
         )
 
         assertEquals(original, original.toEntity().toDomain())

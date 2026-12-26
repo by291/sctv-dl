@@ -5,9 +5,9 @@ import com.sctv.dl.core.data.di.ApplicationScope
 import com.sctv.dl.core.data.di.MonotonicClock
 import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
-import com.sctv.dl.core.model.CachedSearchClip
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -28,11 +28,7 @@ interface ProgrammeRepository {
     suspend fun getDates(programmeId: String, forceRefresh: Boolean = false): List<BroadcastDate>
 
     /** Loads clips/episodes for [programmeId] and [dateId] (cached for 1 minute). */
-    suspend fun getContents(
-        programmeId: String,
-        dateId: String,
-        forceRefresh: Boolean = false,
-    ): List<ProgrammeContent>
+    suspend fun getContents(programmeId: String, dateId: String, forceRefresh: Boolean = false): List<ProgrammeContent>
 
     /** Snapshot of currently unexpired cached broadcast clips ordered most-recently-accessed first. */
     val cachedSearchClips: StateFlow<List<CachedSearchClip>>
@@ -45,10 +41,7 @@ interface ProgrammeRepository {
 }
 
 /** Composite cache key preserving distinct broadcast editions that share the same calendar date. */
-internal data class ContentsCacheKey(
-    val programmeId: String,
-    val dateId: String,
-)
+internal data class ContentsCacheKey(val programmeId: String, val dateId: String)
 
 /**
  * Default [ProgrammeRepository] backed by [UpstreamProgrammeDataSource] and per-resource
@@ -59,7 +52,7 @@ class DefaultProgrammeRepository internal constructor(
     private val upstreamDataSource: UpstreamProgrammeDataSource,
     private val programmesCache: SingleflightTtlCache<String, List<Programme>>,
     private val datesCache: SingleflightTtlCache<String, List<BroadcastDate>>,
-    private val contentsCache: SingleflightTtlCache<ContentsCacheKey, List<ProgrammeContent>>,
+    private val contentsCache: SingleflightTtlCache<ContentsCacheKey, List<ProgrammeContent>>
 ) : ProgrammeRepository {
 
     private val metadataLock = Any()
@@ -67,13 +60,15 @@ class DefaultProgrammeRepository internal constructor(
 
     // Bounded LRU map (`programmeId -> (dateId -> YYYY-MM-DD)`) sized to match `datesCache`.
     private val dateMapsByProgramme = object : LinkedHashMap<String, Map<String, String>>(
-        /* initialCapacity = */ 16,
-        /* loadFactor = */ 0.75f,
-        /* accessOrder = */ true,
+        /* initialCapacity = */
+        16,
+        /* loadFactor = */
+        0.75f,
+        /* accessOrder = */
+        true
     ) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, Map<String, String>>,
-        ): Boolean = size > DATES_CACHE_MAX_ENTRIES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>): Boolean =
+            size > DATES_CACHE_MAX_ENTRIES
     }
 
     private var metadataEpoch = 0L
@@ -87,24 +82,24 @@ class DefaultProgrammeRepository internal constructor(
     constructor(
         upstreamDataSource: UpstreamProgrammeDataSource,
         @ApplicationScope applicationScope: CoroutineScope,
-        monotonicClock: MonotonicClock,
+        monotonicClock: MonotonicClock
     ) : this(
         upstreamDataSource = upstreamDataSource,
         programmesCache = SingleflightTtlCache(
             maxEntries = PROGRAMMES_CACHE_MAX_ENTRIES,
             nowMs = monotonicClock::elapsedMs,
-            scope = applicationScope,
+            scope = applicationScope
         ),
         datesCache = SingleflightTtlCache(
             maxEntries = DATES_CACHE_MAX_ENTRIES,
             nowMs = monotonicClock::elapsedMs,
-            scope = applicationScope,
+            scope = applicationScope
         ),
         contentsCache = SingleflightTtlCache(
             maxEntries = CONTENTS_CACHE_MAX_ENTRIES,
             nowMs = monotonicClock::elapsedMs,
-            scope = applicationScope,
-        ),
+            scope = applicationScope
+        )
     )
 
     override suspend fun getProgrammes(forceRefresh: Boolean): List<Programme> {
@@ -128,7 +123,7 @@ class DefaultProgrammeRepository internal constructor(
                         rebuildCachedSearchClipsLocked()
                     }
                 }
-            },
+            }
         ) {
             upstreamDataSource.fetchProgrammes()
         }
@@ -161,7 +156,7 @@ class DefaultProgrammeRepository internal constructor(
                         rebuildCachedSearchClipsLocked()
                     }
                 }
-            },
+            }
         ) {
             upstreamDataSource.fetchDates(programmeId)
         }
@@ -170,7 +165,7 @@ class DefaultProgrammeRepository internal constructor(
     override suspend fun getContents(
         programmeId: String,
         dateId: String,
-        forceRefresh: Boolean,
+        forceRefresh: Boolean
     ): List<ProgrammeContent> {
         val epoch = synchronized(metadataLock) { metadataEpoch }
         val key = ContentsCacheKey(programmeId = programmeId, dateId = dateId)
@@ -184,7 +179,7 @@ class DefaultProgrammeRepository internal constructor(
                         rebuildCachedSearchClipsLocked()
                     }
                 }
-            },
+            }
         ) {
             upstreamDataSource.fetchContents(programmeId, dateId)
         }
@@ -228,7 +223,7 @@ class DefaultProgrammeRepository internal constructor(
                     programmeName = programmeName,
                     dateId = key.dateId,
                     broadcastDate = broadcastDate,
-                    content = content,
+                    content = content
                 )
             }
         }

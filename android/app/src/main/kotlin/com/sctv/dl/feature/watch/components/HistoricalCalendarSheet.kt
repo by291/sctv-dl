@@ -79,15 +79,11 @@ private val CALENDAR_DAY_ROW_SPACING = 4.dp
 private enum class CalendarViewMode {
     DAY,
     MONTH,
-    YEAR,
+    YEAR
 }
 
 @Immutable
-private data class CalendarDayCellModel(
-    val dayNumber: Int,
-    val isoDate: String,
-    val editionCount: Int,
-)
+private data class CalendarDayCellModel(val dayNumber: Int, val isoDate: String, val editionCount: Int)
 
 /**
  * Archive-spanning historical calendar `ModalBottomSheet` supporting 3-level drill-down
@@ -106,17 +102,17 @@ fun HistoricalCalendarSheet(
     activeDateId: String?,
     activeCalendarDate: String?,
     onSelectEdition: (String) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         if (dateIndex == null || dateIndex.uniqueDates.isEmpty()) {
             StateMessageView(
@@ -126,7 +122,7 @@ fun HistoricalCalendarSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 24.dp)
             )
             return@ModalBottomSheet
         }
@@ -135,7 +131,7 @@ fun HistoricalCalendarSheet(
             dateIndex = dateIndex,
             activeDateId = activeDateId,
             activeCalendarDate = activeCalendarDate,
-            onSelectEdition = onSelectEdition,
+            onSelectEdition = onSelectEdition
         )
     }
 }
@@ -145,7 +141,7 @@ private fun HistoricalCalendarContent(
     dateIndex: BroadcastDateIndex,
     activeDateId: String?,
     activeCalendarDate: String?,
-    onSelectEdition: (String) -> Unit,
+    onSelectEdition: (String) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
     val earliestDate = remember(dateIndex) { LocalDate.parse(dateIndex.earliestDate!!) }
@@ -189,7 +185,7 @@ private fun HistoricalCalendarContent(
 
     val pagerState = rememberPagerState(
         initialPage = monthIndexOf(initialYearMonth),
-        pageCount = { totalMonthPages },
+        pageCount = { totalMonthPages }
     )
     val displayedYearMonth = yearMonthAt(pagerState.currentPage)
 
@@ -201,8 +197,8 @@ private fun HistoricalCalendarContent(
             computeYearPageStart(
                 targetYear = initialYearMonth.year,
                 earliestYear = earliestYear,
-                latestYear = latestYear,
-            ),
+                latestYear = latestYear
+            )
         )
     }
 
@@ -221,17 +217,17 @@ private fun HistoricalCalendarContent(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(bottom = 20.dp),
+            .padding(bottom = 20.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = "选择播出日期",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             TextButton(
@@ -248,7 +244,7 @@ private fun HistoricalCalendarContent(
                     } else {
                         editions.firstOrNull()?.let { onSelectEdition(it.id) }
                     }
-                },
+                }
             ) {
                 Text(text = "最新一期", style = MaterialTheme.typography.labelLarge)
             }
@@ -303,7 +299,7 @@ private fun HistoricalCalendarContent(
                         yearPageStart = computeYearPageStart(
                             targetYear = (yearPageStart + YEAR_PAGE_SIZE).coerceAtMost(latestYear),
                             earliestYear = earliestYear,
-                            latestYear = latestYear,
+                            latestYear = latestYear
                         )
                     }
                 }
@@ -319,14 +315,14 @@ private fun HistoricalCalendarContent(
                         yearPageStart = computeYearPageStart(
                             targetYear = browsedYear,
                             earliestYear = earliestYear,
-                            latestYear = latestYear,
+                            latestYear = latestYear
                         )
                         viewMode = CalendarViewMode.YEAR
                     }
 
                     CalendarViewMode.YEAR -> Unit
                 }
-            },
+            }
         )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -337,7 +333,7 @@ private fun HistoricalCalendarContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(CALENDAR_BODY_HEIGHT),
+                .height(CALENDAR_BODY_HEIGHT)
         ) {
             AnimatedContent(
                 targetState = viewMode,
@@ -346,13 +342,13 @@ private fun HistoricalCalendarContent(
                         fadeIn(tween(durationMillis = 150, easing = LinearOutSlowInEasing)) +
                             scaleIn(
                                 initialScale = 0.97f,
-                                animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing),
+                                animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
                             )
                         ) togetherWith fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing),
+                        animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing)
                     )
                 },
-                label = "calendar_dimension_transition",
+                label = "calendar_dimension_transition"
             ) { mode ->
                 when (mode) {
                     CalendarViewMode.DAY -> {
@@ -370,7 +366,7 @@ private fun HistoricalCalendarContent(
                                 } else {
                                     editions.firstOrNull()?.let { onSelectEdition(it.id) }
                                 }
-                            },
+                            }
                         )
                     }
 
@@ -383,7 +379,7 @@ private fun HistoricalCalendarContent(
                                 val targetPage = monthIndexOf(YearMonth.of(browsedYear, month))
                                 coroutineScope.launch { pagerState.scrollToPage(targetPage) }
                                 viewMode = CalendarViewMode.DAY
-                            },
+                            }
                         )
                     }
 
@@ -396,7 +392,7 @@ private fun HistoricalCalendarContent(
                             onSelectYear = { year ->
                                 browsedYear = year
                                 viewMode = CalendarViewMode.MONTH
-                            },
+                            }
                         )
                     }
                 }
@@ -411,15 +407,15 @@ private fun HistoricalCalendarContent(
                 text = "$pendingIsoDate 共 ${pendingEditions.size} 档播出",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
+                    fontFeatureSettings = "tnum"
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
             EditionChipsRow(
                 editions = pendingEditions,
                 activeDateId = activeDateId,
-                onSelectEdition = onSelectEdition,
+                onSelectEdition = onSelectEdition
             )
         }
     }
@@ -436,11 +432,13 @@ private fun CalendarNavigationHeader(
     canGoNext: Boolean,
     onPrevClick: () -> Unit,
     onNextClick: () -> Unit,
-    onDrillUpClick: () -> Unit,
+    onDrillUpClick: () -> Unit
 ) {
     val headerTitle = when (viewMode) {
         CalendarViewMode.DAY -> "${displayedYearMonth.year}年${displayedYearMonth.monthValue}月"
+
         CalendarViewMode.MONTH -> "${browsedYear}年"
+
         CalendarViewMode.YEAR -> if (yearPageStart == yearPageEnd) {
             "${yearPageStart}年"
         } else {
@@ -451,7 +449,7 @@ private fun CalendarNavigationHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         IconButton(onClick = onPrevClick, enabled = canGoPrev) {
             Icon(
@@ -460,7 +458,7 @@ private fun CalendarNavigationHeader(
                     CalendarViewMode.DAY -> "上个月"
                     CalendarViewMode.MONTH -> "上一年"
                     CalendarViewMode.YEAR -> "上一页年份"
-                },
+                }
             )
         }
 
@@ -469,29 +467,29 @@ private fun CalendarNavigationHeader(
                 text = headerTitle,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
+                    fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             )
         } else {
             Surface(
                 onClick = onDrillUpClick,
                 shape = RoundedCornerShape(8.dp),
-                color = Color.Transparent,
+                color = Color.Transparent
             ) {
                 Row(
                     modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = headerTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
+                            fontFeatureSettings = "tnum"
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -501,7 +499,7 @@ private fun CalendarNavigationHeader(
                             "切换年份视图"
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -514,7 +512,7 @@ private fun CalendarNavigationHeader(
                     CalendarViewMode.DAY -> "下个月"
                     CalendarViewMode.MONTH -> "下一年"
                     CalendarViewMode.YEAR -> "下一页年份"
-                },
+                }
             )
         }
     }
@@ -527,14 +525,14 @@ private fun SwipeableDayViewContent(
     dateIndex: BroadcastDateIndex,
     selectedIsoDate: String,
     todayIsoDate: String,
-    onDayClick: (String) -> Unit,
+    onDayClick: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(CALENDAR_WEEKDAY_ROW_HEIGHT),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             WEEKDAY_LABELS.forEach { dayLabel ->
                 Text(
@@ -542,7 +540,7 @@ private fun SwipeableDayViewContent(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -554,7 +552,7 @@ private fun SwipeableDayViewContent(
             beyondViewportPageCount = 1,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
         ) { page ->
             val pageMonth = yearMonthAt(page)
             MonthCalendarGrid(
@@ -562,7 +560,7 @@ private fun SwipeableDayViewContent(
                 dateIndex = dateIndex,
                 selectedIsoDate = selectedIsoDate,
                 todayIsoDate = todayIsoDate,
-                onDayClick = onDayClick,
+                onDayClick = onDayClick
             )
         }
     }
@@ -574,7 +572,7 @@ private fun MonthCalendarGrid(
     dateIndex: BroadcastDateIndex,
     selectedIsoDate: String,
     todayIsoDate: String,
-    onDayClick: (String) -> Unit,
+    onDayClick: (String) -> Unit
 ) {
     // Cache the 42 day cells per (yearMonth, dateIndex) so horizontal swipe frames do zero
     // LocalDate/ISO-string allocations during drag.
@@ -590,7 +588,7 @@ private fun MonthCalendarGrid(
                 CalendarDayCellModel(
                     dayNumber = dayOfMonth,
                     isoDate = isoDate,
-                    editionCount = dateIndex.editionsFor(isoDate).size,
+                    editionCount = dateIndex.editionsFor(isoDate).size
                 )
             }
         }
@@ -602,7 +600,7 @@ private fun MonthCalendarGrid(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CALENDAR_DAY_ROW_HEIGHT),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 for (column in 0 until CALENDAR_COLUMNS) {
                     val cell = cells[row * CALENDAR_COLUMNS + column]
@@ -610,7 +608,7 @@ private fun MonthCalendarGrid(
                         Spacer(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
                         )
                     } else {
                         CalendarDayCell(
@@ -622,7 +620,7 @@ private fun MonthCalendarGrid(
                             onClick = { onDayClick(cell.isoDate) },
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
                         )
                     }
                 }
@@ -639,7 +637,7 @@ private fun CalendarDayCell(
     isToday: Boolean,
     hasMultipleEditions: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val backgroundColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
@@ -659,16 +657,16 @@ private fun CalendarDayCell(
                 .clip(CircleShape)
                 .background(backgroundColor)
                 .then(if (isAvailable) Modifier.clickable(onClick = onClick) else Modifier),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = dayNumber.toString(),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected || isAvailable) FontWeight.SemiBold else FontWeight.Normal,
-                        fontFeatureSettings = "tnum",
+                        fontFeatureSettings = "tnum"
                     ),
-                    color = textColor,
+                    color = textColor
                 )
                 if (hasMultipleEditions) {
                     Spacer(modifier = Modifier.height(1.dp))
@@ -681,8 +679,8 @@ private fun CalendarDayCell(
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {
                                     MaterialTheme.colorScheme.primary
-                                },
-                            ),
+                                }
+                            )
                     )
                 }
             }
@@ -695,17 +693,17 @@ private fun MonthGridView(
     year: Int,
     selectedYearMonth: YearMonth,
     availableYearMonths: Set<YearMonth>,
-    onSelectMonth: (Int) -> Unit,
+    onSelectMonth: (Int) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             for (row in 0 until 4) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     for (column in 0 until 3) {
                         val month = row * 3 + column + 1
@@ -716,7 +714,7 @@ private fun MonthGridView(
                                 month == selectedYearMonth.monthValue,
                             isAvailable = candidate in availableYearMonths,
                             onClick = { onSelectMonth(month) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -731,17 +729,17 @@ private fun YearGridView(
     pageEndYear: Int,
     selectedYear: Int,
     availableYears: Set<Int>,
-    onSelectYear: (Int) -> Unit,
+    onSelectYear: (Int) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             for (row in 0 until 4) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     for (column in 0 until 3) {
                         val year = pageStartYear + row * 3 + column
@@ -753,7 +751,7 @@ private fun YearGridView(
                                 isSelected = year == selectedYear,
                                 isAvailable = year in availableYears,
                                 onClick = { onSelectYear(year) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -769,21 +767,21 @@ private fun DrillDownGridCell(
     isSelected: Boolean,
     isAvailable: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         enabled = isAvailable,
         shape = RoundedCornerShape(10.dp),
         color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
+                    fontFeatureSettings = "tnum"
                 ),
                 color = when {
                     isSelected -> MaterialTheme.colorScheme.onPrimary
@@ -791,17 +789,13 @@ private fun DrillDownGridCell(
                     else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
                 },
                 maxLines = 1,
-                softWrap = false,
+                softWrap = false
             )
         }
     }
 }
 
-private fun computeYearPageStart(
-    targetYear: Int,
-    earliestYear: Int,
-    latestYear: Int,
-): Int {
+private fun computeYearPageStart(targetYear: Int, earliestYear: Int, latestYear: Int): Int {
     if (latestYear - earliestYear + 1 <= YEAR_PAGE_SIZE) {
         return earliestYear
     }

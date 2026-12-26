@@ -50,7 +50,7 @@ data class WatchKey(
     val dateId: String? = null,
     val dateFallback: String? = null,
     val videoId: String? = null,
-    val offlineContentId: String? = null,
+    val offlineContentId: String? = null
 ) : SctvNavKey
 
 /** Full-screen Quick Jump search route supporting programme, pinyin, and date jumps. */
@@ -65,7 +65,7 @@ data object SettingsKey : SctvNavKey
 val SCTV_TOP_LEVEL_KEYS: List<SctvNavKey> = listOf(
     HomeKey,
     BookmarksKey,
-    DownloadsKey,
+    DownloadsKey
 )
 
 /**
@@ -76,14 +76,14 @@ fun PlaybackQueueItem.toWatchKey(): WatchKey = if (isOfflineOnly) {
     WatchKey(
         programmeId = programmeId,
         dateId = dateId.takeIf { it.isNotBlank() },
-        offlineContentId = content.id,
+        offlineContentId = content.id
     )
 } else {
     WatchKey(
         programmeId = programmeId,
         dateId = dateId.takeIf { it.isNotBlank() },
         dateFallback = broadcastDate?.takeIf { it.isNotBlank() },
-        videoId = content.id,
+        videoId = content.id
     )
 }
 
@@ -92,21 +92,22 @@ fun PlaybackQueueItem.toWatchKey(): WatchKey = if (isOfflineOnly) {
  */
 fun QuickJumpAction.toWatchKey(): WatchKey = when (this) {
     is QuickJumpAction.OpenProgramme -> WatchKey(programmeId = programme.id)
+
     is QuickJumpAction.OpenDate -> WatchKey(
         programmeId = programmeId,
-        dateFallback = isoDate,
+        dateFallback = isoDate
     )
 
     is QuickJumpAction.PlayClip -> WatchKey(
         programmeId = programmeId,
         dateId = dateId,
-        videoId = videoId,
+        videoId = videoId
     )
 
     is QuickJumpAction.ResumeHistory -> WatchKey(
         programmeId = entry.programmeId,
         dateId = entry.dateId,
-        videoId = entry.contentId,
+        videoId = entry.contentId
     )
 }
 
@@ -122,7 +123,7 @@ data class SctvBackStackState(
     val currentTab: SctvNavKey = HomeKey,
     val homeStack: List<SctvNavKey> = listOf(HomeKey),
     val bookmarksStack: List<SctvNavKey> = listOf(BookmarksKey),
-    val downloadsStack: List<SctvNavKey> = listOf(DownloadsKey),
+    val downloadsStack: List<SctvNavKey> = listOf(DownloadsKey)
 ) {
     /** Active visible back stack corresponding to [currentTab]. */
     val currentStack: List<SctvNavKey>
@@ -140,22 +141,19 @@ data class SctvBackStackState(
         else -> error("Unsupported top-level tab: $tab")
     }
 
-    internal fun withStack(tab: SctvNavKey, stack: List<SctvNavKey>): SctvBackStackState =
-        when (tab) {
-            HomeKey -> copy(homeStack = stack)
-            BookmarksKey -> copy(bookmarksStack = stack)
-            DownloadsKey -> copy(downloadsStack = stack)
-            else -> error("Unsupported top-level tab: $tab")
-        }
+    internal fun withStack(tab: SctvNavKey, stack: List<SctvNavKey>): SctvBackStackState = when (tab) {
+        HomeKey -> copy(homeStack = stack)
+        BookmarksKey -> copy(bookmarksStack = stack)
+        DownloadsKey -> copy(downloadsStack = stack)
+        else -> error("Unsupported top-level tab: $tab")
+    }
 }
 
 /**
  * Pure-Kotlin, JVM-testable state machine managing per-tab Navigation 3 back stacks and
  * single-instance `WatchKey` routing for media-notification `onNewIntent` events.
  */
-class SctvBackStackController(
-    initialState: SctvBackStackState = SctvBackStackState(),
-) {
+class SctvBackStackController(initialState: SctvBackStackState = SctvBackStackState()) {
     var state: SctvBackStackState = initialState
         private set
 
@@ -234,6 +232,7 @@ class SctvBackStackController(
 
         val targetTab = when {
             state.currentStack.any { it is WatchKey } -> state.currentTab
+
             else -> SCTV_TOP_LEVEL_KEYS.firstOrNull { tab ->
                 state.stackFor(tab).any { it is WatchKey }
             }

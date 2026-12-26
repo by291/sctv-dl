@@ -26,7 +26,7 @@ data class PlaybackQueueItem(
     val dateId: String,
     val broadcastDate: String?,
     val content: ProgrammeContent,
-    val isOfflineOnly: Boolean = false,
+    val isOfflineOnly: Boolean = false
 )
 
 /**
@@ -35,11 +35,7 @@ data class PlaybackQueueItem(
  * Kept strictly separate from [ActivePlaybackState] so low-frequency UI consumers never recompose
  * on every playback tick.
  */
-data class PlaybackProgress(
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
-    val bufferedPositionMs: Long = 0L,
-)
+data class PlaybackProgress(val positionMs: Long = 0L, val durationMs: Long = 0L, val bufferedPositionMs: Long = 0L)
 
 /**
  * One-shot playback notifications emitted over a buffered channel rather than sticky state fields.
@@ -71,7 +67,7 @@ data class ActivePlaybackState(
     val hasStandardQuality: Boolean = false,
     val isLocalPlayback: Boolean = false,
     val hasNext: Boolean = false,
-    val errorMessage: String? = null,
+    val errorMessage: String? = null
 )
 
 /**
@@ -86,11 +82,7 @@ interface PlaybackController {
     val playbackEvents: Flow<PlaybackEvent>
     val playerFlow: StateFlow<Player?>
 
-    suspend fun loadQueue(
-        items: List<PlaybackQueueItem>,
-        startIndex: Int,
-        resumePositionMs: Long? = null,
-    )
+    suspend fun loadQueue(items: List<PlaybackQueueItem>, startIndex: Int, resumePositionMs: Long? = null)
 
     suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean
     suspend fun switchQuality(quality: DownloadQuality)
@@ -141,7 +133,7 @@ internal interface PlaybackEngine {
         item: PlaybackQueueItem,
         source: ResolvedPlaybackSource,
         startPositionMs: Long,
-        playWhenReady: Boolean,
+        playWhenReady: Boolean
     )
 
     fun play()

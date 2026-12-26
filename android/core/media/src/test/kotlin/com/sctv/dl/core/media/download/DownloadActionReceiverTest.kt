@@ -33,7 +33,7 @@ class DownloadActionReceiverTest {
             pauseError = IOException("disk full"),
             cancelError = IllegalStateException("sqlite busy"),
             pauseAllError = RuntimeException("transient failure"),
-            cancelAllError = IllegalStateException("database locked"),
+            cancelAllError = IllegalStateException("database locked")
         )
 
         handleDownloadNotificationAction(DownloadNotifications.ACTION_PAUSE, "c1", failingManager)
@@ -45,7 +45,7 @@ class DownloadActionReceiverTest {
     @Test
     fun `rethrows CancellationException to preserve coroutine cancellation`() {
         val cancelledManager = RecordingDownloadManager(
-            pauseError = CancellationException("cancelled"),
+            pauseError = CancellationException("cancelled")
         )
 
         assertThrows(CancellationException::class.java) {
@@ -53,7 +53,7 @@ class DownloadActionReceiverTest {
                 handleDownloadNotificationAction(
                     action = DownloadNotifications.ACTION_PAUSE,
                     contentId = "c1",
-                    downloadManager = cancelledManager,
+                    downloadManager = cancelledManager
                 )
             }
         }
@@ -63,7 +63,7 @@ class DownloadActionReceiverTest {
         private val pauseError: Throwable? = null,
         private val cancelError: Throwable? = null,
         private val pauseAllError: Throwable? = null,
-        private val cancelAllError: Throwable? = null,
+        private val cancelAllError: Throwable? = null
     ) : SctvDownloadManager {
         val pausedIds = mutableListOf<String>()
         val canceledIds = mutableListOf<String>()
@@ -75,7 +75,7 @@ class DownloadActionReceiverTest {
             programmeName: String,
             dateId: String,
             broadcastDate: String?,
-            content: ProgrammeContent,
+            content: ProgrammeContent
         ): Boolean = false
 
         override suspend fun enqueueBatch(
@@ -83,7 +83,7 @@ class DownloadActionReceiverTest {
             programmeName: String,
             dateId: String,
             broadcastDate: String?,
-            contents: List<ProgrammeContent>,
+            contents: List<ProgrammeContent>
         ): Int = 0
 
         override suspend fun pause(contentId: String) {

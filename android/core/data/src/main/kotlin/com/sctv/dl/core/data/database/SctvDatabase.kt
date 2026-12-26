@@ -17,10 +17,10 @@ import com.sctv.dl.core.data.database.entity.WatchHistoryEntity
     entities = [
         WatchHistoryEntity::class,
         DownloadTaskEntity::class,
-        SavedVideoEntity::class,
+        SavedVideoEntity::class
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = false
 )
 abstract class SctvDatabase : RoomDatabase() {
 

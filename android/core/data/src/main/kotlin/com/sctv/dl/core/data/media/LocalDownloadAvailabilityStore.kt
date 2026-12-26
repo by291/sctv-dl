@@ -19,9 +19,7 @@ import kotlinx.coroutines.sync.withLock
  * deletes a downloaded MP4 externally from the Gallery.
  */
 @Singleton
-class LocalDownloadAvailabilityStore @Inject constructor(
-    private val downloadRepository: DownloadRepository,
-) {
+class LocalDownloadAvailabilityStore @Inject constructor(private val downloadRepository: DownloadRepository) {
 
     private val probeMutex = Mutex()
     private val _availabilityByUri = MutableStateFlow<Map<String, Boolean>>(emptyMap())
@@ -35,10 +33,7 @@ class LocalDownloadAvailabilityStore @Inject constructor(
      *
      * Returns the filtered list of tasks whose local files remain readable.
      */
-    suspend fun filterReadable(
-        completedTasks: List<DownloadTask>,
-        forceRecheck: Boolean = false,
-    ): List<DownloadTask> {
+    suspend fun filterReadable(completedTasks: List<DownloadTask>, forceRecheck: Boolean = false): List<DownloadTask> {
         val currentUris = completedTasks.mapNotNull { task ->
             task.mediaStoreUri?.takeIf(String::isNotBlank)
         }.toSet()

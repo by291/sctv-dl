@@ -40,7 +40,7 @@ class PlaybackCoordinator internal constructor(
     private val preferencesRepository: PreferencesRepository,
     private val serviceBridge: PlaybackServiceBridge,
     private val scope: CoroutineScope,
-    private val clock: () -> Long,
+    private val clock: () -> Long
 ) : PlaybackController {
     @Inject
     constructor(
@@ -48,7 +48,7 @@ class PlaybackCoordinator internal constructor(
         watchHistoryRepository: WatchHistoryRepository,
         preferencesRepository: PreferencesRepository,
         serviceConnection: PlaybackServiceConnection,
-        @PlaybackScope scope: CoroutineScope,
+        @PlaybackScope scope: CoroutineScope
     ) : this(
         mediaSourceResolver = mediaSourceResolver,
         watchHistoryRepository = watchHistoryRepository,
@@ -59,7 +59,7 @@ class PlaybackCoordinator internal constructor(
             override fun releaseBindingIfIdle() = serviceConnection.unbindIfBound()
         },
         scope = scope,
-        clock = System::currentTimeMillis,
+        clock = System::currentTimeMillis
     )
 
     private val _playbackState = MutableStateFlow(ActivePlaybackState())
@@ -112,13 +112,13 @@ class PlaybackCoordinator internal constructor(
                 progress.copy(
                     positionMs = positionMs.coerceAtLeast(0L),
                     durationMs = durationMs.coerceAtLeast(0L),
-                    bufferedPositionMs = bufferedMs.coerceAtLeast(0L),
+                    bufferedPositionMs = bufferedMs.coerceAtLeast(0L)
                 )
             }
             _playbackState.update { state ->
                 state.copy(
                     isPlaying = isPlaying,
-                    durationMs = durationMs.coerceAtLeast(0L),
+                    durationMs = durationMs.coerceAtLeast(0L)
                 )
             }
 
@@ -170,7 +170,7 @@ class PlaybackCoordinator internal constructor(
             _playbackProgress.update { progress ->
                 progress.copy(
                     positionMs = positionMs.coerceAtLeast(0L),
-                    bufferedPositionMs = bufferedPositionMs.coerceAtLeast(0L),
+                    bufferedPositionMs = bufferedPositionMs.coerceAtLeast(0L)
                 )
             }
         }
@@ -210,7 +210,7 @@ class PlaybackCoordinator internal constructor(
                     playNextPlayableLocked(
                         queue = _playbackState.value.queue,
                         startIndex = endedIndex + 1,
-                        persistCurrent = false,
+                        persistCurrent = false
                     )
                 }
             }
@@ -230,7 +230,7 @@ class PlaybackCoordinator internal constructor(
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    errorMessage = message,
+                    errorMessage = message
                 )
             }
             persistProgressNow()
@@ -241,51 +241,48 @@ class PlaybackCoordinator internal constructor(
      * Loads [items] and starts playback at [startIndex], applying saved speed/auto-next
      * preferences and auto-resuming when progress sits between 5 seconds and 95% of duration.
      */
-    override suspend fun loadQueue(
-        items: List<PlaybackQueueItem>,
-        startIndex: Int,
-        resumePositionMs: Long?,
-    ) = commandMutex.withLock {
-        playbackGeneration += 1L
-        temporarySpeedOverride = null
+    override suspend fun loadQueue(items: List<PlaybackQueueItem>, startIndex: Int, resumePositionMs: Long?) =
+        commandMutex.withLock {
+            playbackGeneration += 1L
+            temporarySpeedOverride = null
 
-        if (items.isEmpty()) {
-            stopTickers()
-            suppressedPauseGeneration = playbackGeneration
-            activeEngine?.stop()
+            if (items.isEmpty()) {
+                stopTickers()
+                suppressedPauseGeneration = playbackGeneration
+                activeEngine?.stop()
+                explicitQualityOverride = null
+                pendingResumeCheckMs = null
+                _playbackProgress.value = PlaybackProgress()
+                _playbackState.value = ActivePlaybackState()
+                return@withLock
+            }
+
+            persistCurrentProgressSuspend()
+
+            val prefs = preferencesRepository.preferences.first()
+            val safeIndex = startIndex.coerceIn(0, items.lastIndex)
             explicitQualityOverride = null
-            pendingResumeCheckMs = null
-            _playbackProgress.value = PlaybackProgress()
-            _playbackState.value = ActivePlaybackState()
-            return@withLock
-        }
 
-        persistCurrentProgressSuspend()
+            _playbackState.update { state ->
+                state.copy(
+                    queue = items,
+                    speed = prefs.defaultPlaybackSpeed,
+                    autoPlay = prefs.autoPlay,
+                    autoPlayNext = prefs.autoPlayNext
+                )
+            }
 
-        val prefs = preferencesRepository.preferences.first()
-        val safeIndex = startIndex.coerceIn(0, items.lastIndex)
-        explicitQualityOverride = null
-
-        _playbackState.update { state ->
-            state.copy(
+            loadIndexLocked(
                 queue = items,
-                speed = prefs.defaultPlaybackSpeed,
+                index = safeIndex,
+                explicitResumePositionMs = resumePositionMs,
+                preferredQuality = null,
+                playWhenReady = prefs.autoPlay,
+                applySpeed = prefs.defaultPlaybackSpeed,
                 autoPlay = prefs.autoPlay,
-                autoPlayNext = prefs.autoPlayNext,
+                autoPlayNext = prefs.autoPlayNext
             )
         }
-
-        loadIndexLocked(
-            queue = items,
-            index = safeIndex,
-            explicitResumePositionMs = resumePositionMs,
-            preferredQuality = null,
-            playWhenReady = prefs.autoPlay,
-            applySpeed = prefs.defaultPlaybackSpeed,
-            autoPlay = prefs.autoPlay,
-            autoPlayNext = prefs.autoPlayNext,
-        )
-    }
 
     /**
      * Seamlessly replaces the active queue with [items] while keeping the currently playing
@@ -293,13 +290,12 @@ class PlaybackCoordinator internal constructor(
      *
      * Returns `true` when upgraded in place, or `false` if the current item is not in [items].
      */
-    override suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean =
-        commandMutex.withLock {
-            val upgraded = PlaybackQueueManager.upgradeKeepingCurrent(_playbackState.value, items)
-                ?: return@withLock false
-            _playbackState.value = upgraded
-            true
-        }
+    override suspend fun upgradeQueueKeepingCurrent(items: List<PlaybackQueueItem>): Boolean = commandMutex.withLock {
+        val upgraded = PlaybackQueueManager.upgradeKeepingCurrent(_playbackState.value, items)
+            ?: return@withLock false
+        _playbackState.value = upgraded
+        true
+    }
 
     /** Seeks the current episode back to `00:00`. */
     override fun restartFromBeginning() {
@@ -319,7 +315,7 @@ class PlaybackCoordinator internal constructor(
 
         val resolved = mediaSourceResolver.resolvePlaybackSource(
             content = item.content,
-            preferredQuality = quality,
+            preferredQuality = quality
         ) ?: run {
             _playbackEvents.trySend(PlaybackEvent.TransientMessage("当前清晰度暂不可用"))
             return@withLock
@@ -343,7 +339,7 @@ class PlaybackCoordinator internal constructor(
                 isBuffering = true,
                 activeQuality = resolved.quality,
                 isLocalPlayback = resolved.isLocal,
-                errorMessage = null,
+                errorMessage = null
             )
         }
 
@@ -351,7 +347,7 @@ class PlaybackCoordinator internal constructor(
             item = item,
             source = resolved,
             startPositionMs = preservePositionMs,
-            playWhenReady = wasPlayWhenReady,
+            playWhenReady = wasPlayWhenReady
         )
         engine.setPlaybackSpeed(state.speed)
     }
@@ -431,7 +427,7 @@ class PlaybackCoordinator internal constructor(
             playWhenReady = state.autoPlay,
             applySpeed = state.speed,
             autoPlay = state.autoPlay,
-            autoPlayNext = state.autoPlayNext,
+            autoPlayNext = state.autoPlayNext
         )
     }
 
@@ -441,7 +437,7 @@ class PlaybackCoordinator internal constructor(
         val advanced = playNextPlayableLocked(
             queue = state.queue,
             startIndex = state.currentIndex + 1,
-            persistCurrent = true,
+            persistCurrent = true
         )
         if (!advanced && state.currentItem != null) {
             _playbackState.update { it.copy(hasNext = false) }
@@ -461,7 +457,7 @@ class PlaybackCoordinator internal constructor(
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    errorMessage = PlaybackQueueManager.unresolvableMessage(item),
+                    errorMessage = PlaybackQueueManager.unresolvableMessage(item)
                 )
             }
             return@withLock
@@ -478,7 +474,7 @@ class PlaybackCoordinator internal constructor(
                 isLocalPlayback = resolved.isLocal,
                 hasStandardQuality = PlaybackQueueManager.hasStandardQuality(item),
                 errorMessage = null,
-                isBuffering = true,
+                isBuffering = true
             )
         }
 
@@ -486,7 +482,7 @@ class PlaybackCoordinator internal constructor(
             item = item,
             source = resolved,
             startPositionMs = retryPositionMs,
-            playWhenReady = true,
+            playWhenReady = true
         )
         engine.setPlaybackSpeed(state.speed)
     }
@@ -516,7 +512,7 @@ class PlaybackCoordinator internal constructor(
     private suspend fun playNextPlayableLocked(
         queue: List<PlaybackQueueItem>,
         startIndex: Int,
-        persistCurrent: Boolean,
+        persistCurrent: Boolean
     ): Boolean {
         if (persistCurrent) {
             persistCurrentProgressSuspend()
@@ -536,7 +532,7 @@ class PlaybackCoordinator internal constructor(
                 playWhenReady = true,
                 applySpeed = state.speed,
                 autoPlay = state.autoPlay,
-                autoPlayNext = state.autoPlayNext,
+                autoPlayNext = state.autoPlayNext
             )
             return true
         }
@@ -552,7 +548,7 @@ class PlaybackCoordinator internal constructor(
         playWhenReady: Boolean,
         applySpeed: Float,
         autoPlay: Boolean,
-        autoPlayNext: Boolean,
+        autoPlayNext: Boolean
     ) {
         val item = queue[index]
         val resolved = resolveSource(item, preferredQuality)
@@ -573,7 +569,7 @@ class PlaybackCoordinator internal constructor(
                 autoPlayNext = autoPlayNext,
                 hasStandardQuality = false,
                 hasNext = PlaybackQueueManager.hasPlayableNext(queue, index),
-                errorMessage = PlaybackQueueManager.unresolvableMessage(item),
+                errorMessage = PlaybackQueueManager.unresolvableMessage(item)
             )
             return
         }
@@ -587,7 +583,7 @@ class PlaybackCoordinator internal constructor(
             playWhenReady = playWhenReady,
             applySpeed = applySpeed,
             autoPlay = autoPlay,
-            autoPlayNext = autoPlayNext,
+            autoPlayNext = autoPlayNext
         )
     }
 
@@ -600,13 +596,13 @@ class PlaybackCoordinator internal constructor(
         playWhenReady: Boolean,
         applySpeed: Float,
         autoPlay: Boolean,
-        autoPlayNext: Boolean,
+        autoPlayNext: Boolean
     ) {
         val historyEntry = watchHistoryRepository.getEntry(item.content.id)
         val knownDurationMs = historyEntry?.durationMs?.takeIf { it > 0L } ?: 0L
         val resolution = WatchProgressTracker.resolveInitialResume(
             explicitResumePositionMs = explicitResumePositionMs,
-            historyEntry = historyEntry,
+            historyEntry = historyEntry
         )
         pendingResumeCheckMs = resolution.pendingDurationCheckMs
 
@@ -619,7 +615,7 @@ class PlaybackCoordinator internal constructor(
         _playbackProgress.value = PlaybackProgress(
             positionMs = resolution.startPositionMs,
             durationMs = knownDurationMs,
-            bufferedPositionMs = 0L,
+            bufferedPositionMs = 0L
         )
         _playbackState.value = ActivePlaybackState(
             currentItem = item,
@@ -635,7 +631,7 @@ class PlaybackCoordinator internal constructor(
             hasStandardQuality = PlaybackQueueManager.hasStandardQuality(item),
             isLocalPlayback = resolved.isLocal,
             hasNext = PlaybackQueueManager.hasPlayableNext(queue, index),
-            errorMessage = null,
+            errorMessage = null
         )
 
         if (resolution.resumedFromMs != null && resolution.pendingDurationCheckMs == null) {
@@ -646,20 +642,20 @@ class PlaybackCoordinator internal constructor(
             item = item,
             source = resolved,
             startPositionMs = resolution.startPositionMs,
-            playWhenReady = playWhenReady,
+            playWhenReady = playWhenReady
         )
         engine.setPlaybackSpeed(applySpeed)
     }
 
     private suspend fun resolveSource(
         item: PlaybackQueueItem,
-        preferredQuality: DownloadQuality?,
+        preferredQuality: DownloadQuality?
     ): ResolvedPlaybackSource? = if (item.isOfflineOnly) {
         mediaSourceResolver.resolveOfflineOnly(item.content.id)
     } else {
         mediaSourceResolver.resolvePlaybackSource(
             content = item.content,
-            preferredQuality = preferredQuality,
+            preferredQuality = preferredQuality
         )
     }
 
@@ -678,15 +674,14 @@ class PlaybackCoordinator internal constructor(
         watchHistoryRepository.recordProgress(entry)
     }
 
-    private fun buildHistoryEntry(overridePositionMs: Long? = null) =
-        WatchProgressTracker.buildHistoryEntry(
-            item = _playbackState.value.currentItem,
-            positionMs = overridePositionMs ?: activeEngine?.currentPositionMs
-                ?: _playbackProgress.value.positionMs,
-            durationMs = activeEngine?.durationMs?.takeIf { it > 0L }
-                ?: _playbackProgress.value.durationMs,
-            watchedAtEpochMs = clock(),
-        )
+    private fun buildHistoryEntry(overridePositionMs: Long? = null) = WatchProgressTracker.buildHistoryEntry(
+        item = _playbackState.value.currentItem,
+        positionMs = overridePositionMs ?: activeEngine?.currentPositionMs
+            ?: _playbackProgress.value.positionMs,
+        durationMs = activeEngine?.durationMs?.takeIf { it > 0L }
+            ?: _playbackProgress.value.durationMs,
+        watchedAtEpochMs = clock()
+    )
 
     private fun startTickers() {
         if (positionTickerJob?.isActive != true) {
@@ -698,7 +693,7 @@ class PlaybackCoordinator internal constructor(
                         progress.copy(
                             positionMs = engine.currentPositionMs.coerceAtLeast(0L),
                             durationMs = engine.durationMs.takeIf { it > 0L } ?: progress.durationMs,
-                            bufferedPositionMs = engine.bufferedPositionMs.coerceAtLeast(0L),
+                            bufferedPositionMs = engine.bufferedPositionMs.coerceAtLeast(0L)
                         )
                     }
                 }

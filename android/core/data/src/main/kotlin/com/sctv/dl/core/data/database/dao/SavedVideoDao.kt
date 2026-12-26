@@ -38,16 +38,13 @@ interface SavedVideoDao {
             ORDER BY saved_at_epoch_ms DESC, content_id ASC
             LIMIT :maxEntries
         )
-        """,
+        """
     )
     suspend fun trimToLimitInternal(maxEntries: Int)
 
     /** Atomically upserts [entry] and evicts rows beyond [maxEntries]. */
     @Transaction
-    suspend fun upsertAndTrim(
-        entry: SavedVideoEntity,
-        maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    ) {
+    suspend fun upsertAndTrim(entry: SavedVideoEntity, maxEntries: Int = DEFAULT_MAX_ENTRIES) {
         upsertInternal(entry)
         trimToLimitInternal(maxEntries.coerceAtLeast(0))
     }
@@ -57,10 +54,7 @@ interface SavedVideoDao {
      * Returns `true` when newly saved, or `false` when an existing bookmark was removed.
      */
     @Transaction
-    suspend fun toggle(
-        entry: SavedVideoEntity,
-        maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    ): Boolean {
+    suspend fun toggle(entry: SavedVideoEntity, maxEntries: Int = DEFAULT_MAX_ENTRIES): Boolean {
         val existing = getByContentIdInternal(entry.contentId)
         if (existing != null) {
             deleteByContentId(entry.contentId)

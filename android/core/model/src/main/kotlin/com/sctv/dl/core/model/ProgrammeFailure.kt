@@ -18,7 +18,7 @@ enum class ProgrammeFailureKind {
     MALFORMED,
 
     /** Transport-level error prevented receiving a valid HTTP response. */
-    NETWORK,
+    NETWORK
 }
 
 /**
@@ -29,5 +29,5 @@ class ProgrammeFailure(
     val kind: ProgrammeFailureKind,
     override val message: String,
     val httpStatus: Int? = null,
-    override val cause: Throwable? = null,
+    override val cause: Throwable? = null
 ) : RuntimeException(message, cause)

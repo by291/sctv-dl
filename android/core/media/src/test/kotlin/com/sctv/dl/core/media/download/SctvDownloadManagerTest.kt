@@ -8,13 +8,13 @@ import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.model.BroadcastDate
+import com.sctv.dl.core.model.CachedSearchClip
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
-import com.sctv.dl.core.model.CachedSearchClip
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
@@ -45,7 +45,7 @@ class SctvDownloadManagerTest {
             id = "c1",
             title = "四川新闻联播: 第一集/测试",
             originalUrl = "https://fscgc.scgchc.com/c1-orig.mp4",
-            standardUrl = "https://fscgc.scgchc.com/c1-sd.mp4",
+            standardUrl = "https://fscgc.scgchc.com/c1-sd.mp4"
         )
 
         val enqueued = harness.manager.enqueueSingle(
@@ -53,7 +53,7 @@ class SctvDownloadManagerTest {
             programmeName = "四川新闻联播",
             dateId = "d1",
             broadcastDate = "2026-12-25",
-            content = content,
+            content = content
         )
 
         assertTrue(enqueued)
@@ -72,27 +72,27 @@ class SctvDownloadManagerTest {
         val harness = createHarness(
             initialPrefs = UserPreferences(
                 defaultDownloadQuality = DownloadQuality.STANDARD,
-                wifiOnlyDownloads = true,
-            ),
+                wifiOnlyDownloads = true
+            )
         )
         val withStandard = sampleContent(
             id = "c-sd",
             title = "有标清",
             originalUrl = "https://fscgc.scgchc.com/sd-orig.mp4",
-            standardUrl = "https://fscgc.scgchc.com/sd.mp4",
+            standardUrl = "https://fscgc.scgchc.com/sd.mp4"
         )
         val withoutStandard = sampleContent(
             id = "c-orig-only",
             title = "仅原画",
             originalUrl = "https://fscgc.scgchc.com/only-orig.mp4",
-            standardUrl = null,
+            standardUrl = null
         )
 
         assertTrue(
-            harness.manager.enqueueSingle("p1", "节目", "d1", "2026-12-25", withStandard),
+            harness.manager.enqueueSingle("p1", "节目", "d1", "2026-12-25", withStandard)
         )
         assertTrue(
-            harness.manager.enqueueSingle("p1", "节目", "d1", "2026-12-25", withoutStandard),
+            harness.manager.enqueueSingle("p1", "节目", "d1", "2026-12-25", withoutStandard)
         )
 
         val sdTask = harness.dao.getByContentId("c-sd")!!
@@ -110,17 +110,17 @@ class SctvDownloadManagerTest {
         val readableUri = "content://media/external/video/media/10"
         val harness = createHarness(readableUris = setOf(readableUri))
         harness.dao.upsert(
-            sampleEntity(contentId = "already-active", status = DownloadStatus.DOWNLOADING),
+            sampleEntity(contentId = "already-active", status = DownloadStatus.DOWNLOADING)
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "already-done",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = readableUri,
-            ),
+                mediaStoreUri = readableUri
+            )
         )
         harness.dao.upsert(
-            sampleEntity(contentId = "already-paused", status = DownloadStatus.PAUSED),
+            sampleEntity(contentId = "already-paused", status = DownloadStatus.PAUSED)
         )
 
         val contents = listOf(
@@ -131,7 +131,7 @@ class SctvDownloadManagerTest {
             sampleContent("untrusted", "不受信任", originalUrl = "https://evil.example/v.mp4", standardUrl = null),
             sampleContent("new-1", "新增一"),
             sampleContent("new-1", "批内重复"),
-            sampleContent("new-2", "新增二"),
+            sampleContent("new-2", "新增二")
         )
 
         val addedCount = harness.manager.enqueueBatch(
@@ -139,7 +139,7 @@ class SctvDownloadManagerTest {
             programmeName = "四川新闻联播",
             dateId = "d1",
             broadcastDate = "2026-12-25",
-            contents = contents,
+            contents = contents
         )
 
         assertEquals(2, addedCount)
@@ -166,8 +166,8 @@ class SctvDownloadManagerTest {
                 status = DownloadStatus.DOWNLOADING,
                 stagingPath = partFile.absolutePath,
                 downloadedBytes = 13L,
-                eTag = "\"etag-1\"",
-            ),
+                eTag = "\"etag-1\""
+            )
         )
         harness.liveProgressStore.update("c1", 13L, 100L, 50L)
 
@@ -243,15 +243,15 @@ class SctvDownloadManagerTest {
             sampleEntity(
                 contentId = "done-keep",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = "content://media/external/video/media/1",
-            ),
+                mediaStoreUri = "content://media/external/video/media/1"
+            )
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "done-delete",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = "content://media/external/video/media/2",
-            ),
+                mediaStoreUri = "content://media/external/video/media/2"
+            )
         )
 
         harness.manager.deleteCompleted("done-keep", deleteLocalFile = false)
@@ -262,7 +262,7 @@ class SctvDownloadManagerTest {
         assertNull(harness.dao.getByContentId("done-delete"))
         assertEquals(
             listOf("content://media/external/video/media/2"),
-            harness.publisher.deletedUris,
+            harness.publisher.deletedUris
         )
     }
 
@@ -280,16 +280,16 @@ class SctvDownloadManagerTest {
                 stagingPath = failedPart.absolutePath,
                 downloadedBytes = 9L,
                 eTag = "\"e1\"",
-                errorMessage = "timeout",
-            ),
+                errorMessage = "timeout"
+            )
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "canceled-1",
                 status = DownloadStatus.CANCELED,
                 downloadedBytes = 50L,
-                eTag = "\"old\"",
-            ),
+                eTag = "\"old\""
+            )
         )
 
         harness.manager.retry("failed-1")
@@ -312,17 +312,17 @@ class SctvDownloadManagerTest {
         val freshContent = sampleContent(
             id = "c-refresh",
             title = "最新标题",
-            originalUrl = "https://fscgc.scgchc.com/c-refresh-new-token.mp4",
+            originalUrl = "https://fscgc.scgchc.com/c-refresh-new-token.mp4"
         )
         val harness = createHarness(
-            upstreamContents = mapOf(("p1" to "d1") to listOf(freshContent)),
+            upstreamContents = mapOf(("p1" to "d1") to listOf(freshContent))
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "c-refresh",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = "content://media/external/video/media/deleted",
-            ),
+                mediaStoreUri = "content://media/external/video/media/deleted"
+            )
         )
 
         assertTrue(harness.manager.redownload("c-refresh"))
@@ -339,8 +339,8 @@ class SctvDownloadManagerTest {
             sampleEntity(
                 contentId = "c-fallback",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = "content://media/external/video/media/deleted2",
-            ),
+                mediaStoreUri = "content://media/external/video/media/deleted2"
+            )
         )
 
         assertTrue(offlineHarness.manager.redownload("c-fallback"))
@@ -353,7 +353,7 @@ class SctvDownloadManagerTest {
     @Test
     fun `re-enqueueing failed task after quality change deletes stale part file`() = runTest {
         val harness = createHarness(
-            initialPrefs = UserPreferences(defaultDownloadQuality = DownloadQuality.STANDARD),
+            initialPrefs = UserPreferences(defaultDownloadQuality = DownloadQuality.STANDARD)
         )
         val stalePart = harness.stagingDirectory.stagingFileFor("c-switch")
         stalePart.parentFile?.mkdirs()
@@ -366,13 +366,13 @@ class SctvDownloadManagerTest {
                 stagingPath = stalePart.absolutePath,
                 downloadedBytes = 20L,
                 eTag = "\"etag-orig\"",
-                errorMessage = "network reset",
+                errorMessage = "network reset"
             ).copy(
                 quality = DownloadQuality.ORIGINAL.name,
                 sourceUrl = "https://fscgc.scgchc.com/c-switch-orig.mp4",
                 lastModified = "Wed, 25 Dec 2026 10:00:00 GMT",
-                totalBytes = 1_000L,
-            ),
+                totalBytes = 1_000L
+            )
         )
 
         val enqueued = harness.manager.enqueueSingle(
@@ -384,8 +384,8 @@ class SctvDownloadManagerTest {
                 id = "c-switch",
                 title = "切换清晰度",
                 originalUrl = "https://fscgc.scgchc.com/c-switch-orig.mp4",
-                standardUrl = "https://fscgc.scgchc.com/c-switch-sd.mp4",
-            ),
+                standardUrl = "https://fscgc.scgchc.com/c-switch-sd.mp4"
+            )
         )
 
         assertTrue(enqueued)
@@ -412,7 +412,7 @@ class SctvDownloadManagerTest {
             programmeName = "四川新闻联播",
             dateId = "d1",
             broadcastDate = "2026-12-25",
-            content = sampleContent(id = "c-orphan", title = "孤立缓存"),
+            content = sampleContent(id = "c-orphan", title = "孤立缓存")
         )
 
         assertTrue(enqueued)
@@ -429,22 +429,22 @@ class SctvDownloadManagerTest {
             sampleEntity(
                 contentId = "done-alive",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = readableUri,
-            ),
+                mediaStoreUri = readableUri
+            )
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "done-deleted-single",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = missingUri,
-            ),
+                mediaStoreUri = missingUri
+            )
         )
         harness.dao.upsert(
             sampleEntity(
                 contentId = "done-deleted-batch",
                 status = DownloadStatus.COMPLETED,
-                mediaStoreUri = missingUri,
-            ),
+                mediaStoreUri = missingUri
+            )
         )
 
         assertFalse(
@@ -453,8 +453,8 @@ class SctvDownloadManagerTest {
                 programmeName = "四川新闻联播",
                 dateId = "d1",
                 broadcastDate = "2026-12-25",
-                content = sampleContent(id = "done-alive", title = "本地完好"),
-            ),
+                content = sampleContent(id = "done-alive", title = "本地完好")
+            )
         )
         assertEquals(DownloadStatus.COMPLETED.name, harness.dao.getByContentId("done-alive")!!.status)
 
@@ -464,8 +464,8 @@ class SctvDownloadManagerTest {
                 programmeName = "四川新闻联播",
                 dateId = "d1",
                 broadcastDate = "2026-12-25",
-                content = sampleContent(id = "done-deleted-single", title = "相册已删单集"),
-            ),
+                content = sampleContent(id = "done-deleted-single", title = "相册已删单集")
+            )
         )
         val requeuedSingle = harness.dao.getByContentId("done-deleted-single")!!
         assertEquals(DownloadStatus.QUEUED.name, requeuedSingle.status)
@@ -478,8 +478,8 @@ class SctvDownloadManagerTest {
             broadcastDate = "2026-12-25",
             contents = listOf(
                 sampleContent(id = "done-alive", title = "本地完好"),
-                sampleContent(id = "done-deleted-batch", title = "相册已删批量"),
-            ),
+                sampleContent(id = "done-deleted-batch", title = "相册已删批量")
+            )
         )
         assertEquals(1, batchAdded)
         val requeuedBatch = harness.dao.getByContentId("done-deleted-batch")!!
@@ -491,7 +491,7 @@ class SctvDownloadManagerTest {
         initialPrefs: UserPreferences = UserPreferences(),
         readableUris: Set<String> = emptySet(),
         upstreamContents: Map<Pair<String, String>, List<ProgrammeContent>> = emptyMap(),
-        upstreamError: Throwable? = null,
+        upstreamError: Throwable? = null
     ): TestHarness {
         val dao = FakeDownloadTaskDao()
         val prefs = FakePreferencesRepository(initialPrefs)
@@ -500,8 +500,7 @@ class SctvDownloadManagerTest {
         val publisher = FakeVideoPublisher()
         val liveProgressStore = LiveTransferProgressStore()
         val stagingDirectory = object : DownloadStagingDirectory {
-            override fun stagingFileFor(contentId: String): File =
-                tempDir.resolve("downloads/$contentId.part").toFile()
+            override fun stagingFileFor(contentId: String): File = tempDir.resolve("downloads/$contentId.part").toFile()
         }
         val uriAvailabilityChecker = object : LocalUriAvailabilityChecker {
             override fun isReadable(uri: String): Boolean = uri in readableUris
@@ -517,7 +516,7 @@ class SctvDownloadManagerTest {
             uriAvailabilityChecker = uriAvailabilityChecker,
             liveProgressStore = liveProgressStore,
             availabilityStore = null,
-            nowMs = { clock.getAndIncrement() },
+            nowMs = { clock.getAndIncrement() }
         )
         return TestHarness(manager, dao, scheduler, publisher, stagingDirectory, liveProgressStore)
     }
@@ -527,7 +526,7 @@ class SctvDownloadManagerTest {
         title: String,
         originalUrl: String? = "https://fscgc.scgchc.com/$id.mp4",
         standardUrl: String? = "https://fscgc.scgchc.com/$id-sd.mp4",
-        playable: Boolean = true,
+        playable: Boolean = true
     ): ProgrammeContent = ProgrammeContent(
         id = id,
         title = title,
@@ -535,7 +534,7 @@ class SctvDownloadManagerTest {
         videoUrl = originalUrl,
         standardVideoUrl = standardUrl,
         pubTime = "2026-12-25 18:30:00",
-        playable = playable,
+        playable = playable
     )
 
     private fun sampleEntity(
@@ -545,7 +544,7 @@ class SctvDownloadManagerTest {
         mediaStoreUri: String? = null,
         downloadedBytes: Long = 0L,
         eTag: String? = null,
-        errorMessage: String? = null,
+        errorMessage: String? = null
     ): DownloadTaskEntity = DownloadTaskEntity(
         contentId = contentId,
         programmeId = "p1",
@@ -567,7 +566,7 @@ class SctvDownloadManagerTest {
         mediaStoreUri = mediaStoreUri,
         errorMessage = errorMessage,
         createdAtEpochMs = 100L,
-        updatedAtEpochMs = 100L,
+        updatedAtEpochMs = 100L
     )
 
     private data class TestHarness(
@@ -576,25 +575,24 @@ class SctvDownloadManagerTest {
         val scheduler: FakeDownloadWorkScheduler,
         val publisher: FakeVideoPublisher,
         val stagingDirectory: DownloadStagingDirectory,
-        val liveProgressStore: LiveTransferProgressStore,
+        val liveProgressStore: LiveTransferProgressStore
     )
 
     private class FakeProgrammeRepository(
         private val contentsByKey: Map<Pair<String, String>, List<ProgrammeContent>>,
-        private val error: Throwable?,
+        private val error: Throwable?
     ) : ProgrammeRepository {
         override val cachedSearchClips: StateFlow<List<CachedSearchClip>> =
             MutableStateFlow(emptyList())
 
         override suspend fun getProgrammes(forceRefresh: Boolean): List<Programme> = emptyList()
 
-        override suspend fun getDates(programmeId: String, forceRefresh: Boolean): List<BroadcastDate> =
-            emptyList()
+        override suspend fun getDates(programmeId: String, forceRefresh: Boolean): List<BroadcastDate> = emptyList()
 
         override suspend fun getContents(
             programmeId: String,
             dateId: String,
-            forceRefresh: Boolean,
+            forceRefresh: Boolean
         ): List<ProgrammeContent> {
             error?.let { throw it }
             return contentsByKey[programmeId to dateId].orEmpty()
@@ -623,9 +621,7 @@ class SctvDownloadManagerTest {
         }
     }
 
-    private class FakePreferencesRepository(
-        initial: UserPreferences,
-    ) : PreferencesRepository {
+    private class FakePreferencesRepository(initial: UserPreferences) : PreferencesRepository {
         private val state = MutableStateFlow(initial)
         override val preferences: Flow<UserPreferences> = state
 
@@ -675,7 +671,7 @@ class SctvDownloadManagerTest {
         override fun observeAll(): Flow<List<DownloadTaskEntity>> = rows.map { map ->
             map.values.sortedWith(
                 compareByDescending<DownloadTaskEntity> { it.createdAtEpochMs }
-                    .thenBy { it.contentId },
+                    .thenBy { it.contentId }
             )
         }
 
@@ -689,7 +685,7 @@ class SctvDownloadManagerTest {
             map.values.filter { it.status == DownloadStatus.COMPLETED.name }
                 .sortedWith(
                     compareByDescending<DownloadTaskEntity> { it.updatedAtEpochMs }
-                        .thenBy { it.contentId },
+                        .thenBy { it.contentId }
                 )
         }
 
@@ -699,32 +695,27 @@ class SctvDownloadManagerTest {
             }
         }
 
-        override fun observeByContentId(contentId: String): Flow<DownloadTaskEntity?> =
-            rows.map { it[contentId] }
+        override fun observeByContentId(contentId: String): Flow<DownloadTaskEntity?> = rows.map { it[contentId] }
 
-        override suspend fun getByContentId(contentId: String): DownloadTaskEntity? =
-            rows.value[contentId]
+        override suspend fun getByContentId(contentId: String): DownloadTaskEntity? = rows.value[contentId]
 
-        override suspend fun getQueuedTasks(): List<DownloadTaskEntity> =
-            rows.value.values
-                .filter { it.status == DownloadStatus.QUEUED.name }
-                .sortedWith(compareBy<DownloadTaskEntity> { it.createdAtEpochMs }.thenBy { it.contentId })
+        override suspend fun getQueuedTasks(): List<DownloadTaskEntity> = rows.value.values
+            .filter { it.status == DownloadStatus.QUEUED.name }
+            .sortedWith(compareBy<DownloadTaskEntity> { it.createdAtEpochMs }.thenBy { it.contentId })
 
-        override suspend fun getActiveTasks(): List<DownloadTaskEntity> =
-            rows.value.values
-                .filter {
-                    it.status == DownloadStatus.QUEUED.name || it.status == DownloadStatus.DOWNLOADING.name
-                }
-                .sortedWith(compareBy<DownloadTaskEntity> { it.createdAtEpochMs }.thenBy { it.contentId })
-
-        override suspend fun getInProgressOrPausedTasks(): List<DownloadTaskEntity> =
-            rows.value.values.filter {
-                it.status in setOf(
-                    DownloadStatus.QUEUED.name,
-                    DownloadStatus.DOWNLOADING.name,
-                    DownloadStatus.PAUSED.name,
-                )
+        override suspend fun getActiveTasks(): List<DownloadTaskEntity> = rows.value.values
+            .filter {
+                it.status == DownloadStatus.QUEUED.name || it.status == DownloadStatus.DOWNLOADING.name
             }
+            .sortedWith(compareBy<DownloadTaskEntity> { it.createdAtEpochMs }.thenBy { it.contentId })
+
+        override suspend fun getInProgressOrPausedTasks(): List<DownloadTaskEntity> = rows.value.values.filter {
+            it.status in setOf(
+                DownloadStatus.QUEUED.name,
+                DownloadStatus.DOWNLOADING.name,
+                DownloadStatus.PAUSED.name
+            )
+        }
 
         override suspend fun upsert(task: DownloadTaskEntity) {
             rows.update { it + (task.contentId to task) }
@@ -741,7 +732,7 @@ class SctvDownloadManagerTest {
             downloadedBytes: Long,
             totalBytes: Long,
             speedBytesPerSec: Long,
-            updatedAtEpochMs: Long,
+            updatedAtEpochMs: Long
         ) {
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
@@ -750,7 +741,7 @@ class SctvDownloadManagerTest {
                         downloadedBytes = downloadedBytes,
                         totalBytes = totalBytes,
                         speedBytesPerSec = speedBytesPerSec,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
@@ -761,7 +752,7 @@ class SctvDownloadManagerTest {
             eTag: String?,
             lastModified: String?,
             stagingPath: String?,
-            updatedAtEpochMs: Long,
+            updatedAtEpochMs: Long
         ) {
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
@@ -770,7 +761,7 @@ class SctvDownloadManagerTest {
                         eTag = eTag,
                         lastModified = lastModified,
                         stagingPath = stagingPath,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
@@ -780,7 +771,7 @@ class SctvDownloadManagerTest {
             contentId: String,
             status: String,
             errorMessage: String?,
-            updatedAtEpochMs: Long,
+            updatedAtEpochMs: Long
         ) {
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
@@ -789,7 +780,7 @@ class SctvDownloadManagerTest {
                         status = status,
                         errorMessage = errorMessage,
                         speedBytesPerSec = 0L,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
@@ -808,17 +799,13 @@ class SctvDownloadManagerTest {
                         lastModified = null,
                         stagingPath = null,
                         errorMessage = null,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
         }
 
-        override suspend fun retryTaskAtomic(
-            contentId: String,
-            resetProgress: Boolean,
-            updatedAtEpochMs: Long,
-        ) {
+        override suspend fun retryTaskAtomic(contentId: String, resetProgress: Boolean, updatedAtEpochMs: Long) {
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
                 current + (
@@ -831,7 +818,7 @@ class SctvDownloadManagerTest {
                         stagingPath = if (resetProgress) null else existing.stagingPath,
                         errorMessage = null,
                         speedBytesPerSec = 0L,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
@@ -847,7 +834,7 @@ class SctvDownloadManagerTest {
                             status = DownloadStatus.PAUSED.name,
                             errorMessage = null,
                             speedBytesPerSec = 0L,
-                            updatedAtEpochMs = updatedAtEpochMs,
+                            updatedAtEpochMs = updatedAtEpochMs
                         )
                     } else {
                         row
@@ -867,7 +854,7 @@ class SctvDownloadManagerTest {
                             status = DownloadStatus.QUEUED.name,
                             errorMessage = null,
                             speedBytesPerSec = 0L,
-                            updatedAtEpochMs = updatedAtEpochMs,
+                            updatedAtEpochMs = updatedAtEpochMs
                         )
                     } else {
                         row
@@ -884,7 +871,7 @@ class SctvDownloadManagerTest {
                     if (row.status in setOf(
                             DownloadStatus.QUEUED.name,
                             DownloadStatus.DOWNLOADING.name,
-                            DownloadStatus.PAUSED.name,
+                            DownloadStatus.PAUSED.name
                         )
                     ) {
                         count += 1
@@ -897,7 +884,7 @@ class SctvDownloadManagerTest {
                             lastModified = null,
                             stagingPath = null,
                             errorMessage = null,
-                            updatedAtEpochMs = updatedAtEpochMs,
+                            updatedAtEpochMs = updatedAtEpochMs
                         )
                     } else {
                         row
@@ -907,10 +894,7 @@ class SctvDownloadManagerTest {
             return count
         }
 
-        override suspend fun claimQueuedTask(
-            contentId: String,
-            updatedAtEpochMs: Long,
-        ): Int {
+        override suspend fun claimQueuedTask(contentId: String, updatedAtEpochMs: Long): Int {
             var claimed = 0
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
@@ -923,7 +907,7 @@ class SctvDownloadManagerTest {
                         status = DownloadStatus.DOWNLOADING.name,
                         errorMessage = null,
                         speedBytesPerSec = 0L,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }
@@ -934,7 +918,7 @@ class SctvDownloadManagerTest {
             contentId: String,
             mediaStoreUri: String,
             totalBytes: Long,
-            updatedAtEpochMs: Long,
+            updatedAtEpochMs: Long
         ) {
             rows.update { current ->
                 val existing = current[contentId] ?: return@update current
@@ -947,7 +931,7 @@ class SctvDownloadManagerTest {
                         speedBytesPerSec = 0L,
                         stagingPath = null,
                         errorMessage = null,
-                        updatedAtEpochMs = updatedAtEpochMs,
+                        updatedAtEpochMs = updatedAtEpochMs
                     )
                     )
             }

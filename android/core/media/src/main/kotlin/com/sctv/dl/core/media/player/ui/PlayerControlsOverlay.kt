@@ -72,7 +72,7 @@ internal fun PortraitControlsOverlay(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
-    onScrubbingChange: (Boolean) -> Unit,
+    onScrubbingChange: (Boolean) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         TopScrim(modifier = Modifier.align(Alignment.TopCenter))
@@ -85,13 +85,13 @@ internal fun PortraitControlsOverlay(
                 .statusBarsPadding()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
 
@@ -100,14 +100,14 @@ internal fun PortraitControlsOverlay(
                     Icon(
                         imageVector = Icons.Rounded.PictureInPictureAlt,
                         contentDescription = "画中画",
-                        tint = Color.White,
+                        tint = Color.White
                     )
                 }
                 IconButton(onClick = onOpenPortraitMenu) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "播放设置",
-                        tint = Color.White,
+                        tint = Color.White
                     )
                 }
             }
@@ -117,7 +117,7 @@ internal fun PortraitControlsOverlay(
             isPlaying = state.isPlaying,
             isBuffering = state.isBuffering,
             onTogglePlayPause = onTogglePlayPause,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.align(Alignment.Center)
         )
 
         PlayerTimelineRow(
@@ -130,15 +130,15 @@ internal fun PortraitControlsOverlay(
             trailing = {
                 IconButton(
                     onClick = onToggleFullscreen,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Fullscreen,
                         contentDescription = "全屏播放",
-                        tint = Color.White,
+                        tint = Color.White
                     )
                 }
-            },
+            }
         )
     }
 }
@@ -161,7 +161,7 @@ internal fun LandscapeControlsOverlay(
     onOpenEpisodesDrawer: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onScrubbingChange: (Boolean) -> Unit,
-    onMenuOpenCountChange: (Int) -> Unit,
+    onMenuOpenCountChange: (Int) -> Unit
 ) {
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var speedMenuOpen by remember { mutableStateOf(false) }
@@ -175,12 +175,12 @@ internal fun LandscapeControlsOverlay(
                     .displayCutoutPadding()
                     .padding(start = 16.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.58f)),
+                    .background(Color.Black.copy(alpha = 0.58f))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = "解锁屏幕",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
             return
@@ -197,13 +197,13 @@ internal fun LandscapeControlsOverlay(
                 .displayCutoutPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "退出全屏",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
 
@@ -214,13 +214,13 @@ internal fun LandscapeControlsOverlay(
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (state.queue.size > 1 && state.currentIndex >= 0) {
                     Text(
                         text = "${state.currentIndex + 1} / ${state.queue.size}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color.White.copy(alpha = 0.78f)
                     )
                 }
             }
@@ -229,7 +229,7 @@ internal fun LandscapeControlsOverlay(
                 Icon(
                     imageVector = Icons.Rounded.PictureInPictureAlt,
                     contentDescription = "画中画",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
 
@@ -238,7 +238,7 @@ internal fun LandscapeControlsOverlay(
                     Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "下载当前视频",
-                        tint = Color.White,
+                        tint = Color.White
                     )
                 }
             }
@@ -247,7 +247,7 @@ internal fun LandscapeControlsOverlay(
                 Icon(
                     imageVector = Icons.Rounded.LockOpen,
                     contentDescription = "锁定屏幕",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
         }
@@ -256,7 +256,7 @@ internal fun LandscapeControlsOverlay(
             isPlaying = state.isPlaying,
             isBuffering = state.isBuffering,
             onTogglePlayPause = onTogglePlayPause,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.align(Alignment.Center)
         )
 
         // Bottom controls & timeline
@@ -266,28 +266,28 @@ internal fun LandscapeControlsOverlay(
                 .fillMaxWidth()
                 .displayCutoutPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             PlayerTimelineRow(
                 progressFlow = progressFlow,
                 onSeekTo = onSeekTo,
-                onScrubbingChange = onScrubbingChange,
+                onScrubbingChange = onScrubbingChange
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(onClick = onTogglePlayPause) {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (state.isPlaying) "暂停" else "播放",
-                            tint = Color.White,
+                            tint = Color.White
                         )
                     }
 
@@ -296,7 +296,7 @@ internal fun LandscapeControlsOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
                                 contentDescription = "下一集",
-                                tint = Color.White,
+                                tint = Color.White
                             )
                         }
                     }
@@ -304,13 +304,13 @@ internal fun LandscapeControlsOverlay(
                     OverlayChipButton(
                         label = if (state.autoPlayNext) "连播开" else "连播关",
                         highlighted = state.autoPlayNext,
-                        onClick = onToggleAutoPlayNext,
+                        onClick = onToggleAutoPlayNext
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.hasStandardQuality) {
                         Box {
@@ -320,14 +320,14 @@ internal fun LandscapeControlsOverlay(
                                 onClick = {
                                     qualityMenuOpen = true
                                     onMenuOpenCountChange(1)
-                                },
+                                }
                             )
                             DropdownMenu(
                                 expanded = qualityMenuOpen,
                                 onDismissRequest = {
                                     qualityMenuOpen = false
                                     onMenuOpenCountChange(-1)
-                                },
+                                }
                             ) {
                                 DropdownMenuItem(
                                     text = { Text("原画") },
@@ -335,7 +335,7 @@ internal fun LandscapeControlsOverlay(
                                         qualityMenuOpen = false
                                         onMenuOpenCountChange(-1)
                                         onSelectQuality(DownloadQuality.ORIGINAL)
-                                    },
+                                    }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("标清") },
@@ -343,7 +343,7 @@ internal fun LandscapeControlsOverlay(
                                         qualityMenuOpen = false
                                         onMenuOpenCountChange(-1)
                                         onSelectQuality(DownloadQuality.STANDARD)
-                                    },
+                                    }
                                 )
                             }
                         }
@@ -356,14 +356,14 @@ internal fun LandscapeControlsOverlay(
                             onClick = {
                                 speedMenuOpen = true
                                 onMenuOpenCountChange(1)
-                            },
+                            }
                         )
                         DropdownMenu(
                             expanded = speedMenuOpen,
                             onDismissRequest = {
                                 speedMenuOpen = false
                                 onMenuOpenCountChange(-1)
-                            },
+                            }
                         ) {
                             SUPPORTED_PLAYBACK_SPEEDS.forEach { preset ->
                                 DropdownMenuItem(
@@ -372,7 +372,7 @@ internal fun LandscapeControlsOverlay(
                                         speedMenuOpen = false
                                         onMenuOpenCountChange(-1)
                                         onSelectSpeed(preset)
-                                    },
+                                    }
                                 )
                             }
                         }
@@ -382,7 +382,7 @@ internal fun LandscapeControlsOverlay(
                         OverlayChipButton(
                             label = "选集",
                             highlighted = false,
-                            onClick = onOpenEpisodesDrawer,
+                            onClick = onOpenEpisodesDrawer
                         )
                     }
 
@@ -390,7 +390,7 @@ internal fun LandscapeControlsOverlay(
                         Icon(
                             imageVector = Icons.Rounded.FullscreenExit,
                             contentDescription = "退出全屏",
-                            tint = Color.White,
+                            tint = Color.White
                         )
                     }
                 }
@@ -404,24 +404,24 @@ internal fun ErrorRecoveryOverlay(
     message: String,
     onRetry: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f)),
+            .background(Color.Black.copy(alpha = 0.78f))
     ) {
         IconButton(
             onClick = onBack,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(4.dp),
+                .padding(4.dp)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "返回",
-                tint = Color.White,
+                tint = Color.White
             )
         }
 
@@ -430,26 +430,26 @@ internal fun ErrorRecoveryOverlay(
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.ErrorOutline,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(36.dp)
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(2.dp))
             Button(onClick = onRetry) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(text = "重新加载", modifier = Modifier.padding(start = 6.dp))
             }
@@ -462,7 +462,7 @@ private fun CenterPlaybackControl(
     isPlaying: Boolean,
     isBuffering: Boolean,
     onTogglePlayPause: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
@@ -470,31 +470,27 @@ private fun CenterPlaybackControl(
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.52f))
             .clickable(enabled = !isBuffering, onClick = onTogglePlayPause),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         if (isBuffering) {
             CircularProgressIndicator(
                 color = Color.White,
                 strokeWidth = 2.5.dp,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(26.dp)
             )
         } else {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "暂停" else "播放",
                 tint = Color.White,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(32.dp)
             )
         }
     }
 }
 
 @Composable
-private fun OverlayChipButton(
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-) {
+private fun OverlayChipButton(label: String, highlighted: Boolean, onClick: () -> Unit) {
     val container = if (highlighted) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     } else {
@@ -504,16 +500,16 @@ private fun OverlayChipButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = container,
+        color = container
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum",
+                fontFeatureSettings = "tnum"
             ),
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
     }
 }
@@ -526,9 +522,9 @@ private fun TopScrim(modifier: Modifier = Modifier) {
             .height(92.dp)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color.Black.copy(alpha = 0.68f), Color.Transparent),
-                ),
-            ),
+                    colors = listOf(Color.Black.copy(alpha = 0.68f), Color.Transparent)
+                )
+            )
     )
 }
 
@@ -540,8 +536,8 @@ private fun BottomScrim(modifier: Modifier = Modifier) {
             .height(104.dp)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.74f)),
-                ),
-            ),
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.74f))
+                )
+            )
     )
 }

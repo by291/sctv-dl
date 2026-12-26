@@ -35,7 +35,7 @@ fun StateMessageView(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     compact: Boolean = false,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val verticalPadding = if (compact) 20.dp else 40.dp
     val horizontalPadding = if (compact) 16.dp else 24.dp
@@ -52,7 +52,7 @@ fun StateMessageView(
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Center
     ) {
         if (icon != null) {
             Box(
@@ -60,13 +60,13 @@ fun StateMessageView(
                     .size(haloSize)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(iconSize),
+                    modifier = Modifier.size(iconSize)
                 )
             }
 
@@ -77,7 +77,7 @@ fun StateMessageView(
             text = title,
             style = titleStyle,
             color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Center
         )
 
         if (!description.isNullOrBlank()) {
@@ -88,7 +88,7 @@ fun StateMessageView(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 360.dp),
+                modifier = Modifier.widthIn(max = 360.dp)
             )
         }
 
@@ -97,11 +97,11 @@ fun StateMessageView(
 
             Button(
                 onClick = onAction,
-                shape = CircleShape,
+                shape = CircleShape
             ) {
                 Text(
                     text = actionLabel,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }

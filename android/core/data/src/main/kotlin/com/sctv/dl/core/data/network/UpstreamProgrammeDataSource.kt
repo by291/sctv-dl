@@ -59,18 +59,18 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
     origin: String = UPSTREAM_API_ORIGIN,
     private val maxBodyBytes: Int = MAXIMUM_METADATA_BODY_BYTES,
     private val requestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : UpstreamProgrammeDataSource {
 
     @Inject
     constructor(
-        @BaseOkHttp okHttpClient: OkHttpClient,
+        @BaseOkHttp okHttpClient: OkHttpClient
     ) : this(
         okHttpClient = okHttpClient,
         origin = UPSTREAM_API_ORIGIN,
         maxBodyBytes = MAXIMUM_METADATA_BODY_BYTES,
         requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = Dispatchers.IO
     )
 
     private val normalizedOrigin: String = origin.trimEnd('/')
@@ -98,7 +98,7 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
         val encodedProgrammeId = encodePathSegment(safeProgrammeId)
         val encodedDateId = encodePathSegment(safeDateId)
         val body = requestJsonText(
-            "/app/v1/programs/$encodedProgrammeId/dates/$encodedDateId/contents/list",
+            "/app/v1/programs/$encodedProgrammeId/dates/$encodedDateId/contents/list"
         )
         return UpstreamEnvelopeParser.parseContents(UpstreamEnvelopeParser.parseEnvelope(body))
     }
@@ -140,7 +140,7 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
             throw ProgrammeFailure(
                 kind = ProgrammeFailureKind.HTTP,
                 message = "上游返回了不允许的重定向",
-                httpStatus = statusCode,
+                httpStatus = statusCode
             )
         }
 
@@ -148,14 +148,14 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
             throw ProgrammeFailure(
                 kind = ProgrammeFailureKind.HTTP,
                 message = "上游请求失败（HTTP $statusCode）",
-                httpStatus = statusCode,
+                httpStatus = statusCode
             )
         }
 
         if (response.body.contentLength() > maxBodyBytes) {
             throw ProgrammeFailure(
                 kind = ProgrammeFailureKind.MALFORMED,
-                message = "上游响应体积超过限制",
+                message = "上游响应体积超过限制"
             )
         }
     }
@@ -177,7 +177,7 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
                 if (totalBytes > maxBodyBytes) {
                     throw ProgrammeFailure(
                         kind = ProgrammeFailureKind.MALFORMED,
-                        message = "上游响应体积超过限制",
+                        message = "上游响应体积超过限制"
                     )
                 }
 
@@ -199,7 +199,7 @@ class OkHttpUpstreamProgrammeDataSource internal constructor(
             throw ProgrammeFailure(
                 kind = ProgrammeFailureKind.MALFORMED,
                 message = "上游响应不是有效的 UTF-8 文本",
-                cause = error,
+                cause = error
             )
         }
     }

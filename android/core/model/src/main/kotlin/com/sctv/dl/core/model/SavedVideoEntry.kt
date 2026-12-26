@@ -15,5 +15,5 @@ data class SavedVideoEntry(
     val broadcastDate: String?,
     val title: String,
     val coverUrl: String?,
-    val savedAtMs: Long,
+    val savedAtMs: Long
 )

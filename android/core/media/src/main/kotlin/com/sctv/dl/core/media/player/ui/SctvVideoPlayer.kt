@@ -65,7 +65,7 @@ fun SctvVideoPlayer(
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onTempSpeedChange: (Float?) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val cinemaStage = SctvTheme.extraColors.cinemaStage
     var controlsVisible by remember { mutableStateOf(true) }
@@ -92,7 +92,7 @@ fun SctvVideoPlayer(
         isScrubbing,
         openMenuCount,
         isInPipMode,
-        state.errorMessage,
+        state.errorMessage
     ) {
         val shouldAutoHide = controlsVisible &&
             state.isPlaying &&
@@ -109,13 +109,13 @@ fun SctvVideoPlayer(
 
     Box(
         modifier = modifier
-            .background(cinemaStage),
+            .background(cinemaStage)
     ) {
         if (player != null) {
             PlayerSurface(
                 player = player,
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -127,7 +127,7 @@ fun SctvVideoPlayer(
             ErrorRecoveryOverlay(
                 message = state.errorMessage,
                 onRetry = onRetry,
-                onBack = onBack,
+                onBack = onBack
             )
             return@Box
         }
@@ -142,7 +142,7 @@ fun SctvVideoPlayer(
                 onSeekTo = onSeekTo,
                 onSeekBy = onSeekBy,
                 onTempSpeedChange = onTempSpeedChange,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
             )
         } else {
             val tapInteraction = remember { MutableInteractionSource() }
@@ -152,8 +152,8 @@ fun SctvVideoPlayer(
                     .clickable(
                         interactionSource = tapInteraction,
                         indication = null,
-                        onClick = { controlsVisible = !controlsVisible },
-                    ),
+                        onClick = { controlsVisible = !controlsVisible }
+                    )
             )
         }
 
@@ -164,7 +164,7 @@ fun SctvVideoPlayer(
                 strokeWidth = 2.5.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(32.dp),
+                    .size(32.dp)
             )
         }
 
@@ -172,7 +172,7 @@ fun SctvVideoPlayer(
             visible = controlsVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
         ) {
             if (isLandscapeFullscreen) {
                 LandscapeControlsOverlay(
@@ -192,7 +192,7 @@ fun SctvVideoPlayer(
                     onOpenEpisodesDrawer = onOpenEpisodesDrawer,
                     onToggleFullscreen = onToggleFullscreen,
                     onScrubbingChange = { scrubbing -> isScrubbing = scrubbing },
-                    onMenuOpenCountChange = { delta -> openMenuCount = (openMenuCount + delta).coerceAtLeast(0) },
+                    onMenuOpenCountChange = { delta -> openMenuCount = (openMenuCount + delta).coerceAtLeast(0) }
                 )
             } else {
                 PortraitControlsOverlay(
@@ -204,7 +204,7 @@ fun SctvVideoPlayer(
                     onTogglePlayPause = onTogglePlayPause,
                     onSeekTo = onSeekTo,
                     onToggleFullscreen = onToggleFullscreen,
-                    onScrubbingChange = { scrubbing -> isScrubbing = scrubbing },
+                    onScrubbingChange = { scrubbing -> isScrubbing = scrubbing }
                 )
             }
         }

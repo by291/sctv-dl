@@ -37,34 +37,25 @@ abstract class MediaModule {
 
     @Binds
     @Singleton
-    abstract fun bindVideoPublisher(
-        impl: MediaStoreVideoPublisher,
-    ): VideoPublisher
+    abstract fun bindVideoPublisher(impl: MediaStoreVideoPublisher): VideoPublisher
 
     @Binds
     @Singleton
-    abstract fun bindSctvDownloadManager(
-        impl: DefaultSctvDownloadManager,
-    ): SctvDownloadManager
+    abstract fun bindSctvDownloadManager(impl: DefaultSctvDownloadManager): SctvDownloadManager
 
     @Binds
     @Singleton
-    abstract fun bindDownloadWorkScheduler(
-        impl: WorkManagerDownloadWorkScheduler,
-    ): DownloadWorkScheduler
+    abstract fun bindDownloadWorkScheduler(impl: WorkManagerDownloadWorkScheduler): DownloadWorkScheduler
 
     @Binds
     @Singleton
-    abstract fun bindDownloadStagingDirectory(
-        impl: AppFilesStagingDirectory,
-    ): DownloadStagingDirectory
+    abstract fun bindDownloadStagingDirectory(impl: AppFilesStagingDirectory): DownloadStagingDirectory
 
     companion object {
 
         @Provides
         @Singleton
         @PlaybackScope
-        fun providePlaybackScope(): CoroutineScope =
-            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        fun providePlaybackScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     }
 }

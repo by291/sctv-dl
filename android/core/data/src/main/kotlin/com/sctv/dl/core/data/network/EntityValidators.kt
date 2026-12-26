@@ -34,7 +34,7 @@ fun validateEntityId(raw: String): String {
     if (!ENTITY_ID_PATTERN.matches(raw)) {
         throw ProgrammeFailure(
             kind = ProgrammeFailureKind.MALFORMED,
-            message = "无效的节目标识符",
+            message = "无效的节目标识符"
         )
     }
 
@@ -117,10 +117,9 @@ private fun resolveRootRelativeCoverUrl(trimmed: String): String? {
     return resolved.toString().takeIf { hasSameOrigin(resolved, DEFAULT_IMAGE_BASE_URI) }
 }
 
-private fun hasValidRawUrlEnvelope(raw: String?): Boolean =
-    !raw.isNullOrEmpty() &&
-        raw.trim() == raw &&
-        !ASCII_CONTROL_PATTERN.containsMatchIn(raw)
+private fun hasValidRawUrlEnvelope(raw: String?): Boolean = !raw.isNullOrEmpty() &&
+    raw.trim() == raw &&
+    !ASCII_CONTROL_PATTERN.containsMatchIn(raw)
 
 private fun hasSafeRawAuthority(raw: String): Boolean {
     val schemeSeparatorIndex = raw.indexOf("://")
@@ -142,8 +141,7 @@ private fun hasSafeRawAuthority(raw: String): Boolean {
         !authority.endsWith(':')
 }
 
-private fun isSupportedHttpScheme(scheme: String): Boolean =
-    scheme == "https" || scheme == "http"
+private fun isSupportedHttpScheme(scheme: String): Boolean = scheme == "https" || scheme == "http"
 
 private fun isDefaultPortForScheme(scheme: String, port: Int): Boolean =
     port == -1 || (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
@@ -167,10 +165,9 @@ private fun isValidDnsHostname(hostname: String): Boolean {
     return hostname.split('.').all { label -> DNS_LABEL_PATTERN.matches(label) }
 }
 
-private fun isAllowlistedMediaHost(hostname: String): Boolean =
-    TRUSTED_MEDIA_ROOT_DOMAINS.any { domain ->
-        hostname == domain || hostname.endsWith(".$domain")
-    }
+private fun isAllowlistedMediaHost(hostname: String): Boolean = TRUSTED_MEDIA_ROOT_DOMAINS.any { domain ->
+    hostname == domain || hostname.endsWith(".$domain")
+}
 
 private fun parseUriOrNull(raw: String): URI? = try {
     URI(raw)

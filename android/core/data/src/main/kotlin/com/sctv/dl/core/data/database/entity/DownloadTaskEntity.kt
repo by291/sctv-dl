@@ -19,8 +19,8 @@ import com.sctv.dl.core.model.DownloadTask
     indices = [
         Index(value = ["status"]),
         Index(value = ["created_at_epoch_ms"]),
-        Index(value = ["updated_at_epoch_ms"]),
-    ],
+        Index(value = ["updated_at_epoch_ms"])
+    ]
 )
 data class DownloadTaskEntity(
     @PrimaryKey
@@ -65,7 +65,7 @@ data class DownloadTaskEntity(
     @ColumnInfo(name = "created_at_epoch_ms")
     val createdAtEpochMs: Long,
     @ColumnInfo(name = "updated_at_epoch_ms")
-    val updatedAtEpochMs: Long,
+    val updatedAtEpochMs: Long
 )
 
 /**
@@ -95,7 +95,7 @@ fun DownloadTaskEntity.toDomain(): DownloadTask = DownloadTask(
     mediaStoreUri = mediaStoreUri,
     errorMessage = errorMessage,
     createdAtEpochMs = createdAtEpochMs,
-    updatedAtEpochMs = updatedAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
 )
 
 /**
@@ -122,5 +122,5 @@ fun DownloadTask.toEntity(): DownloadTaskEntity = DownloadTaskEntity(
     mediaStoreUri = mediaStoreUri,
     errorMessage = errorMessage,
     createdAtEpochMs = createdAtEpochMs,
-    updatedAtEpochMs = updatedAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
 )

@@ -39,8 +39,8 @@ class EntityValidatorsTest {
             "https://scgchc.com/a.mp4",
             "https://sctv-tf.com/a.mp4",
             "https://fscgc.scgchc.com:443/a.mp4",
-            "http://h264.sctv-tf.com:80/a.mp4",
-        ],
+            "http://h264.sctv-tf.com:80/a.mp4"
+        ]
     )
     fun `isTrustedMediaUrl accepts allowlisted domains and default ports`(url: String) {
         assertTrue(isTrustedMediaUrl(url))
@@ -65,8 +65,8 @@ class EntityValidatorsTest {
             "javascript:alert(1)",
             "/relative/a.mp4",
             "",
-            " https://fscgc.scgchc.com/a.mp4",
-        ],
+            " https://fscgc.scgchc.com/a.mp4"
+        ]
     )
     fun `isTrustedMediaUrl rejects untrusted or malformed media URLs`(url: String) {
         assertFalse(isTrustedMediaUrl(url))
@@ -76,11 +76,11 @@ class EntityValidatorsTest {
     fun `normalizeCoverUrl resolves root-relative paths and rejects ambiguous protocols`() {
         assertEquals(
             "https://kscgc.scgchc.com/sctv/1/cover.jpg",
-            normalizeCoverUrl("  /sctv/1/cover.jpg  "),
+            normalizeCoverUrl("  /sctv/1/cover.jpg  ")
         )
         assertEquals(
             "https://kscgc.sctv-tf.com/a.jpg",
-            normalizeCoverUrl("https://kscgc.sctv-tf.com/a.jpg"),
+            normalizeCoverUrl("https://kscgc.sctv-tf.com/a.jpg")
         )
         assertNull(normalizeCoverUrl("//evil.com/a.jpg"))
         assertNull(normalizeCoverUrl("ftp://kscgc.scgchc.com/a.jpg"))

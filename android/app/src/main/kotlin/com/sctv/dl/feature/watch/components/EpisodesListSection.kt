@@ -66,7 +66,7 @@ fun EpisodesSectionHeader(
     onEnterBatchMode: () -> Unit,
     onToggleSelectAllPlayable: () -> Unit,
     onExitBatchMode: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     SectionHeader(
         title = "本期节目",
@@ -77,25 +77,25 @@ fun EpisodesSectionHeader(
             {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     TextButton(
                         onClick = onToggleSelectAllPlayable,
                         enabled = hasPlayableEpisodes,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = if (isAllPlayableSelected) "取消全选" else "全选",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                     TextButton(
                         onClick = onExitBatchMode,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "取消",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
@@ -103,7 +103,7 @@ fun EpisodesSectionHeader(
         } else {
             null
         },
-        modifier = modifier,
+        modifier = modifier
     )
 }
 
@@ -122,7 +122,7 @@ fun EpisodeListRow(
     onPlay: () -> Unit,
     onLongPressBatch: () -> Unit,
     onToggleSelect: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
     val extraColors = SctvTheme.extraColors
@@ -137,7 +137,7 @@ fun EpisodeListRow(
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
         animationSpec = SctvMotion.effectsSpring(),
-        label = "episode_row_container",
+        label = "episode_row_container"
     )
     val titleColor by animateColorAsState(
         targetValue = if (isActive) {
@@ -146,7 +146,7 @@ fun EpisodeListRow(
             MaterialTheme.colorScheme.onSurface
         },
         animationSpec = SctvMotion.effectsSpring(),
-        label = "episode_row_title",
+        label = "episode_row_title"
     )
 
     Surface(
@@ -154,7 +154,7 @@ fun EpisodeListRow(
         color = containerColor,
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (canPlay) 1f else 0.52f),
+            .alpha(if (canPlay) 1f else 0.52f)
     ) {
         Row(
             modifier = Modifier
@@ -167,23 +167,23 @@ fun EpisodeListRow(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onLongPressBatch()
                         }
-                    },
+                    }
                 )
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedVisibility(
                 visible = isBatchMode,
                 enter = expandHorizontally(animationSpec = SctvMotion.spatialSpring()) +
                     fadeIn(animationSpec = SctvMotion.effectsSpring()),
                 exit = shrinkHorizontally(animationSpec = SctvMotion.spatialSpring()) +
-                    fadeOut(animationSpec = SctvMotion.effectsSpring()),
+                    fadeOut(animationSpec = SctvMotion.effectsSpring())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = isSelected,
                         enabled = canSelectForBatch,
-                        onCheckedChange = { if (canSelectForBatch) onToggleSelect() },
+                        onCheckedChange = { if (canSelectForBatch) onToggleSelect() }
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                 }
@@ -196,7 +196,7 @@ fun EpisodeListRow(
                 cornerRadius = 8.dp,
                 aspectRatio = 16f / 9f,
                 compact = true,
-                modifier = Modifier.width(104.dp),
+                modifier = Modifier.width(104.dp)
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -205,18 +205,18 @@ fun EpisodeListRow(
                 Text(
                     text = content.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = titleColor,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isActive) {
                         StatusBadge(
@@ -224,7 +224,7 @@ fun EpisodeListRow(
                             icon = Icons.Rounded.GraphicEq,
                             contentColor = MaterialTheme.colorScheme.primary,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            shape = BadgeShape,
+                            shape = BadgeShape
                         )
                     }
 
@@ -232,7 +232,7 @@ fun EpisodeListRow(
                         content = content,
                         isLocallyCompleted = isLocallyCompleted,
                         downloadTask = downloadTask,
-                        extraColors = extraColors,
+                        extraColors = extraColors
                     )
 
                     content.pubTime?.takeIf { it.isNotBlank() }?.let { pubTime ->
@@ -241,7 +241,7 @@ fun EpisodeListRow(
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -255,7 +255,7 @@ private fun EpisodeStatusBadge(
     content: ProgrammeContent,
     isLocallyCompleted: Boolean,
     downloadTask: DownloadTask?,
-    extraColors: com.sctv.dl.core.ui.theme.SctvExtraColors,
+    extraColors: com.sctv.dl.core.ui.theme.SctvExtraColors
 ) {
     if (!content.playable && !isLocallyCompleted) {
         StatusBadge(
@@ -263,7 +263,7 @@ private fun EpisodeStatusBadge(
             icon = Icons.Rounded.Block,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = BadgeShape,
+            shape = BadgeShape
         )
         return
     }
@@ -276,7 +276,7 @@ private fun EpisodeStatusBadge(
     val style = status.toBadgeStyle(
         extraColors = extraColors,
         neutralContent = MaterialTheme.colorScheme.onSurfaceVariant,
-        neutralContainer = MaterialTheme.colorScheme.surfaceContainerHigh,
+        neutralContainer = MaterialTheme.colorScheme.surfaceContainerHigh
     )
     val label = when (status) {
         DownloadStatus.DOWNLOADING -> {
@@ -285,6 +285,7 @@ private fun EpisodeStatusBadge(
         }
 
         DownloadStatus.QUEUED -> "等待中"
+
         else -> style.label
     }
     val icon = when (status) {
@@ -298,7 +299,7 @@ private fun EpisodeStatusBadge(
         icon = icon,
         contentColor = style.contentColor,
         containerColor = style.containerColor,
-        shape = BadgeShape,
+        shape = BadgeShape
     )
 }
 
@@ -306,12 +307,7 @@ private fun EpisodeStatusBadge(
  * Queue row shown in dedicated offline mode (`已下载视频`).
  */
 @Composable
-fun OfflineQueueRow(
-    task: DownloadTask,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun OfflineQueueRow(task: DownloadTask, isActive: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val extraColors = SctvTheme.extraColors
     val displayBytes = task.totalBytes.takeIf { it > 0L } ?: task.downloadedBytes
 
@@ -323,13 +319,13 @@ fun OfflineQueueRow(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             PosterImage(
                 url = task.coverUrl,
@@ -338,7 +334,7 @@ fun OfflineQueueRow(
                 cornerRadius = 8.dp,
                 aspectRatio = 16f / 9f,
                 compact = true,
-                modifier = Modifier.width(104.dp),
+                modifier = Modifier.width(104.dp)
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -347,7 +343,7 @@ fun OfflineQueueRow(
                 Text(
                     text = task.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = if (isActive) {
                         MaterialTheme.colorScheme.primary
@@ -355,7 +351,7 @@ fun OfflineQueueRow(
                         MaterialTheme.colorScheme.onSurface
                     },
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -363,19 +359,19 @@ fun OfflineQueueRow(
                 Text(
                     text = listOfNotNull(
                         task.programmeName.takeIf { it.isNotBlank() },
-                        task.broadcastDate?.takeIf { it.isNotBlank() },
+                        task.broadcastDate?.takeIf { it.isNotBlank() }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isActive) {
                         StatusBadge(
@@ -383,7 +379,7 @@ fun OfflineQueueRow(
                             icon = Icons.Rounded.GraphicEq,
                             contentColor = MaterialTheme.colorScheme.primary,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            shape = BadgeShape,
+                            shape = BadgeShape
                         )
                     }
                     StatusBadge(
@@ -391,7 +387,7 @@ fun OfflineQueueRow(
                         icon = Icons.Rounded.DownloadDone,
                         contentColor = extraColors.statusSuccess,
                         containerColor = extraColors.statusSuccessContainer,
-                        shape = BadgeShape,
+                        shape = BadgeShape
                     )
                 }
             }

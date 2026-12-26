@@ -24,7 +24,7 @@ class BroadcastDateIndex private constructor(
     val uniqueDates: List<String>,
     /** O(1) availability set of valid `YYYY-MM-DD` dates that contain at least one edition. */
     val availableDates: Set<String>,
-    private val uniqueDatePosition: Map<String, Int>,
+    private val uniqueDatePosition: Map<String, Int>
 ) {
     /** Most recent valid broadcast date (`YYYY-MM-DD`), or `null` when empty. */
     val latestDate: String? = uniqueDates.firstOrNull()
@@ -44,8 +44,7 @@ class BroadcastDateIndex private constructor(
      *
      * Because [uniqueDates] is sorted newest-first, stepping older advances the index by `+1`.
      */
-    fun previousDateId(currentDateId: String): String? =
-        adjacentDateId(currentDateId = currentDateId, offset = 1)
+    fun previousDateId(currentDateId: String): String? = adjacentDateId(currentDateId = currentDateId, offset = 1)
 
     /**
      * Returns the first edition `id` of the adjacent newer (chronologically next) broadcast day
@@ -53,8 +52,7 @@ class BroadcastDateIndex private constructor(
      *
      * Because [uniqueDates] is sorted newest-first, stepping newer decrements the index by `-1`.
      */
-    fun nextDateId(currentDateId: String): String? =
-        adjacentDateId(currentDateId = currentDateId, offset = -1)
+    fun nextDateId(currentDateId: String): String? = adjacentDateId(currentDateId = currentDateId, offset = -1)
 
     /**
      * Resolves the first edition for an exact valid [targetIsoDate], or snaps to the nearest
@@ -137,7 +135,7 @@ class BroadcastDateIndex private constructor(
                 byDate = byDate,
                 uniqueDates = uniqueDates,
                 availableDates = availableDates,
-                uniqueDatePosition = uniqueDatePosition,
+                uniqueDatePosition = uniqueDatePosition
             )
         }
 

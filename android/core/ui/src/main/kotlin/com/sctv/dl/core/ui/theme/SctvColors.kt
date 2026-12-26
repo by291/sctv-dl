@@ -105,7 +105,7 @@ data class StudioPosterPalette(
     val startColor: Color,
     val midColor: Color,
     val endColor: Color,
-    val glowColor: Color,
+    val glowColor: Color
 )
 
 /**
@@ -118,43 +118,43 @@ val StudioPosterPalettes: List<StudioPosterPalette> = listOf(
         startColor = Color(0xFF3C1722),
         midColor = Color(0xFF6D2031),
         endColor = Color(0xFF1D1522),
-        glowColor = Color(0x47F47284),
+        glowColor = Color(0x47F47284)
     ),
     StudioPosterPalette(
         id = "cobalt",
         startColor = Color(0xFF162447),
         midColor = Color(0xFF1F4068),
         endColor = Color(0xFF101626),
-        glowColor = Color(0x4760A5FA),
+        glowColor = Color(0x4760A5FA)
     ),
     StudioPosterPalette(
         id = "emerald",
         startColor = Color(0xFF113537),
         midColor = Color(0xFF1D5B56),
         endColor = Color(0xFF0F1B20),
-        glowColor = Color(0x4234D399),
+        glowColor = Color(0x4234D399)
     ),
     StudioPosterPalette(
         id = "amber",
         startColor = Color(0xFF3F2318),
         midColor = Color(0xFF7C3B20),
         endColor = Color(0xFF1F1716),
-        glowColor = Color(0x42FBBF24),
+        glowColor = Color(0x42FBBF24)
     ),
     StudioPosterPalette(
         id = "plum",
         startColor = Color(0xFF271A3F),
         midColor = Color(0xFF52306F),
         endColor = Color(0xFF141222),
-        glowColor = Color(0x42C084FC),
+        glowColor = Color(0x42C084FC)
     ),
     StudioPosterPalette(
         id = "slate",
         startColor = Color(0xFF1E293B),
         midColor = Color(0xFF334155),
         endColor = Color(0xFF0F172A),
-        glowColor = Color(0x4794A3B8),
-    ),
+        glowColor = Color(0x4794A3B8)
+    )
 )
 
 /**
@@ -177,5 +177,4 @@ fun posterGradientSeed(seedKey: String): Int {
 /**
  * Returns the full [StudioPosterPalette] selected deterministically for [seedKey].
  */
-fun studioPosterPalette(seedKey: String): StudioPosterPalette =
-    StudioPosterPalettes[posterGradientSeed(seedKey)]
+fun studioPosterPalette(seedKey: String): StudioPosterPalette = StudioPosterPalettes[posterGradientSeed(seedKey)]

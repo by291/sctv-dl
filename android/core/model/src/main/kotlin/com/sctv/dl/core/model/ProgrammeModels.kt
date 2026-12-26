@@ -6,11 +6,7 @@ package com.sctv.dl.core.model
  * All identifiers stay [String] because upstream serializes 19-digit Snowflake IDs as strings
  * that exceed safe integer precision on some runtimes.
  */
-data class Programme(
-    val id: String,
-    val name: String,
-    val coverUrl: String?,
-)
+data class Programme(val id: String, val name: String, val coverUrl: String?)
 
 /**
  * Single broadcast edition entry for a programme.
@@ -18,10 +14,7 @@ data class Programme(
  * Multiple distinct [id] values may legitimately share the same calendar [date]
  * (for example, morning and evening editions aired on the same day).
  */
-data class BroadcastDate(
-    val id: String,
-    val date: String,
-)
+data class BroadcastDate(val id: String, val date: String)
 
 /**
  * Normalized clip or full-episode entry within a broadcast edition.
@@ -36,7 +29,7 @@ data class ProgrammeContent(
     val videoUrl: String?,
     val standardVideoUrl: String?,
     val pubTime: String?,
-    val playable: Boolean,
+    val playable: Boolean
 )
 
 /**
@@ -53,7 +46,7 @@ data class WatchHistoryEntry(
     val coverUrl: String?,
     val positionMs: Long,
     val durationMs: Long,
-    val watchedAtEpochMs: Long,
+    val watchedAtEpochMs: Long
 )
 
 /**
@@ -64,7 +57,7 @@ enum class DownloadQuality {
     ORIGINAL,
 
     /** Standard-definition upstream MP4 stream (`standardVideoUrl`) when available. */
-    STANDARD,
+    STANDARD
 }
 
 /**
@@ -76,7 +69,7 @@ enum class DownloadStatus {
     PAUSED,
     COMPLETED,
     FAILED,
-    CANCELED,
+    CANCELED
 }
 
 /**
@@ -105,7 +98,7 @@ data class DownloadTask(
     val mediaStoreUri: String? = null,
     val errorMessage: String? = null,
     val createdAtEpochMs: Long = 0L,
-    val updatedAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
 )
 
 /**
@@ -114,7 +107,7 @@ data class DownloadTask(
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
-    DARK,
+    DARK
 }
 
 /**
@@ -128,7 +121,7 @@ data class UserPreferences(
     val autoPlay: Boolean = true,
     val autoPlayNext: Boolean = true,
     val defaultDownloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
-    val wifiOnlyDownloads: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false
 )
 
 /**
@@ -139,5 +132,5 @@ data class CachedSearchClip(
     val programmeName: String,
     val dateId: String,
     val broadcastDate: String?,
-    val content: ProgrammeContent,
+    val content: ProgrammeContent
 )

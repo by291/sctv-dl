@@ -43,7 +43,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
                     handleDownloadNotificationAction(
                         action = action,
                         contentId = contentId,
-                        downloadManager = downloadManager,
+                        downloadManager = downloadManager
                     )
                 }
             } catch (_: TimeoutCancellationException) {
@@ -67,7 +67,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
 internal suspend fun handleDownloadNotificationAction(
     action: String,
     contentId: String?,
-    downloadManager: SctvDownloadManager,
+    downloadManager: SctvDownloadManager
 ) {
     try {
         when (action) {

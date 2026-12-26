@@ -1,10 +1,10 @@
 package com.sctv.dl.core.data.repository
 
 import com.sctv.dl.core.data.cache.SingleflightTtlCache
+import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
-import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
@@ -68,17 +68,17 @@ class ProgrammeRepositoryTest {
         val now = AtomicLong(1_000L)
         val fakeUpstream = FakeUpstreamProgrammeDataSource().apply {
             programmes = listOf(
-                Programme(id = "p1", name = "四川新闻联播", coverUrl = "https://img.sctv.com/p1.jpg"),
+                Programme(id = "p1", name = "四川新闻联播", coverUrl = "https://img.sctv.com/p1.jpg")
             )
             datesByProgramme["p1"] = listOf(
                 BroadcastDate(id = "d-evening", date = "2026-12-25"),
-                BroadcastDate(id = "d-morning", date = "2026-12-25"),
+                BroadcastDate(id = "d-morning", date = "2026-12-25")
             )
             contentsByKey["p1" to "d-evening"] = listOf(
-                sampleContent(id = "c1", title = "成渝高铁新进展"),
+                sampleContent(id = "c1", title = "成渝高铁新进展")
             )
             contentsByKey["p1" to "d-morning"] = listOf(
-                sampleContent(id = "c2", title = "晨间早报快讯"),
+                sampleContent(id = "c2", title = "晨间早报快讯")
             )
         }
         val repository = createRepository(fakeUpstream, now)
@@ -180,15 +180,13 @@ class ProgrammeRepositoryTest {
         assertTrue(repository.cachedSearchClips.value.isEmpty())
     }
 
-    private fun createRepository(
-        upstream: UpstreamProgrammeDataSource,
-        now: AtomicLong,
-    ): DefaultProgrammeRepository = DefaultProgrammeRepository(
-        upstreamDataSource = upstream,
-        programmesCache = SingleflightTtlCache(maxEntries = 1, nowMs = now::get),
-        datesCache = SingleflightTtlCache(maxEntries = 16, nowMs = now::get),
-        contentsCache = SingleflightTtlCache(maxEntries = 16, nowMs = now::get),
-    )
+    private fun createRepository(upstream: UpstreamProgrammeDataSource, now: AtomicLong): DefaultProgrammeRepository =
+        DefaultProgrammeRepository(
+            upstreamDataSource = upstream,
+            programmesCache = SingleflightTtlCache(maxEntries = 1, nowMs = now::get),
+            datesCache = SingleflightTtlCache(maxEntries = 16, nowMs = now::get),
+            contentsCache = SingleflightTtlCache(maxEntries = 16, nowMs = now::get)
+        )
 
     private fun sampleContent(id: String, title: String): ProgrammeContent = ProgrammeContent(
         id = id,
@@ -197,7 +195,7 @@ class ProgrammeRepositoryTest {
         videoUrl = "https://vod.sctv.com/$id.mp4",
         standardVideoUrl = "https://vod.sctv.com/$id-sd.mp4",
         pubTime = "2026-12-25 18:30:00",
-        playable = true,
+        playable = true
     )
 
     private class FakeUpstreamProgrammeDataSource : UpstreamProgrammeDataSource {
@@ -220,10 +218,7 @@ class ProgrammeRepositoryTest {
             return datesByProgramme[programmeId].orEmpty()
         }
 
-        override suspend fun fetchContents(
-            programmeId: String,
-            dateId: String,
-        ): List<ProgrammeContent> {
+        override suspend fun fetchContents(programmeId: String, dateId: String): List<ProgrammeContent> {
             contentCalls.incrementAndGet()
             val interceptor = contentInterceptor
             if (interceptor != null) {

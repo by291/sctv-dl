@@ -29,7 +29,7 @@ fun shareVideo(
     context: Context,
     title: String,
     localMediaStoreUri: String? = null,
-    remoteFallbackText: String? = null,
+    remoteFallbackText: String? = null
 ): Boolean {
     val shareIntent = if (!localMediaStoreUri.isNullOrBlank()) {
         val parsedUri = Uri.parse(localMediaStoreUri)

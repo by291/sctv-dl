@@ -55,28 +55,28 @@ fun DateNavigatorBar(
     onNextClick: () -> Unit,
     onOpenCalendar: () -> Unit,
     onSelectEdition: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             TextButton(
                 onClick = onPreviousClick,
                 enabled = canGoPrevious,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "上一期",
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    maxLines = 1
                 )
             }
 
@@ -84,24 +84,24 @@ fun DateNavigatorBar(
                 onClick = onOpenCalendar,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CalendarMonth,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     val pillLabel = buildDatePillLabel(
                         isoDate = activeCalendarDate,
                         editionCount = editionsForActiveDay.size,
-                        activeEditionNumber = activeEditionNumber,
+                        activeEditionNumber = activeEditionNumber
                     )
                     AnimatedContent(
                         targetState = pillLabel,
@@ -109,17 +109,17 @@ fun DateNavigatorBar(
                             fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
                                 fadeOut(animationSpec = tween(durationMillis = 120))
                         },
-                        label = "date_pill_transition",
+                        label = "date_pill_transition"
                     ) { label ->
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
+                                fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -128,17 +128,17 @@ fun DateNavigatorBar(
             TextButton(
                 onClick = onNextClick,
                 enabled = canGoNext,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = "下一期",
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    maxLines = 1
                 )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -148,7 +148,7 @@ fun DateNavigatorBar(
             enter = expandVertically(animationSpec = SctvMotion.spatialSpring()) +
                 fadeIn(animationSpec = SctvMotion.effectsSpring()),
             exit = shrinkVertically(animationSpec = SctvMotion.spatialSpring()) +
-                fadeOut(animationSpec = SctvMotion.effectsSpring()),
+                fadeOut(animationSpec = SctvMotion.effectsSpring())
         ) {
             Column {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -156,18 +156,14 @@ fun DateNavigatorBar(
                     editions = editionsForActiveDay,
                     activeDateId = activeDateId,
                     onSelectEdition = onSelectEdition,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
     }
 }
 
-private fun buildDatePillLabel(
-    isoDate: String?,
-    editionCount: Int,
-    activeEditionNumber: Int,
-): String {
+private fun buildDatePillLabel(isoDate: String?, editionCount: Int, activeEditionNumber: Int): String {
     if (isoDate.isNullOrBlank()) {
         return "选择日期"
     }

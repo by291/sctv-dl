@@ -12,9 +12,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  * Centralizing all [WindowInsetsControllerCompat] calls here prevents conflicting status-bar
  * toggles between `MainActivity` and feature screens during route transitions or rotation.
  */
-class SystemBarsController(
-    private val activity: ComponentActivity,
-) {
+class SystemBarsController(private val activity: ComponentActivity) {
 
     private var isImmersiveApplied: Boolean = false
 
@@ -27,10 +25,7 @@ class SystemBarsController(
      * Watch renders a dark cinema stage behind the status bar even in light theme mode, so status
      * bar icons always remain light whenever [isWatchRouteActive] is `true`.
      */
-    fun updateAppearance(
-        darkTheme: Boolean,
-        isWatchRouteActive: Boolean,
-    ) {
+    fun updateAppearance(darkTheme: Boolean, isWatchRouteActive: Boolean) {
         val controller = insetsController
         controller.isAppearanceLightStatusBars = !darkTheme && !isWatchRouteActive
         controller.isAppearanceLightNavigationBars = !darkTheme

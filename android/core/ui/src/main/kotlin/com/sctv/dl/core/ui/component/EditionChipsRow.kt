@@ -24,7 +24,7 @@ fun EditionChipsRow(
     editions: List<BroadcastDate>,
     activeDateId: String?,
     onSelectEdition: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     if (editions.size <= 1) {
         return
@@ -33,7 +33,7 @@ fun EditionChipsRow(
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         editions.forEachIndexed { index, edition ->
             val selected = edition.id == activeDateId
@@ -44,14 +44,14 @@ fun EditionChipsRow(
                     Text(
                         text = "第 ${index + 1} 档",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             )
         }
     }

@@ -19,7 +19,10 @@ import okhttp3.OkHttpClient
  * `TrustedRefererInterceptor` while sharing the process-wide OkHttp connection pool.
  */
 @HiltAndroidApp
-class SctvApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
+class SctvApplication :
+    Application(),
+    Configuration.Provider,
+    SingletonImageLoader.Factory {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -33,11 +36,10 @@ class SctvApplication : Application(), Configuration.Provider, SingletonImageLoa
             .setWorkerFactory(workerFactory)
             .build()
 
-    override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context)
-            .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { mediaOkHttpClient }))
-            }
-            .crossfade(true)
-            .build()
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components {
+            add(OkHttpNetworkFetcherFactory(callFactory = { mediaOkHttpClient }))
+        }
+        .crossfade(true)
+        .build()
 }

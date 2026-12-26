@@ -32,7 +32,7 @@ class LocalDownloadAvailabilityStoreTest {
         val store = LocalDownloadAvailabilityStore(repo)
         val tasks = listOf(
             sampleCompleted("c1", "content://media/1"),
-            sampleCompleted("c2", "content://media/2"),
+            sampleCompleted("c2", "content://media/2")
         )
 
         val first = store.filterReadable(tasks)
@@ -77,6 +77,6 @@ class LocalDownloadAvailabilityStoreTest {
         quality = DownloadQuality.ORIGINAL,
         sanitizedFilename = "$contentId.mp4",
         status = DownloadStatus.COMPLETED,
-        mediaStoreUri = uri,
+        mediaStoreUri = uri
     )
 }

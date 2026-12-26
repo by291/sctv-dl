@@ -46,14 +46,12 @@ interface WatchHistoryRepository {
  * [WatchHistoryDao].
  */
 @Singleton
-class DefaultWatchHistoryRepository @Inject constructor(
-    private val watchHistoryDao: WatchHistoryDao,
-) : WatchHistoryRepository {
+class DefaultWatchHistoryRepository @Inject constructor(private val watchHistoryDao: WatchHistoryDao) :
+    WatchHistoryRepository {
 
-    override fun observeHistory(): Flow<List<WatchHistoryEntry>> =
-        watchHistoryDao.observeAll().map { entities ->
-            entities.map(WatchHistoryEntity::toDomain)
-        }
+    override fun observeHistory(): Flow<List<WatchHistoryEntry>> = watchHistoryDao.observeAll().map { entities ->
+        entities.map(WatchHistoryEntity::toDomain)
+    }
 
     override suspend fun getEntry(contentId: String): WatchHistoryEntry? =
         watchHistoryDao.getByContentId(contentId)?.toDomain()
@@ -61,7 +59,7 @@ class DefaultWatchHistoryRepository @Inject constructor(
     override suspend fun recordProgress(entry: WatchHistoryEntry) {
         watchHistoryDao.upsertAndTrim(
             entry = entry.toEntity(),
-            maxEntries = WatchHistoryDao.DEFAULT_MAX_ENTRIES,
+            maxEntries = WatchHistoryDao.DEFAULT_MAX_ENTRIES
         )
     }
 

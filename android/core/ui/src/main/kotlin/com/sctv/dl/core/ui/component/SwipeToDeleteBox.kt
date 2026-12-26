@@ -32,7 +32,7 @@ fun SwipeToDeleteBox(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     contentDescription: String = "删除",
-    content: @Composable RowScope.() -> Unit,
+    content: @Composable RowScope.() -> Unit
 ) {
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val dismissState = rememberSwipeToDismissBoxState()
@@ -55,15 +55,15 @@ fun SwipeToDeleteBox(
                     .clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.errorContainer)
                     .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd,
+                contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = contentDescription,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
         },
-        content = content,
+        content = content
     )
 }

@@ -57,7 +57,7 @@ fun PosterImage(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     aspectRatio: Float? = 16f / 9f,
-    compact: Boolean = false,
+    compact: Boolean = false
 ) {
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val frameModifier = modifier
@@ -73,7 +73,7 @@ fun PosterImage(
                 title = title,
                 seedKey = seedKey,
                 compact = compact,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
             )
         } else {
             val context = LocalContext.current
@@ -92,7 +92,7 @@ fun PosterImage(
             if (loadState is AsyncImagePainter.State.Empty || loadState is AsyncImagePainter.State.Loading) {
                 ShimmerBox(
                     modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 0.dp,
+                    cornerRadius = 0.dp
                 )
             }
 
@@ -101,7 +101,7 @@ fun PosterImage(
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 onState = { state -> loadState = state },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
             )
 
             if (loadState is AsyncImagePainter.State.Error) {
@@ -109,7 +109,7 @@ fun PosterImage(
                     title = title,
                     seedKey = seedKey,
                     compact = compact,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
@@ -117,12 +117,7 @@ fun PosterImage(
 }
 
 @Composable
-private fun PosterFallback(
-    title: String,
-    seedKey: String,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-) {
+private fun PosterFallback(title: String, seedKey: String, compact: Boolean, modifier: Modifier = Modifier) {
     val palette = remember(seedKey) { studioPosterPalette(seedKey) }
     val monogram = remember(title) { extractTitleMonogram(title) }
 
@@ -132,14 +127,14 @@ private fun PosterFallback(
                 brush = Brush.linearGradient(
                     0f to palette.startColor,
                     0.52f to palette.midColor,
-                    1f to palette.endColor,
-                ),
+                    1f to palette.endColor
+                )
             )
             // Expose a single accessible image node so decorative watermarks are not read separately.
             .clearAndSetSemantics {
                 contentDescription = title
                 role = Role.Image
-            },
+            }
     ) {
         // Ambient radial glow and subtle geometric broadcast ring echoing @sctv/web.
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -150,10 +145,10 @@ private fun PosterFallback(
                 brush = Brush.radialGradient(
                     colors = listOf(palette.glowColor, Color.Transparent),
                     center = glowCenter,
-                    radius = glowRadius,
+                    radius = glowRadius
                 ),
                 radius = glowRadius,
-                center = glowCenter,
+                center = glowCenter
             )
 
             val ringRadius = size.minDimension * 0.28f
@@ -163,12 +158,12 @@ private fun PosterFallback(
                 color = Color.White.copy(alpha = 0.12f),
                 radius = ringRadius,
                 center = ringCenter,
-                style = Stroke(width = 1.5.dp.toPx()),
+                style = Stroke(width = 1.5.dp.toPx())
             )
             drawCircle(
                 color = Color.White.copy(alpha = 0.04f),
                 radius = ringRadius * 0.72f,
-                center = ringCenter,
+                center = ringCenter
             )
         }
 
@@ -181,11 +176,11 @@ private fun PosterFallback(
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.35f),
                         offset = Offset(0f, 2f),
-                        blurRadius = 8f,
-                    ),
+                        blurRadius = 8f
+                    )
                 ),
                 maxLines = 1,
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center)
             )
         } else {
             Text(
@@ -193,11 +188,11 @@ private fun PosterFallback(
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = Color.White.copy(alpha = 0.56f),
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.8.sp,
+                    letterSpacing = 1.8.sp
                 ),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             )
 
             if (monogram.isNotEmpty()) {
@@ -205,12 +200,12 @@ private fun PosterFallback(
                     text = monogram,
                     style = MaterialTheme.typography.headlineMedium.copy(
                         color = Color.White.copy(alpha = 0.16f),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
 
@@ -222,14 +217,14 @@ private fun PosterFallback(
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.38f),
                         offset = Offset(0f, 2f),
-                        blurRadius = 10f,
-                    ),
+                        blurRadius = 10f
+                    )
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(14.dp),
+                    .padding(14.dp)
             )
         }
     }

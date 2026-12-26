@@ -31,7 +31,7 @@ class PlaybackServiceConnectionTest {
             },
             startServiceAction = {},
             unbindServiceAction = { unbindCalls.incrementAndGet() },
-            bindTimeoutMs = 50L,
+            bindTimeoutMs = 50L
         )
 
         var timedOut = false
@@ -54,7 +54,7 @@ class PlaybackServiceConnectionTest {
 
     private fun dummyPlayerProxy(): Player = java.lang.reflect.Proxy.newProxyInstance(
         Player::class.java.classLoader,
-        arrayOf(Player::class.java),
+        arrayOf(Player::class.java)
     ) { _, _, _ -> null } as Player
 
     private class DummyEngine : PlaybackEngine {
@@ -69,7 +69,7 @@ class PlaybackServiceConnectionTest {
             item: PlaybackQueueItem,
             source: ResolvedPlaybackSource,
             startPositionMs: Long,
-            playWhenReady: Boolean,
+            playWhenReady: Boolean
         ) = Unit
         override fun play() = Unit
         override fun pause() = Unit

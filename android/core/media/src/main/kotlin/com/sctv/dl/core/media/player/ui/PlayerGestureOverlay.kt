@@ -79,13 +79,10 @@ private enum class ActiveDragMode {
     NONE,
     BRIGHTNESS,
     VOLUME,
-    SEEK,
+    SEEK
 }
 
-private data class DoubleTapBadge(
-    val isForward: Boolean,
-    val token: Long,
-)
+private data class DoubleTapBadge(val isForward: Boolean, val token: Long)
 
 /**
  * Isolated mutable HUD holder so 60–120Hz pointer drag updates recompose only [GestureHudLayer]
@@ -119,7 +116,7 @@ internal fun PlayerGestureOverlay(
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onTempSpeedChange: (Float?) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -300,7 +297,7 @@ internal fun PlayerGestureOverlay(
                                             manager.setStreamVolume(
                                                 AudioManager.STREAM_MUSIC,
                                                 (next * maxVol).roundToInt().coerceIn(0, maxVol),
-                                                0,
+                                                0
                                             )
                                         }
                                     }
@@ -362,7 +359,7 @@ internal fun PlayerGestureOverlay(
                         }
                     }
                 }
-            },
+            }
     ) {
         GestureHudLayer(hudState = hudState)
     }
@@ -385,27 +382,27 @@ private fun GestureHudLayer(hudState: GestureHudState) {
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 56.dp),
+                .padding(top = 56.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color.Black.copy(alpha = 0.72f),
+                color = Color.Black.copy(alpha = 0.72f)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Speed,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "2.0x 倍速播放中",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = Color.White
                     )
                 }
             }
@@ -422,7 +419,7 @@ private fun GestureHudLayer(hudState: GestureHudState) {
                     },
                     label = "亮度 ${(hudState.brightnessFraction * 100).roundToInt()}%",
                     fraction = hudState.brightnessFraction,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center)
                 )
             }
 
@@ -435,7 +432,7 @@ private fun GestureHudLayer(hudState: GestureHudState) {
                     },
                     label = "音量 ${(hudState.volumeFraction * 100).roundToInt()}%",
                     fraction = hudState.volumeFraction,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center)
                 )
             }
 
@@ -445,24 +442,24 @@ private fun GestureHudLayer(hudState: GestureHudState) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color.Black.copy(alpha = 0.74f),
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center)
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = formatDurationMs(hudState.seekPreviewTargetMs),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
+                                fontFeatureSettings = "tnum"
                             ),
-                            color = Color.White,
+                            color = Color.White
                         )
                         Text(
                             text = "${sign}${deltaSeconds}秒",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = Color.White.copy(alpha = 0.8f),
+                            color = Color.White.copy(alpha = 0.8f)
                         )
                     }
                 }
@@ -479,17 +476,17 @@ private fun GestureHudLayer(hudState: GestureHudState) {
             exit = fadeOut(),
             modifier = Modifier
                 .align(if (badge?.isForward == true) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 32.dp),
+                .padding(horizontal = 32.dp)
         ) {
             if (badge != null) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.68f),
+                    color = Color.Black.copy(alpha = 0.68f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = if (badge.isForward) {
@@ -499,15 +496,15 @@ private fun GestureHudLayer(hudState: GestureHudState) {
                             },
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = if (badge.isForward) "+10s" else "-10s",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
+                                fontFeatureSettings = "tnum"
                             ),
-                            color = Color.White,
+                            color = Color.White
                         )
                     }
                 }
@@ -517,40 +514,35 @@ private fun GestureHudLayer(hudState: GestureHudState) {
 }
 
 @Composable
-private fun MeterHudPill(
-    icon: ImageVector,
-    label: String,
-    fraction: Float,
-    modifier: Modifier = Modifier,
-) {
+private fun MeterHudPill(icon: ImageVector, label: String, fraction: Float, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color.Black.copy(alpha = 0.74f),
-        modifier = modifier,
+        modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .width(156.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
+                        fontFeatureSettings = "tnum"
                     ),
-                    color = Color.White,
+                    color = Color.White
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -563,7 +555,7 @@ private fun MeterHudPill(
                 modifier = Modifier
                     .width(124.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(999.dp)),
+                    .clip(RoundedCornerShape(999.dp))
             )
         }
     }

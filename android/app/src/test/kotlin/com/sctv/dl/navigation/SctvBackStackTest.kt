@@ -19,7 +19,7 @@ class SctvBackStackTest {
         dateId: String = "date-1",
         broadcastDate: String? = "2026-12-25",
         contentId: String = "vid-1",
-        isOfflineOnly: Boolean = false,
+        isOfflineOnly: Boolean = false
     ): PlaybackQueueItem = PlaybackQueueItem(
         programmeId = programmeId,
         programmeName = programmeName,
@@ -32,9 +32,9 @@ class SctvBackStackTest {
             videoUrl = if (isOfflineOnly) null else "https://example.com/$contentId.mp4",
             standardVideoUrl = null,
             pubTime = null,
-            playable = !isOfflineOnly,
+            playable = !isOfflineOnly
         ),
-        isOfflineOnly = isOfflineOnly,
+        isOfflineOnly = isOfflineOnly
     )
 
     @Test
@@ -65,9 +65,9 @@ class SctvBackStackTest {
         assertEquals(
             listOf(
                 DownloadsKey,
-                WatchKey(programmeId = "prog-dl", dateId = "date-dl", offlineContentId = "off-1"),
+                WatchKey(programmeId = "prog-dl", dateId = "date-dl", offlineContentId = "off-1")
             ),
-            controller.state.currentStack,
+            controller.state.currentStack
         )
     }
 
@@ -99,7 +99,7 @@ class SctvBackStackTest {
         assertEquals(listOf(HomeKey, HistoryKey, watchKey), controller.state.currentStack)
         assertEquals(
             listOf(EmptyDetailKey, HistoryKey, watchKey),
-            controller.state.toDetailOverlayStack(),
+            controller.state.toDetailOverlayStack()
         )
 
         assertTrue(controller.pop())
@@ -170,7 +170,7 @@ class SctvBackStackTest {
             programmeId = "prog-off",
             dateId = "date-off",
             contentId = "off-42",
-            isOfflineOnly = true,
+            isOfflineOnly = true
         )
         controller.openActivePlayback(offlineItem)
         assertEquals(
@@ -179,10 +179,10 @@ class SctvBackStackTest {
                 WatchKey(
                     programmeId = "prog-off",
                     dateId = "date-off",
-                    offlineContentId = "off-42",
-                ),
+                    offlineContentId = "off-42"
+                )
             ),
-            controller.state.currentStack,
+            controller.state.currentStack
         )
     }
 
@@ -215,9 +215,9 @@ class SctvBackStackTest {
                     dateId = "9876543210987654321",
                     dateFallback = "2026-12-25",
                     videoId = "5555555555555555555",
-                    offlineContentId = null,
-                ),
-            ),
+                    offlineContentId = null
+                )
+            )
         )
 
         val json = Json { ignoreUnknownKeys = true }
@@ -233,13 +233,13 @@ class SctvBackStackTest {
         val offlineWatch = WatchKey(
             programmeId = "prog-dl",
             dateId = "date-dl",
-            offlineContentId = "off-1",
+            offlineContentId = "off-1"
         )
         val activeItem = sampleQueueItem(
             programmeId = "prog-dl",
             dateId = "date-dl",
             contentId = "off-1",
-            isOfflineOnly = true,
+            isOfflineOnly = true
         )
 
         controller.selectTab(DownloadsKey)
@@ -265,7 +265,7 @@ class SctvBackStackTest {
         val programme = Programme(
             id = "prog-100",
             name = "四川新闻联播",
-            coverUrl = null,
+            coverUrl = null
         )
         val historyEntry = WatchHistoryEntry(
             contentId = "clip-77",
@@ -277,32 +277,32 @@ class SctvBackStackTest {
             coverUrl = null,
             positionMs = 15_000L,
             durationMs = 120_000L,
-            watchedAtEpochMs = 1_766_600_000_000L,
+            watchedAtEpochMs = 1_766_600_000_000L
         )
 
         assertEquals(
             WatchKey(programmeId = "prog-100"),
-            QuickJumpAction.OpenProgramme(programme).toWatchKey(),
+            QuickJumpAction.OpenProgramme(programme).toWatchKey()
         )
         assertEquals(
             WatchKey(programmeId = "prog-100", dateFallback = "2026-12-25"),
             QuickJumpAction.OpenDate(
                 programmeId = "prog-100",
                 programmeName = "四川新闻联播",
-                isoDate = "2026-12-25",
-            ).toWatchKey(),
+                isoDate = "2026-12-25"
+            ).toWatchKey()
         )
         assertEquals(
             WatchKey(programmeId = "prog-100", dateId = "date-1", videoId = "vid-9"),
             QuickJumpAction.PlayClip(
                 programmeId = "prog-100",
                 dateId = "date-1",
-                videoId = "vid-9",
-            ).toWatchKey(),
+                videoId = "vid-9"
+            ).toWatchKey()
         )
         assertEquals(
             WatchKey(programmeId = "prog-200", dateId = "date-200", videoId = "clip-77"),
-            QuickJumpAction.ResumeHistory(historyEntry).toWatchKey(),
+            QuickJumpAction.ResumeHistory(historyEntry).toWatchKey()
         )
     }
 

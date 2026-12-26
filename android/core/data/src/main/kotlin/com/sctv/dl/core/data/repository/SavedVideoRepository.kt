@@ -54,17 +54,14 @@ interface SavedVideoRepository {
  * [SavedVideoDao].
  */
 @Singleton
-class DefaultSavedVideoRepository @Inject constructor(
-    private val savedVideoDao: SavedVideoDao,
-) : SavedVideoRepository {
+class DefaultSavedVideoRepository @Inject constructor(private val savedVideoDao: SavedVideoDao) :
+    SavedVideoRepository {
 
-    override fun observeSavedVideos(): Flow<List<SavedVideoEntry>> =
-        savedVideoDao.observeAll().map { entities ->
-            entities.map(SavedVideoEntity::toDomain)
-        }
+    override fun observeSavedVideos(): Flow<List<SavedVideoEntry>> = savedVideoDao.observeAll().map { entities ->
+        entities.map(SavedVideoEntity::toDomain)
+    }
 
-    override fun observeIsSaved(contentId: String): Flow<Boolean> =
-        savedVideoDao.observeIsSaved(contentId)
+    override fun observeIsSaved(contentId: String): Flow<Boolean> = savedVideoDao.observeIsSaved(contentId)
 
     override suspend fun toggle(entry: SavedVideoEntry): Boolean {
         if (!hasValidRoutingKeys(entry)) {
@@ -73,7 +70,7 @@ class DefaultSavedVideoRepository @Inject constructor(
 
         return savedVideoDao.toggle(
             entry = entry.toEntity(),
-            maxEntries = SavedVideoDao.DEFAULT_MAX_ENTRIES,
+            maxEntries = SavedVideoDao.DEFAULT_MAX_ENTRIES
         )
     }
 
@@ -84,7 +81,7 @@ class DefaultSavedVideoRepository @Inject constructor(
 
         savedVideoDao.upsertAndTrim(
             entry = entry.toEntity(),
-            maxEntries = SavedVideoDao.DEFAULT_MAX_ENTRIES,
+            maxEntries = SavedVideoDao.DEFAULT_MAX_ENTRIES
         )
     }
 
@@ -96,8 +93,7 @@ class DefaultSavedVideoRepository @Inject constructor(
         savedVideoDao.clearAll()
     }
 
-    private fun hasValidRoutingKeys(entry: SavedVideoEntry): Boolean =
-        entry.contentId.isNotBlank() &&
-            entry.programmeId.isNotBlank() &&
-            entry.dateId.isNotBlank()
+    private fun hasValidRoutingKeys(entry: SavedVideoEntry): Boolean = entry.contentId.isNotBlank() &&
+        entry.programmeId.isNotBlank() &&
+        entry.dateId.isNotBlank()
 }

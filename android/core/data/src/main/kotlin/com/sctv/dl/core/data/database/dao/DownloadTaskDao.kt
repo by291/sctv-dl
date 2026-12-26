@@ -17,7 +17,7 @@ data class DownloadTaskStatusRow(
     @ColumnInfo(name = "content_id")
     val contentId: String,
     @ColumnInfo(name = "status")
-    val status: String,
+    val status: String
 )
 
 /**
@@ -41,7 +41,7 @@ interface DownloadTaskDao {
         SELECT * FROM download_tasks
         WHERE status = 'COMPLETED'
         ORDER BY updated_at_epoch_ms DESC, content_id ASC
-        """,
+        """
     )
     fun observeCompleted(): Flow<List<DownloadTaskEntity>>
 
@@ -63,7 +63,7 @@ interface DownloadTaskDao {
         SELECT * FROM download_tasks
         WHERE status = 'QUEUED'
         ORDER BY created_at_epoch_ms ASC, content_id ASC
-        """,
+        """
     )
     suspend fun getQueuedTasks(): List<DownloadTaskEntity>
 
@@ -73,7 +73,7 @@ interface DownloadTaskDao {
         SELECT * FROM download_tasks
         WHERE status IN ('QUEUED', 'DOWNLOADING')
         ORDER BY created_at_epoch_ms ASC, content_id ASC
-        """,
+        """
     )
     suspend fun getActiveTasks(): List<DownloadTaskEntity>
 
@@ -83,7 +83,7 @@ interface DownloadTaskDao {
         SELECT * FROM download_tasks
         WHERE status IN ('QUEUED', 'DOWNLOADING', 'PAUSED')
         ORDER BY created_at_epoch_ms ASC, content_id ASC
-        """,
+        """
     )
     suspend fun getInProgressOrPausedTasks(): List<DownloadTaskEntity>
 
@@ -104,14 +104,14 @@ interface DownloadTaskDao {
             speed_bytes_per_sec = :speedBytesPerSec,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
     suspend fun updateProgress(
         contentId: String,
         downloadedBytes: Long,
         totalBytes: Long,
         speedBytesPerSec: Long,
-        updatedAtEpochMs: Long,
+        updatedAtEpochMs: Long
     )
 
     /** Persists HTTP validator headers and the staging `.part` path used for HTTP Range resume. */
@@ -123,14 +123,14 @@ interface DownloadTaskDao {
             staging_path = :stagingPath,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
     suspend fun updateResumeHeaders(
         contentId: String,
         eTag: String?,
         lastModified: String?,
         stagingPath: String?,
-        updatedAtEpochMs: Long,
+        updatedAtEpochMs: Long
     )
 
     /** Transitions [contentId] to [status] with an optional [errorMessage] and clears speed. */
@@ -142,14 +142,9 @@ interface DownloadTaskDao {
             speed_bytes_per_sec = 0,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
-    suspend fun updateStatus(
-        contentId: String,
-        status: String,
-        errorMessage: String?,
-        updatedAtEpochMs: Long,
-    )
+    suspend fun updateStatus(contentId: String, status: String, errorMessage: String?, updatedAtEpochMs: Long)
 
     /**
      * Atomically cancels [contentId] in one SQL statement, clearing progress, resume headers,
@@ -168,12 +163,9 @@ interface DownloadTaskDao {
             error_message = NULL,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
-    suspend fun cancelTaskAtomic(
-        contentId: String,
-        updatedAtEpochMs: Long,
-    )
+    suspend fun cancelTaskAtomic(contentId: String, updatedAtEpochMs: Long)
 
     /**
      * Atomically resets a failed or canceled task back to `QUEUED` (optionally clearing stale
@@ -192,13 +184,9 @@ interface DownloadTaskDao {
             speed_bytes_per_sec = 0,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
-    suspend fun retryTaskAtomic(
-        contentId: String,
-        resetProgress: Boolean,
-        updatedAtEpochMs: Long,
-    )
+    suspend fun retryTaskAtomic(contentId: String, resetProgress: Boolean, updatedAtEpochMs: Long)
 
     /**
      * Atomically pauses all `QUEUED` and `DOWNLOADING` tasks in one bulk SQL statement.
@@ -212,7 +200,7 @@ interface DownloadTaskDao {
             speed_bytes_per_sec = 0,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE status IN ('QUEUED', 'DOWNLOADING')
-        """,
+        """
     )
     suspend fun pauseAllActive(updatedAtEpochMs: Long): Int
 
@@ -228,7 +216,7 @@ interface DownloadTaskDao {
             speed_bytes_per_sec = 0,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE status = 'PAUSED'
-        """,
+        """
     )
     suspend fun resumeAllPaused(updatedAtEpochMs: Long): Int
 
@@ -249,7 +237,7 @@ interface DownloadTaskDao {
             error_message = NULL,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE status IN ('QUEUED', 'DOWNLOADING', 'PAUSED')
-        """,
+        """
     )
     suspend fun cancelAllActive(updatedAtEpochMs: Long): Int
 
@@ -266,12 +254,9 @@ interface DownloadTaskDao {
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
           AND status = 'QUEUED'
-        """,
+        """
     )
-    suspend fun claimQueuedTask(
-        contentId: String,
-        updatedAtEpochMs: Long,
-    ): Int
+    suspend fun claimQueuedTask(contentId: String, updatedAtEpochMs: Long): Int
 
     /**
      * Finalizes a task as `COMPLETED` with its published MediaStore URI and clears transient fields.
@@ -288,14 +273,9 @@ interface DownloadTaskDao {
             error_message = NULL,
             updated_at_epoch_ms = :updatedAtEpochMs
         WHERE content_id = :contentId
-        """,
+        """
     )
-    suspend fun markCompleted(
-        contentId: String,
-        mediaStoreUri: String,
-        totalBytes: Long,
-        updatedAtEpochMs: Long,
-    )
+    suspend fun markCompleted(contentId: String, mediaStoreUri: String, totalBytes: Long, updatedAtEpochMs: Long)
 
     /** Deletes the download task row for [contentId], if present. */
     @Query("DELETE FROM download_tasks WHERE content_id = :contentId")

@@ -25,17 +25,17 @@ class MediaSourceResolverTest {
                     contentId = "c1",
                     quality = DownloadQuality.STANDARD,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = localUri,
-                ),
+                    mediaStoreUri = localUri
+                )
             ),
-            readableUris = setOf(localUri),
+            readableUris = setOf(localUri)
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
 
         val resolved = resolver.resolvePlaybackSource(sampleContent("c1"), preferredQuality = null)
         assertEquals(
             ResolvedPlaybackSource(uri = localUri, quality = DownloadQuality.STANDARD, isLocal = true),
-            resolved,
+            resolved
         )
     }
 
@@ -48,10 +48,10 @@ class MediaSourceResolverTest {
                     contentId = "c1",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = localUri,
-                ),
+                    mediaStoreUri = localUri
+                )
             ),
-            readableUris = setOf(localUri),
+            readableUris = setOf(localUri)
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
         val content = sampleContent("c1")
@@ -61,9 +61,9 @@ class MediaSourceResolverTest {
             ResolvedPlaybackSource(
                 uri = content.standardVideoUrl!!,
                 quality = DownloadQuality.STANDARD,
-                isLocal = false,
+                isLocal = false
             ),
-            standardSource,
+            standardSource
         )
         assertTrue(downloadRepo.checkedUris.isEmpty())
 
@@ -72,9 +72,9 @@ class MediaSourceResolverTest {
             ResolvedPlaybackSource(
                 uri = localUri,
                 quality = DownloadQuality.ORIGINAL,
-                isLocal = true,
+                isLocal = true
             ),
-            originalSource,
+            originalSource
         )
     }
 
@@ -87,10 +87,10 @@ class MediaSourceResolverTest {
                     contentId = "c1",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = deletedUri,
-                ),
+                    mediaStoreUri = deletedUri
+                )
             ),
-            readableUris = emptySet(),
+            readableUris = emptySet()
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
         val content = sampleContent("c1")
@@ -99,17 +99,17 @@ class MediaSourceResolverTest {
             ResolvedPlaybackSource(
                 uri = content.videoUrl!!,
                 quality = DownloadQuality.ORIGINAL,
-                isLocal = false,
+                isLocal = false
             ),
-            resolver.resolvePlaybackSource(content, preferredQuality = null),
+            resolver.resolvePlaybackSource(content, preferredQuality = null)
         )
         assertEquals(
             ResolvedPlaybackSource(
                 uri = content.videoUrl!!,
                 quality = DownloadQuality.ORIGINAL,
-                isLocal = false,
+                isLocal = false
             ),
-            resolver.resolvePlaybackSource(content, preferredQuality = DownloadQuality.ORIGINAL),
+            resolver.resolvePlaybackSource(content, preferredQuality = DownloadQuality.ORIGINAL)
         )
         assertNull(resolver.resolveOfflineOnly("c1"))
     }
@@ -123,10 +123,10 @@ class MediaSourceResolverTest {
                     contentId = "c1",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = localUri,
-                ),
+                    mediaStoreUri = localUri
+                )
             ),
-            readableUris = setOf(localUri),
+            readableUris = setOf(localUri)
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
         val originalOnlyContent = sampleContent("c1").copy(standardVideoUrl = null)
@@ -142,25 +142,25 @@ class MediaSourceResolverTest {
                     contentId = "downloading",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.DOWNLOADING,
-                    mediaStoreUri = "content://media/external/video/media/1",
+                    mediaStoreUri = "content://media/external/video/media/1"
                 ),
                 sampleTask(
                     contentId = "blank-uri",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = "   ",
+                    mediaStoreUri = "   "
                 ),
                 sampleTask(
                     contentId = "ready",
                     quality = DownloadQuality.STANDARD,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = "content://media/external/video/media/2",
-                ),
+                    mediaStoreUri = "content://media/external/video/media/2"
+                )
             ),
             readableUris = setOf(
                 "content://media/external/video/media/1",
-                "content://media/external/video/media/2",
-            ),
+                "content://media/external/video/media/2"
+            )
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
 
@@ -171,15 +171,14 @@ class MediaSourceResolverTest {
             ResolvedPlaybackSource(
                 uri = "content://media/external/video/media/2",
                 quality = DownloadQuality.STANDARD,
-                isLocal = true,
+                isLocal = true
             ),
-            resolver.resolveOfflineOnly("ready"),
+            resolver.resolveOfflineOnly("ready")
         )
     }
 
     @Test
-    fun `initial load falls back to standardVideoUrl and keeps local playback for unplayable row`() =
-        runTest {
+    fun `initial load falls back to standardVideoUrl and keeps local playback for unplayable row`() = runTest {
         val localUri = "content://media/external/video/media/88"
         val downloadRepo = FakeDownloadRepository(
             tasks = listOf(
@@ -187,10 +186,10 @@ class MediaSourceResolverTest {
                     contentId = "offline-only",
                     quality = DownloadQuality.ORIGINAL,
                     status = DownloadStatus.COMPLETED,
-                    mediaStoreUri = localUri,
-                ),
+                    mediaStoreUri = localUri
+                )
             ),
-            readableUris = setOf(localUri),
+            readableUris = setOf(localUri)
         )
         val resolver = DefaultMediaSourceResolver(downloadRepo)
 
@@ -199,29 +198,29 @@ class MediaSourceResolverTest {
             ResolvedPlaybackSource(
                 uri = standardOnly.standardVideoUrl!!,
                 quality = DownloadQuality.STANDARD,
-                isLocal = false,
+                isLocal = false
             ),
-            resolver.resolvePlaybackSource(standardOnly, preferredQuality = null),
+            resolver.resolvePlaybackSource(standardOnly, preferredQuality = null)
         )
 
         val unplayableWithLocal = sampleContent("offline-only").copy(
             videoUrl = null,
             standardVideoUrl = null,
-            playable = false,
+            playable = false
         )
         assertEquals(
             ResolvedPlaybackSource(
                 uri = localUri,
                 quality = DownloadQuality.ORIGINAL,
-                isLocal = true,
+                isLocal = true
             ),
-            resolver.resolvePlaybackSource(unplayableWithLocal, preferredQuality = null),
+            resolver.resolvePlaybackSource(unplayableWithLocal, preferredQuality = null)
         )
 
         val unplayableRemote = sampleContent("dead").copy(
             videoUrl = "https://untrusted.example.com/bad.mp4",
             standardVideoUrl = null,
-            playable = false,
+            playable = false
         )
         assertNull(resolver.resolvePlaybackSource(unplayableRemote, preferredQuality = null))
     }
@@ -233,14 +232,14 @@ class MediaSourceResolverTest {
         videoUrl = "https://vod.sctv.com/$id.mp4",
         standardVideoUrl = "https://vod.sctv.com/$id-sd.mp4",
         pubTime = "2026-12-25 18:30:00",
-        playable = true,
+        playable = true
     )
 
     private fun sampleTask(
         contentId: String,
         quality: DownloadQuality,
         status: DownloadStatus,
-        mediaStoreUri: String?,
+        mediaStoreUri: String?
     ): DownloadTask = DownloadTask(
         contentId = contentId,
         programmeId = "p1",
@@ -253,13 +252,11 @@ class MediaSourceResolverTest {
         quality = quality,
         sanitizedFilename = "$contentId.mp4",
         status = status,
-        mediaStoreUri = mediaStoreUri,
+        mediaStoreUri = mediaStoreUri
     )
 
-    private class FakeDownloadRepository(
-        tasks: List<DownloadTask>,
-        private val readableUris: Set<String>,
-    ) : DownloadRepository {
+    private class FakeDownloadRepository(tasks: List<DownloadTask>, private val readableUris: Set<String>) :
+        DownloadRepository {
         private val state = MutableStateFlow(tasks)
         val checkedUris: MutableList<String> = mutableListOf()
 
@@ -268,10 +265,9 @@ class MediaSourceResolverTest {
         override fun observeCompletedTasks(): Flow<List<DownloadTask>> =
             state.map { list -> list.filter { it.status == DownloadStatus.COMPLETED } }
 
-        override fun observeActiveCount(): Flow<Int> =
-            state.map { list ->
-                list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
-            }
+        override fun observeActiveCount(): Flow<Int> = state.map { list ->
+            list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+        }
 
         override fun observeTask(contentId: String): Flow<DownloadTask?> =
             state.map { list -> list.firstOrNull { it.contentId == contentId } }

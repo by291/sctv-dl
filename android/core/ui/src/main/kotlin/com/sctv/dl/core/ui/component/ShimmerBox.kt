@@ -30,17 +30,14 @@ private const val SHIMMER_DURATION_MS = 1_350
  * recomposition or relayout.
  */
 @Composable
-fun ShimmerBox(
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 12.dp,
-) {
+fun ShimmerBox(modifier: Modifier = Modifier, cornerRadius: Dp = 12.dp) {
     val extraColors = SctvTheme.extraColors
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val shimmerColors = remember(extraColors.shimmerBase, extraColors.shimmerHighlight) {
         listOf(
             extraColors.shimmerBase,
             extraColors.shimmerHighlight,
-            extraColors.shimmerBase,
+            extraColors.shimmerBase
         )
     }
 
@@ -50,9 +47,9 @@ fun ShimmerBox(
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = SHIMMER_DURATION_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+            repeatMode = RepeatMode.Restart
         ),
-        label = "sctv_shimmer_progress",
+        label = "sctv_shimmer_progress"
     )
 
     Spacer(
@@ -64,10 +61,10 @@ fun ShimmerBox(
                 val brush = Brush.linearGradient(
                     colors = shimmerColors,
                     start = Offset(x = startX, y = 0f),
-                    end = Offset(x = startX + bandWidth, y = size.height * 0.25f),
+                    end = Offset(x = startX + bandWidth, y = size.height * 0.25f)
                 )
 
                 drawRect(brush = brush)
-            },
+            }
     )
 }

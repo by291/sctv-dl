@@ -51,88 +51,86 @@ interface VideoPublisher {
 @Singleton
 class MediaStoreVideoPublisher internal constructor(
     private val context: Context,
-    private val ioDispatcher: CoroutineDispatcher,
+    private val ioDispatcher: CoroutineDispatcher
 ) : VideoPublisher {
 
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @ApplicationContext context: Context
     ) : this(
         context = context,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = Dispatchers.IO
     )
 
-    override suspend fun publish(stagingFile: File, sanitizedFilename: String): String =
-        withContext(ioDispatcher) {
-            if (!stagingFile.exists()) {
-                throw IOException("离线缓存文件不存在，无法保存到相册")
-            }
-
-            val resolver = context.contentResolver
-            val boundedName = normalizeDisplayName(sanitizedFilename)
-            val pendingUri = insertPendingEntry(resolver, boundedName)
-
-            try {
-                stagingFile.inputStream().use { input ->
-                    val outputStream = resolver.openOutputStream(pendingUri, WRITE_MODE)
-                        ?: throw IOException("无法写入系统媒体库：$pendingUri")
-                    outputStream.use { output ->
-                        copyCancellably(input, output)
-                        output.flush()
-                    }
-                }
-
-                currentCoroutineContext().ensureActive()
-
-                val commitValues = ContentValues().apply {
-                    put(MediaStore.Video.Media.IS_PENDING, 0)
-                }
-                val updatedRows = resolver.update(pendingUri, commitValues, null, null)
-                if (updatedRows <= 0) {
-                    throw IOException("保存视频到系统媒体库失败")
-                }
-            } catch (throwable: Throwable) {
-                // Roll back the incomplete MediaStore row while keeping the staging .part intact
-                // (or allowing the caller's cancellation handler to delete it).
-                try {
-                    resolver.delete(pendingUri, null, null)
-                } catch (_: RuntimeException) {
-                    // Best-effort rollback; preserve the original failure.
-                }
-                throw throwable
-            }
-
-            // Delete the staging file strictly after MediaStore commit succeeds; failure here
-            // must not roll back an already-published video.
-            try {
-                stagingFile.delete()
-            } catch (_: SecurityException) {
-                // Best-effort cleanup; the MediaStore video is already committed.
-            }
-
-            pendingUri.toString()
+    override suspend fun publish(stagingFile: File, sanitizedFilename: String): String = withContext(ioDispatcher) {
+        if (!stagingFile.exists()) {
+            throw IOException("离线缓存文件不存在，无法保存到相册")
         }
 
-    override suspend fun deletePublished(mediaStoreUri: String): Boolean =
-        withContext(ioDispatcher) {
-            val parsed = try {
-                Uri.parse(mediaStoreUri)
-            } catch (_: IllegalArgumentException) {
-                return@withContext false
+        val resolver = context.contentResolver
+        val boundedName = normalizeDisplayName(sanitizedFilename)
+        val pendingUri = insertPendingEntry(resolver, boundedName)
+
+        try {
+            stagingFile.inputStream().use { input ->
+                val outputStream = resolver.openOutputStream(pendingUri, WRITE_MODE)
+                    ?: throw IOException("无法写入系统媒体库：$pendingUri")
+                outputStream.use { output ->
+                    copyCancellably(input, output)
+                    output.flush()
+                }
             }
 
-            if (parsed.scheme != CONTENT_SCHEME) {
-                return@withContext false
-            }
+            currentCoroutineContext().ensureActive()
 
+            val commitValues = ContentValues().apply {
+                put(MediaStore.Video.Media.IS_PENDING, 0)
+            }
+            val updatedRows = resolver.update(pendingUri, commitValues, null, null)
+            if (updatedRows <= 0) {
+                throw IOException("保存视频到系统媒体库失败")
+            }
+        } catch (throwable: Throwable) {
+            // Roll back the incomplete MediaStore row while keeping the staging .part intact
+            // (or allowing the caller's cancellation handler to delete it).
             try {
-                context.contentResolver.delete(parsed, null, null) > 0
-            } catch (_: SecurityException) {
-                false
-            } catch (_: IllegalArgumentException) {
-                false
+                resolver.delete(pendingUri, null, null)
+            } catch (_: RuntimeException) {
+                // Best-effort rollback; preserve the original failure.
             }
+            throw throwable
         }
+
+        // Delete the staging file strictly after MediaStore commit succeeds; failure here
+        // must not roll back an already-published video.
+        try {
+            stagingFile.delete()
+        } catch (_: SecurityException) {
+            // Best-effort cleanup; the MediaStore video is already committed.
+        }
+
+        pendingUri.toString()
+    }
+
+    override suspend fun deletePublished(mediaStoreUri: String): Boolean = withContext(ioDispatcher) {
+        val parsed = try {
+            Uri.parse(mediaStoreUri)
+        } catch (_: IllegalArgumentException) {
+            return@withContext false
+        }
+
+        if (parsed.scheme != CONTENT_SCHEME) {
+            return@withContext false
+        }
+
+        try {
+            context.contentResolver.delete(parsed, null, null) > 0
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
 
     /**
      * Copies [input] to [output] in 64 KiB chunks while checking coroutine cancellation between
@@ -157,10 +155,7 @@ class MediaStoreVideoPublisher internal constructor(
      * Inserts a pending `Movies/SCTV` video entry; Android 12+ `MediaProvider` atomically appends
      * deduplication suffixes (for example ` (1)`) when a file with the same display name exists.
      */
-    private fun insertPendingEntry(
-        resolver: ContentResolver,
-        displayName: String,
-    ): Uri {
+    private fun insertPendingEntry(resolver: ContentResolver, displayName: String): Uri {
         val nowSeconds = System.currentTimeMillis() / 1_000L
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)

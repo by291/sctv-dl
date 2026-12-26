@@ -26,11 +26,7 @@ import com.sctv.dl.core.ui.theme.SctvExtraColors
  * and Downloads screens.
  */
 @Immutable
-data class DownloadStatusStyle(
-    val label: String,
-    val contentColor: Color,
-    val containerColor: Color,
-)
+data class DownloadStatusStyle(val label: String, val contentColor: Color, val containerColor: Color)
 
 /**
  * Maps a [DownloadStatus] to its canonical Chinese label and semantic color pair.
@@ -38,42 +34,42 @@ data class DownloadStatusStyle(
 fun DownloadStatus.toBadgeStyle(
     extraColors: SctvExtraColors,
     neutralContent: Color,
-    neutralContainer: Color,
+    neutralContainer: Color
 ): DownloadStatusStyle = when (this) {
     DownloadStatus.QUEUED -> DownloadStatusStyle(
         label = "排队中",
         contentColor = extraColors.statusInfo,
-        containerColor = extraColors.statusInfoContainer,
+        containerColor = extraColors.statusInfoContainer
     )
 
     DownloadStatus.DOWNLOADING -> DownloadStatusStyle(
         label = "下载中",
         contentColor = extraColors.statusInfo,
-        containerColor = extraColors.statusInfoContainer,
+        containerColor = extraColors.statusInfoContainer
     )
 
     DownloadStatus.PAUSED -> DownloadStatusStyle(
         label = "已暂停",
         contentColor = extraColors.statusWarning,
-        containerColor = extraColors.statusWarningContainer,
+        containerColor = extraColors.statusWarningContainer
     )
 
     DownloadStatus.COMPLETED -> DownloadStatusStyle(
         label = "已下载",
         contentColor = extraColors.statusSuccess,
-        containerColor = extraColors.statusSuccessContainer,
+        containerColor = extraColors.statusSuccessContainer
     )
 
     DownloadStatus.FAILED -> DownloadStatusStyle(
         label = "失败",
         contentColor = extraColors.statusDanger,
-        containerColor = extraColors.statusDangerContainer,
+        containerColor = extraColors.statusDangerContainer
     )
 
     DownloadStatus.CANCELED -> DownloadStatusStyle(
         label = "已取消",
         contentColor = neutralContent,
-        containerColor = neutralContainer,
+        containerColor = neutralContainer
     )
 }
 
@@ -87,34 +83,34 @@ fun StatusBadge(
     containerColor: Color,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    shape: Shape = CircleShape,
+    shape: Shape = CircleShape
 ) {
     Surface(
         shape = shape,
         color = containerColor,
-        modifier = modifier,
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(12.dp)
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
+                    fontFeatureSettings = "tnum"
                 ),
                 color = contentColor,
-                maxLines = 1,
+                maxLines = 1
             )
         }
     }

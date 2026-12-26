@@ -18,13 +18,12 @@ class SavedVideoRepositoryTest {
     private class FakeSavedVideoDao : SavedVideoDao {
         private val rows = MutableStateFlow<List<SavedVideoEntity>>(emptyList())
 
-        override fun observeAll(): Flow<List<SavedVideoEntity>> =
-            rows.map { list ->
-                list.sortedWith(
-                    compareByDescending<SavedVideoEntity> { it.savedAtEpochMs }
-                        .thenBy { it.contentId },
-                )
-            }
+        override fun observeAll(): Flow<List<SavedVideoEntity>> = rows.map { list ->
+            list.sortedWith(
+                compareByDescending<SavedVideoEntity> { it.savedAtEpochMs }
+                    .thenBy { it.contentId }
+            )
+        }
 
         override fun observeIsSaved(contentId: String): Flow<Boolean> =
             rows.map { list -> list.any { it.contentId == contentId } }
@@ -40,7 +39,7 @@ class SavedVideoRepositoryTest {
             rows.value = rows.value
                 .sortedWith(
                     compareByDescending<SavedVideoEntity> { it.savedAtEpochMs }
-                        .thenBy { it.contentId },
+                        .thenBy { it.contentId }
                 )
                 .take(maxEntries.coerceAtLeast(0))
         }
@@ -54,21 +53,17 @@ class SavedVideoRepositoryTest {
         }
     }
 
-    private fun entry(
-        contentId: String,
-        savedAtMs: Long = 1_000L,
-        programmeId: String = "p1",
-        dateId: String = "d1",
-    ) = SavedVideoEntry(
-        contentId = contentId,
-        programmeId = programmeId,
-        programmeName = "四川新闻联播",
-        dateId = dateId,
-        broadcastDate = "2026-12-26",
-        title = "视频 $contentId",
-        coverUrl = "https://img/$contentId.jpg",
-        savedAtMs = savedAtMs,
-    )
+    private fun entry(contentId: String, savedAtMs: Long = 1_000L, programmeId: String = "p1", dateId: String = "d1") =
+        SavedVideoEntry(
+            contentId = contentId,
+            programmeId = programmeId,
+            programmeName = "四川新闻联播",
+            dateId = dateId,
+            broadcastDate = "2026-12-26",
+            title = "视频 $contentId",
+            coverUrl = "https://img/$contentId.jpg",
+            savedAtMs = savedAtMs
+        )
 
     @Test
     fun `toggle adds and removes bookmarks while observing reactive state`() = runTest {
@@ -82,14 +77,14 @@ class SavedVideoRepositoryTest {
         assertTrue(repository.toggle(entry(contentId = "c2", savedAtMs = 2_000L)))
         assertEquals(
             listOf("c2", "c1"),
-            repository.observeSavedVideos().first().map { it.contentId },
+            repository.observeSavedVideos().first().map { it.contentId }
         )
 
         assertFalse(repository.toggle(entry(contentId = "c1", savedAtMs = 3_000L)))
         assertFalse(repository.observeIsSaved("c1").first())
         assertEquals(
             listOf("c2"),
-            repository.observeSavedVideos().first().map { it.contentId },
+            repository.observeSavedVideos().first().map { it.contentId }
         )
     }
 
@@ -113,7 +108,7 @@ class SavedVideoRepositoryTest {
         repository.save(original)
         assertEquals(
             listOf("c2", "c1"),
-            repository.observeSavedVideos().first().map { it.contentId },
+            repository.observeSavedVideos().first().map { it.contentId }
         )
 
         repository.clearAll()

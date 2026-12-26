@@ -24,14 +24,12 @@ import kotlinx.coroutines.flow.map
 /**
  * Shared factory constructing the Preferences [DataStore] with corruption recovery.
  */
-internal fun createSctvPreferencesDataStore(
-    produceFile: () -> File,
-    scope: CoroutineScope,
-): DataStore<Preferences> = PreferenceDataStoreFactory.create(
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-    scope = scope,
-    produceFile = produceFile,
-)
+internal fun createSctvPreferencesDataStore(produceFile: () -> File, scope: CoroutineScope): DataStore<Preferences> =
+    PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        scope = scope,
+        produceFile = produceFile
+    )
 
 /**
  * Repository exposing typed user preferences and atomic preference mutators directly over
@@ -74,9 +72,8 @@ interface PreferencesRepository {
  * `stringSetPreferencesKey` because Android's preferences `Set<String>` does not preserve pin order.
  */
 @Singleton
-class DataStorePreferencesRepository @Inject constructor(
-    private val dataStore: DataStore<Preferences>,
-) : PreferencesRepository {
+class DataStorePreferencesRepository @Inject constructor(private val dataStore: DataStore<Preferences>) :
+    PreferencesRepository {
 
     override val preferences: Flow<UserPreferences> = dataStore.data
         .catch { exception ->
@@ -175,22 +172,20 @@ class DataStorePreferencesRepository @Inject constructor(
             autoPlayNext = this[PreferencesKeys.AUTO_PLAY_NEXT] ?: DEFAULT_PREFERENCES.autoPlayNext,
             defaultDownloadQuality = defaultDownloadQuality,
             wifiOnlyDownloads = this[PreferencesKeys.WIFI_ONLY_DOWNLOADS]
-                ?: DEFAULT_PREFERENCES.wifiOnlyDownloads,
+                ?: DEFAULT_PREFERENCES.wifiOnlyDownloads
         )
     }
 
-    private fun encodeOrderedIds(ids: List<String>): String =
-        ids.map(String::trim)
-            .filter(String::isNotEmpty)
-            .distinct()
-            .joinToString(PINNED_IDS_DELIMITER)
+    private fun encodeOrderedIds(ids: List<String>): String = ids.map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
+        .joinToString(PINNED_IDS_DELIMITER)
 
-    private fun decodeOrderedIds(raw: String?): List<String> =
-        raw?.split(PINNED_IDS_DELIMITER)
-            ?.map(String::trim)
-            ?.filter(String::isNotEmpty)
-            ?.distinct()
-            .orEmpty()
+    private fun decodeOrderedIds(raw: String?): List<String> = raw?.split(PINNED_IDS_DELIMITER)
+        ?.map(String::trim)
+        ?.filter(String::isNotEmpty)
+        ?.distinct()
+        .orEmpty()
 
     private object PreferencesKeys {
         val THEME_MODE = stringPreferencesKey("theme_mode")

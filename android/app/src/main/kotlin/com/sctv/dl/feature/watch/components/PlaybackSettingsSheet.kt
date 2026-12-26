@@ -48,29 +48,29 @@ fun PlaybackSettingsSheet(
     onSelectSpeed: (Float) -> Unit,
     onToggleAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayNext: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 24.dp)
         ) {
             Text(
                 text = "播放设置",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -79,13 +79,13 @@ fun PlaybackSettingsSheet(
                 Text(
                     text = "画质",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(
                         DownloadQuality.ORIGINAL to "原画",
-                        DownloadQuality.STANDARD to "标清",
+                        DownloadQuality.STANDARD to "标清"
                     ).forEach { (quality, label) ->
                         FilterChip(
                             selected = playbackState.activeQuality == quality,
@@ -93,8 +93,8 @@ fun PlaybackSettingsSheet(
                             label = { Text(text = label, style = MaterialTheme.typography.labelLarge) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
@@ -106,12 +106,12 @@ fun PlaybackSettingsSheet(
             Text(
                 text = "倍速",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SUPPORTED_PLAYBACK_SPEEDS.forEach { option ->
                     FilterChip(
@@ -121,14 +121,14 @@ fun PlaybackSettingsSheet(
                             Text(
                                 text = formatPlaybackSpeed(option),
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     )
                 }
             }
@@ -140,7 +140,7 @@ fun PlaybackSettingsSheet(
                 title = "自动播放",
                 subtitle = "打开或切换视频时自动开始播放",
                 checked = playbackState.autoPlay,
-                onCheckedChange = onToggleAutoPlay,
+                onCheckedChange = onToggleAutoPlay
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -149,46 +149,41 @@ fun PlaybackSettingsSheet(
                 title = "自动连播下一集",
                 subtitle = "播放完成后自动切换至下一集",
                 checked = playbackState.autoPlayNext,
-                onCheckedChange = onToggleAutoPlayNext,
+                onCheckedChange = onToggleAutoPlayNext
             )
         }
     }
 }
 
 @Composable
-private fun SettingsToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
+private fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .toggleable(
                 value = checked,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
+                onValueChange = onCheckedChange
             )
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Switch(
             checked = checked,
-            onCheckedChange = null,
+            onCheckedChange = null
         )
     }
 }

@@ -65,13 +65,13 @@ fun OnlineEpisodeHeaderAndActions(
     onDownloadCurrent: () -> Unit,
     onToggleBookmarkCurrent: () -> Unit,
     onShareCurrent: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val hapticFeedback = LocalHapticFeedback.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         ExpandableWatchTitle(
-            title = uiState.activeTitle.ifBlank { "加载中..." },
+            title = uiState.activeTitle.ifBlank { "加载中..." }
         )
 
         val subtitle = listOfNotNull(
@@ -81,7 +81,7 @@ fun OnlineEpisodeHeaderAndActions(
                 "第 ${uiState.activeEditionNumber} 档"
             } else {
                 null
-            },
+            }
         ).joinToString(" · ")
 
         if (subtitle.isNotBlank()) {
@@ -91,7 +91,7 @@ fun OnlineEpisodeHeaderAndActions(
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -101,12 +101,12 @@ fun OnlineEpisodeHeaderAndActions(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             DownloadActionButton(
                 task = currentDownloadTask,
                 onClick = onDownloadCurrent,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
 
             BookmarkActionButton(
@@ -116,25 +116,25 @@ fun OnlineEpisodeHeaderAndActions(
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleBookmarkCurrent()
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
 
             Surface(
                 onClick = onShareCurrent,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
@@ -142,7 +142,7 @@ fun OnlineEpisodeHeaderAndActions(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -159,7 +159,7 @@ fun OfflineClipMetadataSection(
     task: DownloadTask?,
     onShare: () -> Unit,
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val extraColors = SctvTheme.extraColors
     val displayBytes = task?.let { it.totalBytes.takeIf { size -> size > 0L } ?: it.downloadedBytes } ?: 0L
@@ -172,45 +172,45 @@ fun OfflineClipMetadataSection(
             Text(
                 text = listOfNotNull(
                     task.programmeName.takeIf { it.isNotBlank() },
-                    task.broadcastDate?.takeIf { it.isNotBlank() },
+                    task.broadcastDate?.takeIf { it.isNotBlank() }
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StatusBadge(
                     label = "已离线 · ${formatBytes(displayBytes)}",
                     icon = Icons.Rounded.DownloadDone,
                     contentColor = extraColors.statusSuccess,
-                    containerColor = extraColors.statusSuccessContainer,
+                    containerColor = extraColors.statusSuccessContainer
                 )
 
                 Surface(
                     onClick = onShare,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "分享",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -222,18 +222,18 @@ fun OfflineClipMetadataSection(
                 onClick = {
                     onSwitchToOnlineProgramme(task.programmeId, task.dateId, task.contentId)
                 },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "在线查看该节目",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -245,7 +245,7 @@ private fun BookmarkActionButton(
     isSaved: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val containerColor = if (isSaved) {
         MaterialTheme.colorScheme.primaryContainer
@@ -263,18 +263,18 @@ private fun BookmarkActionButton(
         enabled = enabled,
         shape = CircleShape,
         color = containerColor,
-        modifier = modifier.alpha(if (enabled) 1f else 0.52f),
+        modifier = modifier.alpha(if (enabled) 1f else 0.52f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
@@ -282,18 +282,14 @@ private fun BookmarkActionButton(
                 style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun DownloadActionButton(
-    task: DownloadTask?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun DownloadActionButton(task: DownloadTask?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val extraColors = SctvTheme.extraColors
     val containerColor = when (task?.status) {
         DownloadStatus.COMPLETED -> extraColors.statusSuccessContainer
@@ -309,13 +305,16 @@ private fun DownloadActionButton(
     }
     val label = when (task?.status) {
         DownloadStatus.COMPLETED -> "已下载"
+
         DownloadStatus.DOWNLOADING -> {
             val pct = downloadProgressPercent(task)
             if (pct != null) "下载中 $pct%" else "下载中"
         }
 
         DownloadStatus.QUEUED -> "等待中"
+
         DownloadStatus.PAUSED -> "已暂停"
+
         else -> "下载"
     }
 
@@ -323,12 +322,12 @@ private fun DownloadActionButton(
         onClick = onClick,
         shape = CircleShape,
         color = containerColor,
-        modifier = modifier,
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             when (task?.status) {
                 DownloadStatus.DOWNLOADING -> {
@@ -338,13 +337,13 @@ private fun DownloadActionButton(
                             progress = { pct / 100f },
                             strokeWidth = 2.dp,
                             color = contentColor,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(16.dp)
                         )
                     } else {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             color = contentColor,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -353,21 +352,21 @@ private fun DownloadActionButton(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
 
                 DownloadStatus.PAUSED -> Icon(
                     imageVector = Icons.Rounded.PauseCircleOutline,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
 
                 else -> Icon(
                     imageVector = Icons.Rounded.Download,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -377,24 +376,21 @@ private fun DownloadActionButton(
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = contentColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun ExpandableWatchTitle(
-    title: String,
-    modifier: Modifier = Modifier,
-) {
+private fun ExpandableWatchTitle(title: String, modifier: Modifier = Modifier) {
     var isExpanded by remember(title) { mutableStateOf(false) }
     var isOverflowing by remember(title) { mutableStateOf(false) }
     val canExpand = isExpanded || isOverflowing
     val arrowRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = SctvMotion.effectsSpring(),
-        label = "watch_title_expand_arrow",
+        label = "watch_title_expand_arrow"
     )
 
     Row(
@@ -403,7 +399,7 @@ private fun ExpandableWatchTitle(
             .clip(RoundedCornerShape(6.dp))
             .clickable(enabled = canExpand) { isExpanded = !isExpanded }
             .animateContentSize(animationSpec = SctvMotion.effectsSpring()),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = title,
@@ -416,7 +412,7 @@ private fun ExpandableWatchTitle(
                     isOverflowing = result.hasVisualOverflow
                 }
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
 
         if (canExpand) {
@@ -428,7 +424,7 @@ private fun ExpandableWatchTitle(
                 modifier = Modifier
                     .padding(top = 1.dp)
                     .size(20.dp)
-                    .rotate(arrowRotation),
+                    .rotate(arrowRotation)
             )
         }
     }

@@ -17,9 +17,7 @@ import java.net.HttpURLConnection
 /**
  * [PlaybackEngine] implementation backed by a Media3 [ExoPlayer] instance.
  */
-internal class ExoPlayerEngine(
-    private val player: ExoPlayer,
-) : PlaybackEngine {
+internal class ExoPlayerEngine(private val player: ExoPlayer) : PlaybackEngine {
 
     private var listener: PlaybackEngineListener? = null
 
@@ -31,6 +29,7 @@ internal class ExoPlayerEngine(
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> listener?.onBufferingChanged(true)
+
                 Player.STATE_READY -> {
                     listener?.onBufferingChanged(false)
                     val duration = player.duration
@@ -39,7 +38,7 @@ internal class ExoPlayerEngine(
                     }
                     listener?.onPositionChanged(
                         player.currentPosition.coerceAtLeast(0L),
-                        player.bufferedPosition.coerceAtLeast(0L),
+                        player.bufferedPosition.coerceAtLeast(0L)
                     )
                 }
 
@@ -55,11 +54,11 @@ internal class ExoPlayerEngine(
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
-            reason: Int,
+            reason: Int
         ) {
             listener?.onPositionChanged(
                 newPosition.positionMs.coerceAtLeast(0L),
-                player.bufferedPosition.coerceAtLeast(0L),
+                player.bufferedPosition.coerceAtLeast(0L)
             )
         }
 
@@ -103,7 +102,7 @@ internal class ExoPlayerEngine(
         item: PlaybackQueueItem,
         source: ResolvedPlaybackSource,
         startPositionMs: Long,
-        playWhenReady: Boolean,
+        playWhenReady: Boolean
     ) {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(item.content.title)
@@ -162,8 +161,9 @@ internal class ExoPlayerEngine(
 
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "本地视频文件不存在或已被移除"
+
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
             -> "网络连接失败，请检查网络后重试"
 
             else -> "播放出错，请重试"

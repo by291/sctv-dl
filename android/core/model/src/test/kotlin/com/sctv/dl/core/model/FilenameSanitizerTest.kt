@@ -11,7 +11,7 @@ class FilenameSanitizerTest {
     fun `formats standard Chinese title with broadcast date prefix and mp4 extension`() {
         assertEquals(
             "2026-12-25_四川新闻联播（2026.12.25）.mp4",
-            sanitizeVideoFilename("四川新闻联播（2026.12.25）", "2026-12-25"),
+            sanitizeVideoFilename("四川新闻联播（2026.12.25）", "2026-12-25")
         )
     }
 
@@ -26,7 +26,7 @@ class FilenameSanitizerTest {
     fun `collapses full-width spaces and repeated spaces into a single ASCII space`() {
         assertEquals(
             "2026-12-25_四川 新闻 联播 2026.mp4",
-            sanitizeVideoFilename("四川\u3000\u3000新闻   联播\u30002026", "2026-12-25"),
+            sanitizeVideoFilename("四川\u3000\u3000新闻   联播\u30002026", "2026-12-25")
         )
     }
 
@@ -36,7 +36,7 @@ class FilenameSanitizerTest {
 
         assertEquals(
             "2026-12-25_新闻联播直播.mp4",
-            sanitizeVideoFilename(rawTitle, "2026-12-25"),
+            sanitizeVideoFilename(rawTitle, "2026-12-25")
         )
     }
 
@@ -44,7 +44,7 @@ class FilenameSanitizerTest {
     fun `trims leading and trailing dots and spaces`() {
         assertEquals(
             "2026-12-25_四川新闻联播.mp4",
-            sanitizeVideoFilename(" . .. 四川新闻联播 .. . ", "2026-12-25"),
+            sanitizeVideoFilename(" . .. 四川新闻联播 .. . ", "2026-12-25")
         )
     }
 

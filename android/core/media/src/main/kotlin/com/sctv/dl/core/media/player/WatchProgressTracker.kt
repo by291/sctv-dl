@@ -10,7 +10,7 @@ internal data class ResumeResolution(
     val startPositionMs: Long,
     val resumedFromMs: Long?,
     /** Non-null when duration was unknown at load time and must be checked once ExoPlayer prepares. */
-    val pendingDurationCheckMs: Long?,
+    val pendingDurationCheckMs: Long?
 )
 
 /**
@@ -24,16 +24,12 @@ internal object WatchProgressTracker {
     const val POSITION_TICK_INTERVAL_MS = 500L
 
     /** Returns `true` when [positionMs] sits strictly inside the auto-resume window (`5s..95%`). */
-    fun shouldAutoResume(positionMs: Long, durationMs: Long): Boolean =
-        positionMs > RESUME_MIN_POSITION_MS &&
-            durationMs > 0L &&
-            positionMs < (durationMs * WATCH_COMPLETION_RATIO).toLong()
+    fun shouldAutoResume(positionMs: Long, durationMs: Long): Boolean = positionMs > RESUME_MIN_POSITION_MS &&
+        durationMs > 0L &&
+        positionMs < (durationMs * WATCH_COMPLETION_RATIO).toLong()
 
     /** Resolves initial playback start position and optional deferred duration verification. */
-    fun resolveInitialResume(
-        explicitResumePositionMs: Long?,
-        historyEntry: WatchHistoryEntry?,
-    ): ResumeResolution {
+    fun resolveInitialResume(explicitResumePositionMs: Long?, historyEntry: WatchHistoryEntry?): ResumeResolution {
         val knownDurationMs = historyEntry?.durationMs?.takeIf { it > 0L } ?: 0L
         val candidateResumeMs = explicitResumePositionMs ?: historyEntry?.positionMs
 
@@ -42,7 +38,7 @@ internal object WatchProgressTracker {
                 ResumeResolution(
                     startPositionMs = 0L,
                     resumedFromMs = null,
-                    pendingDurationCheckMs = null,
+                    pendingDurationCheckMs = null
                 )
             }
 
@@ -51,13 +47,13 @@ internal object WatchProgressTracker {
                     ResumeResolution(
                         startPositionMs = candidateResumeMs,
                         resumedFromMs = candidateResumeMs,
-                        pendingDurationCheckMs = null,
+                        pendingDurationCheckMs = null
                     )
                 } else {
                     ResumeResolution(
                         startPositionMs = 0L,
                         resumedFromMs = null,
-                        pendingDurationCheckMs = null,
+                        pendingDurationCheckMs = null
                     )
                 }
             }
@@ -66,7 +62,7 @@ internal object WatchProgressTracker {
                 ResumeResolution(
                     startPositionMs = candidateResumeMs,
                     resumedFromMs = candidateResumeMs,
-                    pendingDurationCheckMs = candidateResumeMs,
+                    pendingDurationCheckMs = candidateResumeMs
                 )
             }
         }
@@ -77,7 +73,7 @@ internal object WatchProgressTracker {
         item: PlaybackQueueItem?,
         positionMs: Long,
         durationMs: Long,
-        watchedAtEpochMs: Long,
+        watchedAtEpochMs: Long
     ): WatchHistoryEntry? {
         val safeItem = item ?: return null
         val clampedPos = positionMs.coerceAtLeast(0L)
@@ -98,7 +94,7 @@ internal object WatchProgressTracker {
             coverUrl = safeItem.content.coverUrl,
             positionMs = clampedPos,
             durationMs = clampedDur,
-            watchedAtEpochMs = watchedAtEpochMs,
+            watchedAtEpochMs = watchedAtEpochMs
         )
     }
 }

@@ -48,7 +48,7 @@ internal fun PlayerTimelineRow(
     onSeekTo: (Long) -> Unit,
     onScrubbingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val progress by progressFlow.collectAsStateWithLifecycle()
     var scrubPreviewMs by remember { mutableStateOf<Long?>(null) }
@@ -57,7 +57,7 @@ internal fun PlayerTimelineRow(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TimeLabel(timeMs = displayedPositionMs)
 
@@ -74,7 +74,7 @@ internal fun PlayerTimelineRow(
                 onScrubbingChange(false)
                 onSeekTo(targetMs)
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
 
         TimeLabel(timeMs = progress.durationMs)
@@ -94,7 +94,7 @@ internal fun PlayerSeekBar(
     durationMs: Long,
     onPreviewPositionChange: (Long?) -> Unit,
     onSeekCommit: (Long) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
@@ -167,15 +167,15 @@ internal fun PlayerSeekBar(
                             draggingFraction = fraction
                             latestOnPreview((fraction * duration).toLong())
                         }
-                    },
+                    }
                 )
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(20.dp),
+                .height(20.dp)
         ) {
             val trackHeight = if (isScrubbing) 4.dp.toPx() else 3.dp.toPx()
             val trackTop = (size.height - trackHeight) / 2f
@@ -186,7 +186,7 @@ internal fun PlayerSeekBar(
                 color = Color.White.copy(alpha = 0.25f),
                 topLeft = Offset(0f, trackTop),
                 size = Size(size.width, trackHeight),
-                cornerRadius = corner,
+                cornerRadius = corner
             )
 
             // Actual buffered range
@@ -195,7 +195,7 @@ internal fun PlayerSeekBar(
                     color = Color.White.copy(alpha = 0.48f),
                     topLeft = Offset(0f, trackTop),
                     size = Size(size.width * bufferedFraction, trackHeight),
-                    cornerRadius = corner,
+                    cornerRadius = corner
                 )
             }
 
@@ -205,7 +205,7 @@ internal fun PlayerSeekBar(
                     color = primaryColor,
                     topLeft = Offset(0f, trackTop),
                     size = Size(size.width * playedFraction, trackHeight),
-                    cornerRadius = corner,
+                    cornerRadius = corner
                 )
             }
 
@@ -215,7 +215,7 @@ internal fun PlayerSeekBar(
             drawCircle(
                 color = Color.White,
                 radius = thumbRadius,
-                center = Offset(thumbX, size.height / 2f),
+                center = Offset(thumbX, size.height / 2f)
             )
         }
     }
@@ -227,10 +227,10 @@ private fun TimeLabel(timeMs: Long) {
         text = formatDurationMs(timeMs),
         style = MaterialTheme.typography.labelSmall.copy(
             fontWeight = FontWeight.Medium,
-            fontFeatureSettings = "tnum",
+            fontFeatureSettings = "tnum"
         ),
         color = Color.White.copy(alpha = 0.92f),
         maxLines = 1,
-        modifier = Modifier.widthIn(min = 42.dp),
+        modifier = Modifier.widthIn(min = 42.dp)
     )
 }

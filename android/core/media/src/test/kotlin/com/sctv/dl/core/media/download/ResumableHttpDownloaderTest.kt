@@ -66,7 +66,7 @@ class ResumableHttpDownloaderTest {
                 .setResponseCode(200)
                 .setHeader("ETag", "\"etag-v1\"")
                 .setHeader("Last-Modified", "Wed, 25 Dec 2026 10:00:00 GMT")
-                .setBody(Buffer().write(payload)),
+                .setBody(Buffer().write(payload))
         )
 
         val downloader = ResumableHttpDownloader(
@@ -74,19 +74,19 @@ class ResumableHttpDownloaderTest {
             nowMs = {
                 clockCalls.incrementAndGet()
                 nowMs.addAndGet(150L)
-            },
+            }
         )
 
         val result = downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
-                stagingFile = stagingFile,
+                stagingFile = stagingFile
             ),
             onHeaders = { headersCaptured.add(it) },
             onProgress = { progress ->
                 progressUpdates.add(progress)
                 emissionTimesMs.add(nowMs.get())
-            },
+            }
         )
 
         val recorded = server.takeRequest()
@@ -114,7 +114,7 @@ class ResumableHttpDownloaderTest {
         val readChecks = (clockCalls.get() - 1L).coerceAtLeast(1L)
         assertTrue(
             progressUpdates.size.toLong() <= (readChecks / 4L) + 1L,
-            "Expected throttled progress updates (${progressUpdates.size}) for $readChecks read checks",
+            "Expected throttled progress updates (${progressUpdates.size}) for $readChecks read checks"
         )
     }
 
@@ -131,13 +131,13 @@ class ResumableHttpDownloaderTest {
                 .setResponseCode(206)
                 .setHeader("Content-Range", "bytes $splitOffset-${fullPayload.size - 1}/${fullPayload.size}")
                 .setHeader("ETag", "\"etag-v1\"")
-                .setBody(Buffer().write(remaining)),
+                .setBody(Buffer().write(remaining))
         )
 
         val progressUpdates = mutableListOf<DownloadProgress>()
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::nanoTime,
+            nowMs = System::nanoTime
         )
 
         val result = downloader.download(
@@ -145,9 +145,9 @@ class ResumableHttpDownloaderTest {
                 url = TRUSTED_URL,
                 stagingFile = stagingFile,
                 eTag = "\"etag-v1\"",
-                lastModified = "Wed, 25 Dec 2026 10:00:00 GMT",
+                lastModified = "Wed, 25 Dec 2026 10:00:00 GMT"
             ),
-            onProgress = { progressUpdates.add(it) },
+            onProgress = { progressUpdates.add(it) }
         )
 
         val recorded = server.takeRequest()
@@ -170,20 +170,20 @@ class ResumableHttpDownloaderTest {
             MockResponse()
                 .setResponseCode(206)
                 .setHeader("Content-Range", "bytes 6-15/16")
-                .setBody(Buffer().write(fullPayload.copyOfRange(6, 16))),
+                .setBody(Buffer().write(fullPayload.copyOfRange(6, 16)))
         )
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
                 stagingFile = stagingFile,
                 eTag = "W/\"weak\"",
-                lastModified = "Wed, 25 Dec 2026 10:00:00 GMT",
-            ),
+                lastModified = "Wed, 25 Dec 2026 10:00:00 GMT"
+            )
         )
 
         val recorded = server.takeRequest()
@@ -203,19 +203,19 @@ class ResumableHttpDownloaderTest {
             MockResponse()
                 .setResponseCode(200)
                 .setHeader("ETag", "\"etag-v2\"")
-                .setBody(Buffer().write(freshPayload)),
+                .setBody(Buffer().write(freshPayload))
         )
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         val result = downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
                 stagingFile = stagingFile,
-                eTag = "\"etag-v1\"",
-            ),
+                eTag = "\"etag-v1\""
+            )
         )
 
         assertEquals("bytes=${stalePrefix.size}-", server.takeRequest().getHeader("Range"))
@@ -235,20 +235,20 @@ class ResumableHttpDownloaderTest {
             MockResponse()
                 .setResponseCode(200)
                 .setHeader("ETag", "\"etag-new\"")
-                .setBody(Buffer().write(freshPayload)),
+                .setBody(Buffer().write(freshPayload))
         )
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
                 stagingFile = stagingFile,
-                eTag = "\"etag-old\"",
+                eTag = "\"etag-old\""
             ),
-            onHeaders = { capturedHeaders.add(it) },
+            onHeaders = { capturedHeaders.add(it) }
         )
 
         assertEquals(1, capturedHeaders.size)
@@ -267,21 +267,21 @@ class ResumableHttpDownloaderTest {
             MockResponse()
                 .setResponseCode(200)
                 .setHeader("ETag", "\"etag-fresh\"")
-                .setBody(Buffer().write(fullPayload)),
+                .setBody(Buffer().write(fullPayload))
         )
 
         val headersHistory = mutableListOf<ResumeHeaders>()
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         val result = downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
                 stagingFile = stagingFile,
-                eTag = "\"etag-stale\"",
+                eTag = "\"etag-stale\""
             ),
-            onHeaders = { headersHistory.add(it) },
+            onHeaders = { headersHistory.add(it) }
         )
 
         val firstRequest = server.takeRequest()
@@ -307,15 +307,15 @@ class ResumableHttpDownloaderTest {
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         val failure = assertThrows(HttpStatusException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
                     request = DownloadRequest(
                         url = TRUSTED_URL,
-                        stagingFile = stagingFile,
-                    ),
+                        stagingFile = stagingFile
+                    )
                 )
             }
         }
@@ -334,20 +334,20 @@ class ResumableHttpDownloaderTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(302)
-                .setHeader("Location", "https://evil.example/payload.mp4"),
+                .setHeader("Location", "https://evil.example/payload.mp4")
         )
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         val failure = assertThrows(RedirectRejectedException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
                     request = DownloadRequest(
                         url = TRUSTED_URL,
-                        stagingFile = stagingFile,
-                    ),
+                        stagingFile = stagingFile
+                    )
                 )
             }
         }
@@ -364,35 +364,34 @@ class ResumableHttpDownloaderTest {
             "https://evil.example/video.mp4",
             "https://scgchc.com.evil.com/video.mp4",
             "https://fscgc.scgchc.com:8443/video.mp4",
-            "ftp://fscgc.scgchc.com/video.mp4",
-        ],
+            "ftp://fscgc.scgchc.com/video.mp4"
+        ]
     )
-    fun `untrusted URL fails immediately without sending request or modifying part file`(
-        untrustedUrl: String,
-    ) = runTest {
-        val existingBytes = "UNCHANGED".toByteArray()
-        val stagingFile = tempDir.resolve("untrusted.part").toFile()
-        stagingFile.writeBytes(existingBytes)
+    fun `untrusted URL fails immediately without sending request or modifying part file`(untrustedUrl: String) =
+        runTest {
+            val existingBytes = "UNCHANGED".toByteArray()
+            val stagingFile = tempDir.resolve("untrusted.part").toFile()
+            stagingFile.writeBytes(existingBytes)
 
-        val downloader = ResumableHttpDownloader(
-            okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
-        )
-        val failure = assertThrows(UntrustedUrlException::class.java) {
-            kotlinx.coroutines.runBlocking {
-                downloader.download(
-                    request = DownloadRequest(
-                        url = untrustedUrl,
-                        stagingFile = stagingFile,
-                    ),
-                )
+            val downloader = ResumableHttpDownloader(
+                okHttpClient = buildRoutedClient(),
+                nowMs = System::currentTimeMillis
+            )
+            val failure = assertThrows(UntrustedUrlException::class.java) {
+                kotlinx.coroutines.runBlocking {
+                    downloader.download(
+                        request = DownloadRequest(
+                            url = untrustedUrl,
+                            stagingFile = stagingFile
+                        )
+                    )
+                }
             }
-        }
 
-        assertEquals("不受信任的媒体地址", failure.message)
-        assertEquals(0, server.requestCount)
-        assertArrayEquals(existingBytes, stagingFile.readBytes())
-    }
+            assertEquals("不受信任的媒体地址", failure.message)
+            assertEquals(0, server.requestCount)
+            assertArrayEquals(existingBytes, stagingFile.readBytes())
+        }
 
     @Test
     fun `mismatched Content-Range start on 206 fails without appending corrupt bytes`() = runTest {
@@ -404,20 +403,20 @@ class ResumableHttpDownloaderTest {
             MockResponse()
                 .setResponseCode(206)
                 .setHeader("Content-Range", "bytes 0-19/20")
-                .setBody("0123456789abcdefghij"),
+                .setBody("0123456789abcdefghij")
         )
 
         val downloader = ResumableHttpDownloader(
             okHttpClient = buildRoutedClient(),
-            nowMs = System::currentTimeMillis,
+            nowMs = System::currentTimeMillis
         )
         assertThrows(HttpStatusException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
                     request = DownloadRequest(
                         url = TRUSTED_URL,
-                        stagingFile = stagingFile,
-                    ),
+                        stagingFile = stagingFile
+                    )
                 )
             }
         }
@@ -428,79 +427,79 @@ class ResumableHttpDownloaderTest {
     @Test
     fun `mid-stream cancellation converts OkHttp IOException to CancellationException`() =
         kotlinx.coroutines.runBlocking {
-        val stagingFile = tempDir.resolve("cancel-mid-stream.part").toFile()
-        val readEntered = CompletableDeferred<Unit>()
-        val callCanceled = AtomicBoolean(false)
+            val stagingFile = tempDir.resolve("cancel-mid-stream.part").toFile()
+            val readEntered = CompletableDeferred<Unit>()
+            val callCanceled = AtomicBoolean(false)
 
-        val blockingClient = OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .addInterceptor(
-                Interceptor { chain ->
-                    val call = chain.call()
-                    val blockingStream = object : java.io.InputStream() {
-                        override fun read(): Int {
-                            val single = ByteArray(1)
-                            return if (read(single, 0, 1) == -1) -1 else single[0].toInt() and 0xFF
-                        }
-
-                        override fun read(b: ByteArray, off: Int, len: Int): Int {
-                            readEntered.complete(Unit)
-                            val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                            while (!call.isCanceled() && System.nanoTime() < deadlineNanos) {
-                                Thread.sleep(5)
+            val blockingClient = OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor(
+                    Interceptor { chain ->
+                        val call = chain.call()
+                        val blockingStream = object : java.io.InputStream() {
+                            override fun read(): Int {
+                                val single = ByteArray(1)
+                                return if (read(single, 0, 1) == -1) -1 else single[0].toInt() and 0xFF
                             }
-                            callCanceled.set(call.isCanceled())
-                            throw IOException("Canceled")
+
+                            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                                readEntered.complete(Unit)
+                                val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                                while (!call.isCanceled() && System.nanoTime() < deadlineNanos) {
+                                    Thread.sleep(5)
+                                }
+                                callCanceled.set(call.isCanceled())
+                                throw IOException("Canceled")
+                            }
                         }
+
+                        val body = object : okhttp3.ResponseBody() {
+                            override fun contentType() = "video/mp4".toMediaType()
+                            override fun contentLength() = 1024L
+                            override fun source(): BufferedSource = blockingStream.source().buffer()
+                        }
+
+                        Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(body)
+                            .build()
                     }
-
-                    val body = object : okhttp3.ResponseBody() {
-                        override fun contentType() = "video/mp4".toMediaType()
-                        override fun contentLength() = 1024L
-                        override fun source(): BufferedSource = blockingStream.source().buffer()
-                    }
-
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .body(body)
-                        .build()
-                },
-            )
-            .build()
-
-        val downloader = ResumableHttpDownloader(
-            okHttpClient = blockingClient,
-            nowMs = System::currentTimeMillis,
-        )
-        var capturedFailure: Throwable? = null
-        val job = async(Dispatchers.Default) {
-            try {
-                downloader.download(
-                    request = DownloadRequest(
-                        url = TRUSTED_URL,
-                        stagingFile = stagingFile,
-                    ),
                 )
-            } catch (throwable: Throwable) {
-                capturedFailure = throwable
-                throw throwable
+                .build()
+
+            val downloader = ResumableHttpDownloader(
+                okHttpClient = blockingClient,
+                nowMs = System::currentTimeMillis
+            )
+            var capturedFailure: Throwable? = null
+            val job = async(Dispatchers.Default) {
+                try {
+                    downloader.download(
+                        request = DownloadRequest(
+                            url = TRUSTED_URL,
+                            stagingFile = stagingFile
+                        )
+                    )
+                } catch (throwable: Throwable) {
+                    capturedFailure = throwable
+                    throw throwable
+                }
             }
+
+            readEntered.await()
+            job.cancel()
+            job.join()
+
+            assertTrue(callCanceled.get(), "Expected OkHttp call.cancel() to be invoked")
+            assertTrue(
+                capturedFailure is CancellationException,
+                "Expected CancellationException on mid-stream cancel, got $capturedFailure"
+            )
         }
-
-        readEntered.await()
-        job.cancel()
-        job.join()
-
-        assertTrue(callCanceled.get(), "Expected OkHttp call.cancel() to be invoked")
-        assertTrue(
-            capturedFailure is CancellationException,
-            "Expected CancellationException on mid-stream cancel, got $capturedFailure",
-        )
-    }
 
     private fun buildRoutedClient(): OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)

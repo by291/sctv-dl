@@ -34,7 +34,7 @@ interface WatchHistoryDao {
             ORDER BY watched_at_epoch_ms DESC, content_id ASC
             LIMIT :maxEntries
         )
-        """,
+        """
     )
     suspend fun trimToLimitInternal(maxEntries: Int)
 
@@ -43,10 +43,7 @@ interface WatchHistoryDao {
      * Negative limits are coerced to `0` because SQLite interprets `LIMIT -1` as unbounded.
      */
     @Transaction
-    suspend fun upsertAndTrim(
-        entry: WatchHistoryEntity,
-        maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    ) {
+    suspend fun upsertAndTrim(entry: WatchHistoryEntity, maxEntries: Int = DEFAULT_MAX_ENTRIES) {
         upsertInternal(entry)
         trimToLimitInternal(maxEntries.coerceAtLeast(0))
     }

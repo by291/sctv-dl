@@ -20,7 +20,7 @@ import com.google.common.util.concurrent.ListenableFuture
 internal class SctvSessionPlayer(
     player: Player,
     private val hasNextProvider: () -> Boolean,
-    private val onSeekToNext: () -> Unit,
+    private val onSeekToNext: () -> Unit
 ) : ForwardingSimpleBasePlayer(player) {
 
     override fun getState(): State {
@@ -39,11 +39,7 @@ internal class SctvSessionPlayer(
             .build()
     }
 
-    override fun handleSeek(
-        mediaItemIndex: Int,
-        positionMs: Long,
-        seekCommand: Int,
-    ): ListenableFuture<*> {
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val isNextCommand =
             seekCommand == COMMAND_SEEK_TO_NEXT || seekCommand == COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
 

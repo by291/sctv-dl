@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.map
 private data class MainPlaybackSummary(
     val currentItem: PlaybackQueueItem? = null,
     val isPlaying: Boolean = false,
-    val hasNext: Boolean = false,
+    val hasNext: Boolean = false
 )
 
 /**
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
     // Downloads continue gracefully even if the user declines the notification permission prompt.
     private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+        ActivityResultContracts.RequestPermission()
     ) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val preferences by preferencesRepository.preferences.collectAsStateWithLifecycle(
-                initialValue = UserPreferences(),
+                initialValue = UserPreferences()
             )
             val activeDownloadCount by downloadRepository.observeActiveCount()
                 .collectAsStateWithLifecycle(initialValue = 0)
@@ -101,13 +101,13 @@ class MainActivity : ComponentActivity() {
                         MainPlaybackSummary(
                             currentItem = state.currentItem,
                             isPlaying = state.isPlaying,
-                            hasNext = state.hasNext,
+                            hasNext = state.hasNext
                         )
                     }
                     .distinctUntilChanged()
             }
             val playbackSummary by playbackSummaryFlow.collectAsStateWithLifecycle(
-                initialValue = MainPlaybackSummary(),
+                initialValue = MainPlaybackSummary()
             )
 
             val systemDark = isSystemInDarkTheme()
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(darkTheme, isWatchRouteActive) {
                 systemBarsController.updateAppearance(
                     darkTheme = darkTheme,
-                    isWatchRouteActive = isWatchRouteActive,
+                    isWatchRouteActive = isWatchRouteActive
                 )
             }
 
@@ -128,18 +128,18 @@ class MainActivity : ComponentActivity() {
                 playbackSummary.isPlaying,
                 playbackSummary.hasNext,
                 isWatchRouteActive,
-                pipController.isInPipMode,
+                pipController.isInPipMode
             ) {
                 pipController.syncPlaybackActions(
                     isPlaying = playbackSummary.isPlaying,
                     hasNext = playbackSummary.hasNext,
-                    isWatchRouteActive = isWatchRouteActive,
+                    isWatchRouteActive = isWatchRouteActive
                 )
             }
 
             SctvTheme(
                 themeMode = preferences.themeMode,
-                useDynamicColor = preferences.useDynamicColor,
+                useDynamicColor = preferences.useDynamicColor
             ) {
                 SctvAppShell(
                     activeDownloadCount = activeDownloadCount,
@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
                     onPausePlayback = playbackCoordinator::pauseAndPersist,
                     onEnsureNotificationPermission = ::ensureNotificationPermission,
                     onWatchRouteActiveChanged = { active -> isWatchRouteActive = active },
-                    onExitApp = ::finish,
+                    onExitApp = ::finish
                 )
             }
         }
@@ -176,10 +176,7 @@ class MainActivity : ComponentActivity() {
         consumeOpenActiveWatchIntent(intent)
     }
 
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration,
-    ) {
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipController.onPictureInPictureModeChanged(isInPictureInPictureMode)
     }
@@ -195,7 +192,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.POST_NOTIFICATIONS,
+                Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

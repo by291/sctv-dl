@@ -33,12 +33,12 @@ class PlaybackServiceConnection internal constructor(
     private val bindServiceAction: (ServiceConnection) -> Boolean,
     private val startServiceAction: () -> Unit,
     private val unbindServiceAction: (ServiceConnection) -> Unit,
-    private val bindTimeoutMs: Long = SERVICE_BIND_TIMEOUT_MS,
+    private val bindTimeoutMs: Long = SERVICE_BIND_TIMEOUT_MS
 ) {
 
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @ApplicationContext context: Context
     ) : this(
         bindServiceAction = { conn ->
             val intent = Intent(context, SctvPlaybackService::class.java).apply {
@@ -62,7 +62,7 @@ class PlaybackServiceConnection internal constructor(
         },
         unbindServiceAction = { conn ->
             runCatching { context.unbindService(conn) }
-        },
+        }
     )
 
     private val _playerFlow = MutableStateFlow<Player?>(null)

@@ -25,18 +25,18 @@ class SingleflightTtlCache<K, V> internal constructor(
     private val maxEntries: Int,
     private val nowMs: () -> Long,
     private val scope: CoroutineScope,
-    private val onJoinInFlight: ((K) -> Unit)?,
+    private val onJoinInFlight: ((K) -> Unit)?
 ) {
 
     constructor(
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
         nowMs: () -> Long = { System.nanoTime() / NANOS_PER_MILLISECOND },
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     ) : this(
         maxEntries = maxEntries,
         nowMs = nowMs,
         scope = scope,
-        onJoinInFlight = null,
+        onJoinInFlight = null
     )
 
     private val lock = Any()
@@ -58,7 +58,7 @@ class SingleflightTtlCache<K, V> internal constructor(
         ttlMs: Long,
         forceRefresh: Boolean = false,
         onCommit: ((V) -> Unit)? = null,
-        loader: suspend () -> V,
+        loader: suspend () -> V
     ): V {
         val selected = synchronized(lock) {
             selectOrCreateLocked(
@@ -66,17 +66,19 @@ class SingleflightTtlCache<K, V> internal constructor(
                 ttlMs = ttlMs,
                 forceRefresh = forceRefresh,
                 onCommit = onCommit,
-                loader = loader,
+                loader = loader
             )
         }
 
         return when (selected) {
             is LookupResult.Hit -> selected.value
+
             is LookupResult.Joined -> {
                 // Notify outside the lock so test barriers can signal safely without deadlock risk.
                 onJoinInFlight?.invoke(key)
                 selected.deferred.await()
             }
+
             is LookupResult.Started -> selected.deferred.await()
         }
     }
@@ -118,7 +120,7 @@ class SingleflightTtlCache<K, V> internal constructor(
         ttlMs: Long,
         forceRefresh: Boolean,
         onCommit: ((V) -> Unit)?,
-        loader: suspend () -> V,
+        loader: suspend () -> V
     ): LookupResult<V> {
         val currentTime = nowMs()
 
@@ -155,7 +157,7 @@ class SingleflightTtlCache<K, V> internal constructor(
                         value = value,
                         ttlMs = ttlMs,
                         version = version,
-                        epoch = epoch,
+                        epoch = epoch
                     )
                 }
                 if (committed) {
@@ -177,13 +179,7 @@ class SingleflightTtlCache<K, V> internal constructor(
         return LookupResult.Started(deferred)
     }
 
-    private fun commitIfLatest(
-        key: K,
-        value: V,
-        ttlMs: Long,
-        version: Long,
-        epoch: Long,
-    ): Boolean {
+    private fun commitIfLatest(key: K, value: V, ttlMs: Long, version: Long, epoch: Long): Boolean {
         if (ttlMs <= 0L || epoch != clearEpoch) {
             return false
         }
@@ -205,7 +201,7 @@ class SingleflightTtlCache<K, V> internal constructor(
         entries[key] = CacheEntry(
             value = value,
             expiresAtMs = currentTime + ttlMs,
-            version = version,
+            version = version
         )
 
         enforceCapacity(currentTime)
@@ -230,16 +226,9 @@ class SingleflightTtlCache<K, V> internal constructor(
         }
     }
 
-    private data class CacheEntry<V>(
-        val value: V,
-        val expiresAtMs: Long,
-        val version: Long,
-    )
+    private data class CacheEntry<V>(val value: V, val expiresAtMs: Long, val version: Long)
 
-    private data class InFlightEntry<V>(
-        val deferred: Deferred<V>,
-        val version: Long,
-    )
+    private data class InFlightEntry<V>(val deferred: Deferred<V>, val version: Long)
 
     private sealed interface LookupResult<out V> {
         data class Hit<V>(val value: V) : LookupResult<V>

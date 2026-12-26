@@ -33,37 +33,23 @@ data class DownloadRequest(
     val stagingFile: File,
     val eTag: String? = null,
     val lastModified: String? = null,
-    val totalBytesHint: Long = -1L,
+    val totalBytesHint: Long = -1L
 )
 
 /**
  * HTTP validator headers and resolved content length captured from a download response.
  */
-data class ResumeHeaders(
-    val eTag: String?,
-    val lastModified: String?,
-    val totalBytes: Long,
-    val startOffset: Long = 0L,
-)
+data class ResumeHeaders(val eTag: String?, val lastModified: String?, val totalBytes: Long, val startOffset: Long = 0L)
 
 /**
  * Throttled byte progress and smoothed transfer speed emitted during streaming.
  */
-data class DownloadProgress(
-    val downloadedBytes: Long,
-    val totalBytes: Long,
-    val speedBytesPerSec: Long,
-)
+data class DownloadProgress(val downloadedBytes: Long, val totalBytes: Long, val speedBytesPerSec: Long)
 
 /**
  * Metadata returned once the staging `.part` file has been streamed completely.
  */
-data class DownloadResult(
-    val file: File,
-    val totalBytes: Long,
-    val eTag: String?,
-    val lastModified: String?,
-)
+data class DownloadResult(val file: File, val totalBytes: Long, val eTag: String?, val lastModified: String?)
 
 /**
  * Base failure type for deterministic HTTP and validation errors during MP4 downloads.
@@ -72,35 +58,25 @@ data class DownloadResult(
  * as retryable transport errors by [DownloadQueueWorker], whereas subclasses of [DownloadException]
  * represent deterministic protocol or security rejections.
  */
-sealed class DownloadException(
-    message: String,
-    cause: Throwable? = null,
-) : IOException(message, cause)
+sealed class DownloadException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
  * Raised when a download target fails the upstream media origin allowlist check.
  */
-class UntrustedUrlException(
-    val url: String,
-) : DownloadException("不受信任的媒体地址")
+class UntrustedUrlException(val url: String) : DownloadException("不受信任的媒体地址")
 
 /**
  * Raised when an upstream server responds with any `3xx` redirect.
  *
  * Redirects are never followed automatically so requests cannot leave allowlisted origins.
  */
-class RedirectRejectedException(
-    val statusCode: Int,
-    val location: String?,
-) : DownloadException("不支持的重定向响应（HTTP $statusCode）")
+class RedirectRejectedException(val statusCode: Int, val location: String?) :
+    DownloadException("不支持的重定向响应（HTTP $statusCode）")
 
 /**
  * Raised when an upstream server responds with an unexpected or unrecoverable HTTP status.
  */
-class HttpStatusException(
-    val statusCode: Int,
-    val detail: String,
-) : DownloadException("服务器返回异常状态（HTTP $statusCode）")
+class HttpStatusException(val statusCode: Int, val detail: String) : DownloadException("服务器返回异常状态（HTTP $statusCode）")
 
 /**
  * Streaming HTTP downloader backed by OkHttp 5 `Call.executeAsync()` with safe `Range` / `If-Range`
@@ -122,17 +98,17 @@ class HttpStatusException(
 class ResumableHttpDownloader internal constructor(
     private val okHttpClient: OkHttpClient,
     private val nowMs: () -> Long,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     @Inject
     constructor(
         @MediaOkHttp okHttpClient: OkHttpClient,
-        monotonicClock: MonotonicClock,
+        monotonicClock: MonotonicClock
     ) : this(
         okHttpClient = okHttpClient,
         nowMs = monotonicClock::elapsedMs,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = Dispatchers.IO
     )
 
     /**
@@ -142,7 +118,7 @@ class ResumableHttpDownloader internal constructor(
     suspend fun download(
         request: DownloadRequest,
         onHeaders: suspend (ResumeHeaders) -> Unit = {},
-        onProgress: suspend (DownloadProgress) -> Unit = {},
+        onProgress: suspend (DownloadProgress) -> Unit = {}
     ): DownloadResult {
         if (!isTrustedMediaUrl(request.url)) {
             throw UntrustedUrlException(request.url)
@@ -166,7 +142,7 @@ class ResumableHttpDownloader internal constructor(
                 url = request.url,
                 offset = existingOffset,
                 eTag = currentETag,
-                lastModified = currentLastModified,
+                lastModified = currentLastModified
             )
 
             val call = okHttpClient.newCall(httpRequest)
@@ -188,12 +164,13 @@ class ResumableHttpDownloader internal constructor(
                     previousLastModified = currentLastModified,
                     canRetryRangeReset = existingOffset > 0L && !retriedAfterRangeReset,
                     onHeaders = onHeaders,
-                    onProgress = onProgress,
+                    onProgress = onProgress
                 )
             }
 
             when (outcome) {
                 is AttemptOutcome.Completed -> return outcome.result
+
                 AttemptOutcome.ResetAndRetry -> {
                     retriedAfterRangeReset = true
                     currentETag = null
@@ -207,7 +184,7 @@ class ResumableHttpDownloader internal constructor(
     private suspend fun resetStagingAndNotify(
         stagingFile: File,
         onHeaders: suspend (ResumeHeaders) -> Unit,
-        onProgress: suspend (DownloadProgress) -> Unit,
+        onProgress: suspend (DownloadProgress) -> Unit
     ) {
         withContext(ioDispatcher) {
             stagingFile.delete()
@@ -219,36 +196,32 @@ class ResumableHttpDownloader internal constructor(
                 eTag = null,
                 lastModified = null,
                 totalBytes = -1L,
-                startOffset = 0L,
-            ),
+                startOffset = 0L
+            )
         )
         onProgress(
             DownloadProgress(
                 downloadedBytes = 0L,
                 totalBytes = -1L,
-                speedBytesPerSec = 0L,
-            ),
+                speedBytesPerSec = 0L
+            )
         )
     }
 
-    private fun buildHttpRequest(
-        url: String,
-        offset: Long,
-        eTag: String?,
-        lastModified: String?,
-    ): Request = Request.Builder()
-        .url(url)
-        .apply {
-            if (offset > 0L) {
-                // Prevent transparent compression on ranged byte transfers.
-                header(HEADER_ACCEPT_ENCODING, ENCODING_IDENTITY)
-                header(HEADER_RANGE, "bytes=$offset-")
-                selectIfRangeValidator(eTag, lastModified)?.let { validator ->
-                    header(HEADER_IF_RANGE, validator)
+    private fun buildHttpRequest(url: String, offset: Long, eTag: String?, lastModified: String?): Request =
+        Request.Builder()
+            .url(url)
+            .apply {
+                if (offset > 0L) {
+                    // Prevent transparent compression on ranged byte transfers.
+                    header(HEADER_ACCEPT_ENCODING, ENCODING_IDENTITY)
+                    header(HEADER_RANGE, "bytes=$offset-")
+                    selectIfRangeValidator(eTag, lastModified)?.let { validator ->
+                        header(HEADER_IF_RANGE, validator)
+                    }
                 }
             }
-        }
-        .build()
+            .build()
 
     /**
      * Selects a validator suitable for `If-Range`, skipping weak ETags because RFC 9110 forbids
@@ -272,12 +245,12 @@ class ResumableHttpDownloader internal constructor(
         previousLastModified: String?,
         canRetryRangeReset: Boolean,
         onHeaders: suspend (ResumeHeaders) -> Unit,
-        onProgress: suspend (DownloadProgress) -> Unit,
+        onProgress: suspend (DownloadProgress) -> Unit
     ): AttemptOutcome {
         val plan = resolveResponsePlan(
             response = response,
             requestedOffset = requestedOffset,
-            canRetryRangeReset = canRetryRangeReset,
+            canRetryRangeReset = canRetryRangeReset
         ) ?: return AttemptOutcome.ResetAndRetry
 
         val resolvedETag = response.header(HEADER_ETAG) ?: if (plan.append) previousETag else null
@@ -289,8 +262,8 @@ class ResumableHttpDownloader internal constructor(
                 eTag = resolvedETag,
                 lastModified = resolvedLastModified,
                 totalBytes = plan.knownTotalBytes,
-                startOffset = plan.startOffset,
-            ),
+                startOffset = plan.startOffset
+            )
         )
 
         val finalDownloadedBytes = streamBodyToFile(
@@ -300,12 +273,12 @@ class ResumableHttpDownloader internal constructor(
             append = plan.append,
             startOffset = plan.startOffset,
             knownTotalBytes = plan.knownTotalBytes,
-            onProgress = onProgress,
+            onProgress = onProgress
         )
 
         if (plan.knownTotalBytes >= 0L && finalDownloadedBytes != plan.knownTotalBytes) {
             throw IOException(
-                "下载未完整完成（已下载 $finalDownloadedBytes / ${plan.knownTotalBytes} 字节）",
+                "下载未完整完成（已下载 $finalDownloadedBytes / ${plan.knownTotalBytes} 字节）"
             )
         }
 
@@ -320,8 +293,8 @@ class ResumableHttpDownloader internal constructor(
                 file = stagingFile,
                 totalBytes = resolvedTotalBytes,
                 eTag = resolvedETag,
-                lastModified = resolvedLastModified,
-            ),
+                lastModified = resolvedLastModified
+            )
         )
     }
 
@@ -332,14 +305,14 @@ class ResumableHttpDownloader internal constructor(
     private fun resolveResponsePlan(
         response: Response,
         requestedOffset: Long,
-        canRetryRangeReset: Boolean,
+        canRetryRangeReset: Boolean
     ): StreamPlan? {
         val code = response.code
 
         if (code in HTTP_REDIRECT_START..HTTP_REDIRECT_END) {
             throw RedirectRejectedException(
                 statusCode = code,
-                location = response.header(HEADER_LOCATION),
+                location = response.header(HEADER_LOCATION)
             )
         }
 
@@ -359,7 +332,7 @@ class ResumableHttpDownloader internal constructor(
                 val totalBytes = parsePartialTotalBytes(
                     contentRangeHeader = response.header(HEADER_CONTENT_RANGE),
                     expectedOffset = requestedOffset,
-                    contentLength = contentLength,
+                    contentLength = contentLength
                 )
                 StreamPlan(append = true, startOffset = requestedOffset, knownTotalBytes = totalBytes)
             }
@@ -376,11 +349,7 @@ class ResumableHttpDownloader internal constructor(
         }
     }
 
-    private fun parsePartialTotalBytes(
-        contentRangeHeader: String?,
-        expectedOffset: Long,
-        contentLength: Long,
-    ): Long {
+    private fun parsePartialTotalBytes(contentRangeHeader: String?, expectedOffset: Long, contentLength: Long): Long {
         if (contentRangeHeader.isNullOrBlank()) {
             return if (contentLength >= 0L) expectedOffset + contentLength else -1L
         }
@@ -388,7 +357,7 @@ class ResumableHttpDownloader internal constructor(
         val match = CONTENT_RANGE_PATTERN.matchEntire(contentRangeHeader.trim())
             ?: throw HttpStatusException(
                 HttpURLConnection.HTTP_PARTIAL,
-                "Invalid Content-Range header: $contentRangeHeader",
+                "Invalid Content-Range header: $contentRangeHeader"
             )
 
         val rangeStart = match.groupValues[1].toLongOrNull()
@@ -398,7 +367,7 @@ class ResumableHttpDownloader internal constructor(
         if (rangeStart != expectedOffset || rangeEnd == null || rangeEnd < rangeStart) {
             throw HttpStatusException(
                 HttpURLConnection.HTTP_PARTIAL,
-                "Mismatched Content-Range header: $contentRangeHeader (expected start $expectedOffset)",
+                "Mismatched Content-Range header: $contentRangeHeader (expected start $expectedOffset)"
             )
         }
 
@@ -416,7 +385,7 @@ class ResumableHttpDownloader internal constructor(
         append: Boolean,
         startOffset: Long,
         knownTotalBytes: Long,
-        onProgress: suspend (DownloadProgress) -> Unit,
+        onProgress: suspend (DownloadProgress) -> Unit
     ): Long = coroutineScope {
         // Cancel the underlying socket as soon as coroutine cancellation arrives so blocking
         // reads unblock immediately rather than waiting for post-body completion callbacks.
@@ -439,7 +408,7 @@ class ResumableHttpDownloader internal constructor(
                     append = append,
                     startOffset = startOffset,
                     knownTotalBytes = knownTotalBytes,
-                    onProgress = onProgress,
+                    onProgress = onProgress
                 )
             }
         } finally {
@@ -454,7 +423,7 @@ class ResumableHttpDownloader internal constructor(
         append: Boolean,
         startOffset: Long,
         knownTotalBytes: Long,
-        onProgress: suspend (DownloadProgress) -> Unit,
+        onProgress: suspend (DownloadProgress) -> Unit
     ): Long = try {
         val meter = ProgressMeter(startOffset = startOffset, knownTotalBytes = knownTotalBytes)
 
@@ -478,7 +447,7 @@ class ResumableHttpDownloader internal constructor(
         input: java.io.InputStream,
         output: FileOutputStream,
         meter: ProgressMeter,
-        onProgress: suspend (DownloadProgress) -> Unit,
+        onProgress: suspend (DownloadProgress) -> Unit
     ) {
         val buffer = ByteArray(BUFFER_SIZE_BYTES)
         var reading = true
@@ -499,10 +468,7 @@ class ResumableHttpDownloader internal constructor(
      * Tracks streamed byte count and exponentially smoothed speed for a single transfer,
      * emitting throttled [DownloadProgress] snapshots every [PROGRESS_INTERVAL_MS].
      */
-    private inner class ProgressMeter(
-        startOffset: Long,
-        private val knownTotalBytes: Long,
-    ) {
+    private inner class ProgressMeter(startOffset: Long, private val knownTotalBytes: Long) {
         var downloadedBytes: Long = startOffset
             private set
 
@@ -523,7 +489,7 @@ class ResumableHttpDownloader internal constructor(
             smoothedSpeed = computeSmoothedSpeed(
                 previousSpeed = smoothedSpeed,
                 deltaBytes = downloadedBytes - lastSampleBytes,
-                elapsedMs = currentMs - lastSampleMs,
+                elapsedMs = currentMs - lastSampleMs
             )
             lastEmitMs = currentMs
             lastSampleMs = currentMs
@@ -534,7 +500,7 @@ class ResumableHttpDownloader internal constructor(
             return DownloadProgress(
                 downloadedBytes = downloadedBytes,
                 totalBytes = knownTotalBytes,
-                speedBytesPerSec = smoothedSpeed,
+                speedBytesPerSec = smoothedSpeed
             )
         }
 
@@ -547,22 +513,18 @@ class ResumableHttpDownloader internal constructor(
             smoothedSpeed = computeSmoothedSpeed(
                 previousSpeed = smoothedSpeed,
                 deltaBytes = downloadedBytes - lastSampleBytes,
-                elapsedMs = endMs - lastSampleMs,
+                elapsedMs = endMs - lastSampleMs
             )
             val finalTotal = if (knownTotalBytes >= 0L) knownTotalBytes else downloadedBytes
             return DownloadProgress(
                 downloadedBytes = downloadedBytes,
                 totalBytes = finalTotal,
-                speedBytesPerSec = smoothedSpeed,
+                speedBytesPerSec = smoothedSpeed
             )
         }
     }
 
-    private fun computeSmoothedSpeed(
-        previousSpeed: Long,
-        deltaBytes: Long,
-        elapsedMs: Long,
-    ): Long {
+    private fun computeSmoothedSpeed(previousSpeed: Long, deltaBytes: Long, elapsedMs: Long): Long {
         if (elapsedMs <= 0L || deltaBytes <= 0L) {
             return previousSpeed
         }
@@ -575,11 +537,7 @@ class ResumableHttpDownloader internal constructor(
         }
     }
 
-    private data class StreamPlan(
-        val append: Boolean,
-        val startOffset: Long,
-        val knownTotalBytes: Long,
-    )
+    private data class StreamPlan(val append: Boolean, val startOffset: Long, val knownTotalBytes: Long)
 
     private sealed interface AttemptOutcome {
         data class Completed(val result: DownloadResult) : AttemptOutcome

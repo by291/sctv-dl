@@ -26,7 +26,7 @@ fun SctvCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     borderColor: Color = SctvTheme.extraColors.borderSubtle,
     onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     val border = BorderStroke(1.dp, borderColor)
 
@@ -38,7 +38,7 @@ fun SctvCard(
             shape = shape,
             color = containerColor,
             border = border,
-            modifier = modifier.pressScale(interactionSource),
+            modifier = modifier.pressScale(interactionSource)
         ) {
             Column(content = content)
         }
@@ -47,7 +47,7 @@ fun SctvCard(
             shape = shape,
             color = containerColor,
             border = border,
-            modifier = modifier,
+            modifier = modifier
         ) {
             Column(content = content)
         }

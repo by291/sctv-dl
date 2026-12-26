@@ -23,10 +23,7 @@ import kotlinx.coroutines.launch
 /**
  * Picture-in-Picture configuration reported by the active video player stage.
  */
-data class PipState(
-    val isAutoPipEnabled: Boolean = false,
-    val videoSourceRect: Rect? = null,
-)
+data class PipState(val isAutoPipEnabled: Boolean = false, val videoSourceRect: Rect? = null)
 
 /**
  * Single owner of Android 12+ Picture-in-Picture parameters, signature-deduplicated updates,
@@ -35,10 +32,7 @@ data class PipState(
  * Kept decoupled from any individual feature package so [com.sctv.dl.MainActivity] remains thin
  * and free of feature-specific imports.
  */
-class PipController(
-    private val activity: ComponentActivity,
-    private val playbackCoordinator: PlaybackCoordinator,
-) {
+class PipController(private val activity: ComponentActivity, private val playbackCoordinator: PlaybackCoordinator) {
 
     /** Compose-observable flag indicating whether the activity is currently in PiP mode. */
     var isInPipMode: Boolean by mutableStateOf(false)
@@ -52,6 +46,7 @@ class PipController(
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 ACTION_PIP_PLAY_PAUSE -> playbackCoordinator.togglePlayPause()
+
                 ACTION_PIP_NEXT -> activity.lifecycleScope.launch {
                     playbackCoordinator.playNext()
                 }
@@ -73,7 +68,7 @@ class PipController(
             activity,
             pipActionReceiver,
             filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_NOT_EXPORTED
         )
         isReceiverRegistered = true
     }
@@ -95,16 +90,12 @@ class PipController(
         applyPipParamsIfChanged(
             pipState = pipState,
             isPlaying = playbackState.isPlaying,
-            hasNext = playbackState.hasNext,
+            hasNext = playbackState.hasNext
         )
     }
 
     /** Synchronizes PiP remote actions when playback play/pause or queue-next state changes. */
-    fun syncPlaybackActions(
-        isPlaying: Boolean,
-        hasNext: Boolean,
-        isWatchRouteActive: Boolean,
-    ) {
+    fun syncPlaybackActions(isPlaying: Boolean, hasNext: Boolean, isWatchRouteActive: Boolean) {
         if (!isWatchRouteActive && !isInPipMode) {
             return
         }
@@ -112,7 +103,7 @@ class PipController(
         applyPipParamsIfChanged(
             pipState = latestPipState,
             isPlaying = isPlaying,
-            hasNext = hasNext,
+            hasNext = hasNext
         )
     }
 
@@ -125,7 +116,7 @@ class PipController(
         val params = buildPipParams(
             pipState = pipState,
             isPlaying = state.isPlaying,
-            hasNext = state.hasNext,
+            hasNext = state.hasNext
         )
 
         try {
@@ -149,16 +140,12 @@ class PipController(
         }
     }
 
-    private fun applyPipParamsIfChanged(
-        pipState: PipState,
-        isPlaying: Boolean,
-        hasNext: Boolean,
-    ) {
+    private fun applyPipParamsIfChanged(pipState: PipState, isPlaying: Boolean, hasNext: Boolean) {
         val signature = PipParamsSignature(
             isAutoPipEnabled = pipState.isAutoPipEnabled,
             videoSourceRect = pipState.videoSourceRect?.let(::Rect),
             isPlaying = isPlaying,
-            hasNext = hasNext,
+            hasNext = hasNext
         )
         if (signature == lastAppliedSignature) {
             return
@@ -167,7 +154,7 @@ class PipController(
         val params = buildPipParams(
             pipState = pipState,
             isPlaying = isPlaying,
-            hasNext = hasNext,
+            hasNext = hasNext
         )
 
         try {
@@ -180,11 +167,7 @@ class PipController(
         }
     }
 
-    private fun buildPipParams(
-        pipState: PipState,
-        isPlaying: Boolean,
-        hasNext: Boolean,
-    ): PictureInPictureParams {
+    private fun buildPipParams(pipState: PipState, isPlaying: Boolean, hasNext: Boolean): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(PIP_ASPECT_WIDTH, PIP_ASPECT_HEIGHT))
             .setAutoEnterEnabled(pipState.isAutoPipEnabled)
@@ -200,26 +183,23 @@ class PipController(
         return builder.build()
     }
 
-    private fun buildPipActions(
-        isPlaying: Boolean,
-        hasNext: Boolean,
-    ): List<RemoteAction> = buildList {
+    private fun buildPipActions(isPlaying: Boolean, hasNext: Boolean): List<RemoteAction> = buildList {
         add(
             if (isPlaying) {
                 RemoteAction(
                     Icon.createWithResource(activity, android.R.drawable.ic_media_pause),
                     "暂停",
                     "暂停播放",
-                    buildPipPendingIntent(ACTION_PIP_PLAY_PAUSE, REQUEST_PIP_PLAY_PAUSE),
+                    buildPipPendingIntent(ACTION_PIP_PLAY_PAUSE, REQUEST_PIP_PLAY_PAUSE)
                 )
             } else {
                 RemoteAction(
                     Icon.createWithResource(activity, android.R.drawable.ic_media_play),
                     "播放",
                     "继续播放",
-                    buildPipPendingIntent(ACTION_PIP_PLAY_PAUSE, REQUEST_PIP_PLAY_PAUSE),
+                    buildPipPendingIntent(ACTION_PIP_PLAY_PAUSE, REQUEST_PIP_PLAY_PAUSE)
                 )
-            },
+            }
         )
 
         if (hasNext) {
@@ -228,8 +208,8 @@ class PipController(
                     Icon.createWithResource(activity, android.R.drawable.ic_media_next),
                     "下一集",
                     "播放下一集",
-                    buildPipPendingIntent(ACTION_PIP_NEXT, REQUEST_PIP_NEXT),
-                ),
+                    buildPipPendingIntent(ACTION_PIP_NEXT, REQUEST_PIP_NEXT)
+                )
             )
         }
     }
@@ -240,7 +220,7 @@ class PipController(
             activity,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
@@ -248,7 +228,7 @@ class PipController(
         val isAutoPipEnabled: Boolean,
         val videoSourceRect: Rect?,
         val isPlaying: Boolean,
-        val hasNext: Boolean,
+        val hasNext: Boolean
     )
 
     private companion object {

@@ -43,7 +43,7 @@ object SctvMotion {
     fun <T> spatialSpring(visibilityThreshold: T? = null) = spring(
         dampingRatio = 0.9f,
         stiffness = 700f,
-        visibilityThreshold = visibilityThreshold,
+        visibilityThreshold = visibilityThreshold
     )
 
     /**
@@ -53,7 +53,7 @@ object SctvMotion {
     fun <T> effectsSpring(visibilityThreshold: T? = null) = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 1600f,
-        visibilityThreshold = visibilityThreshold,
+        visibilityThreshold = visibilityThreshold
     )
 }
 
@@ -64,28 +64,24 @@ object SctvMotion {
  * deprecated `Modifier.composed`, avoiding extra per-item composition allocations in scrolling
  * grids while updating scale strictly on the graphics layer with zero recomposition or relayout.
  */
-fun Modifier.pressScale(
-    interactionSource: InteractionSource,
-    pressedScale: Float = 0.985f,
-): Modifier = this then PressScaleElement(
-    interactionSource = interactionSource,
-    pressedScale = pressedScale,
-)
+fun Modifier.pressScale(interactionSource: InteractionSource, pressedScale: Float = 0.985f): Modifier =
+    this then PressScaleElement(
+        interactionSource = interactionSource,
+        pressedScale = pressedScale
+    )
 
-private data class PressScaleElement(
-    val interactionSource: InteractionSource,
-    val pressedScale: Float,
-) : ModifierNodeElement<PressScaleNode>() {
+private data class PressScaleElement(val interactionSource: InteractionSource, val pressedScale: Float) :
+    ModifierNodeElement<PressScaleNode>() {
 
     override fun create(): PressScaleNode = PressScaleNode(
         interactionSource = interactionSource,
-        pressedScale = pressedScale,
+        pressedScale = pressedScale
     )
 
     override fun update(node: PressScaleNode) {
         node.updateParams(
             interactionSource = interactionSource,
-            pressedScale = pressedScale,
+            pressedScale = pressedScale
         )
     }
 
@@ -96,10 +92,9 @@ private data class PressScaleElement(
     }
 }
 
-private class PressScaleNode(
-    private var interactionSource: InteractionSource,
-    private var pressedScale: Float,
-) : Modifier.Node(), LayoutModifierNode {
+private class PressScaleNode(private var interactionSource: InteractionSource, private var pressedScale: Float) :
+    Modifier.Node(),
+    LayoutModifierNode {
 
     private val scaleAnimatable = Animatable(1f)
     private var collectJob: Job? = null
@@ -118,10 +113,7 @@ private class PressScaleNode(
         isCurrentlyPressed = false
     }
 
-    fun updateParams(
-        interactionSource: InteractionSource,
-        pressedScale: Float,
-    ) {
+    fun updateParams(interactionSource: InteractionSource, pressedScale: Float) {
         val sourceChanged = this.interactionSource !== interactionSource
         val scaleChanged = this.pressedScale != pressedScale
         this.interactionSource = interactionSource
@@ -140,10 +132,7 @@ private class PressScaleNode(
         }
     }
 
-    override fun MeasureScope.measure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
@@ -179,7 +168,7 @@ private class PressScaleNode(
         animateJob = coroutineScope.launch {
             scaleAnimatable.animateTo(
                 targetValue = target,
-                animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f),
+                animationSpec = SctvMotion.effectsSpring(visibilityThreshold = 0.001f)
             )
         }
     }

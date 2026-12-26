@@ -13,11 +13,7 @@ import kotlinx.coroutines.flow.update
  * Kept separate from Room's `download_tasks` table so 500ms progress ticks update the Downloads
  * and Watch UIs smoothly without triggering 4 SQLite transactions/sec and full-table Room reloads.
  */
-data class LiveTransferProgress(
-    val downloadedBytes: Long,
-    val totalBytes: Long,
-    val speedBytesPerSec: Long,
-)
+data class LiveTransferProgress(val downloadedBytes: Long, val totalBytes: Long, val speedBytesPerSec: Long)
 
 /**
  * Shared in-memory overlay holding live transfer byte/speed metrics for in-flight downloads.
@@ -32,16 +28,11 @@ class LiveTransferProgressStore @Inject constructor() {
         _progressByContentId.asStateFlow()
 
     /** Publishes updated live byte/speed metrics for [contentId]. */
-    fun update(
-        contentId: String,
-        downloadedBytes: Long,
-        totalBytes: Long,
-        speedBytesPerSec: Long,
-    ) {
+    fun update(contentId: String, downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) {
         val snapshot = LiveTransferProgress(
             downloadedBytes = downloadedBytes,
             totalBytes = totalBytes,
-            speedBytesPerSec = speedBytesPerSec,
+            speedBytesPerSec = speedBytesPerSec
         )
 
         _progressByContentId.update { current ->

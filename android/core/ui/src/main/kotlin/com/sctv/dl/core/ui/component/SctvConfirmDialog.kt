@@ -20,7 +20,7 @@ fun SctvConfirmDialog(
     onDismiss: () -> Unit,
     dismissLabel: String = "取消",
     destructive: Boolean = true,
-    bodyContent: (@Composable () -> Unit)? = null,
+    bodyContent: (@Composable () -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -31,11 +31,11 @@ fun SctvConfirmDialog(
                 onClick = onConfirm,
                 colors = if (destructive) {
                     ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.error
                     )
                 } else {
                     ButtonDefaults.textButtonColors()
-                },
+                }
             ) {
                 Text(text = confirmLabel)
             }
@@ -44,6 +44,6 @@ fun SctvConfirmDialog(
             TextButton(onClick = onDismiss) {
                 Text(text = dismissLabel)
             }
-        },
+        }
     )
 }

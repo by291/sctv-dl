@@ -55,11 +55,10 @@ class DownloadQueueWorker @AssistedInject constructor(
     private val notifications: DownloadNotifications,
     private val stagingDirectory: DownloadStagingDirectory,
     private val liveProgressStore: LiveTransferProgressStore,
-    private val monotonicClock: MonotonicClock,
+    private val monotonicClock: MonotonicClock
 ) : CoroutineWorker(appContext, workerParams) {
 
-    override suspend fun getForegroundInfo(): ForegroundInfo =
-        notifications.createForegroundInfo(emptyList())
+    override suspend fun getForegroundInfo(): ForegroundInfo = notifications.createForegroundInfo(emptyList())
 
     override suspend fun doWork(): Result {
         // Exit quietly when a follow-up chained worker wakes up after the queue already drained.
@@ -87,7 +86,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                     contentId = staleTask.contentId,
                     status = DownloadStatus.QUEUED.name,
                     errorMessage = null,
-                    updatedAtEpochMs = recoverTimestamp,
+                    updatedAtEpochMs = recoverTimestamp
                 )
             }
     }
@@ -144,7 +143,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                     val launchedAny = fillAvailableSlots(
                         inFlightJobs = inFlightJobs,
                         activeSnapshots = activeSnapshots,
-                        wakeSignal = wakeSignal,
+                        wakeSignal = wakeSignal
                     )
                     if (launchedAny) {
                         notificationDirty = true
@@ -168,7 +167,7 @@ class DownloadQueueWorker @AssistedInject constructor(
     private suspend fun kotlinx.coroutines.CoroutineScope.fillAvailableSlots(
         inFlightJobs: ConcurrentHashMap<String, Job>,
         activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>,
-        wakeSignal: Channel<Unit>,
+        wakeSignal: Channel<Unit>
     ): Boolean {
         val availableSlots = MAX_CONCURRENT_DOWNLOADS - inFlightJobs.size
         if (availableSlots <= 0) {
@@ -192,13 +191,13 @@ class DownloadQueueWorker @AssistedInject constructor(
                 title = task.title,
                 downloadedBytes = task.downloadedBytes,
                 totalBytes = task.totalBytes,
-                speedBytesPerSec = 0L,
+                speedBytesPerSec = 0L
             )
 
             val job = launch {
                 executeTask(
                     initialTask = task,
-                    activeSnapshots = activeSnapshots,
+                    activeSnapshots = activeSnapshots
                 )
             }
             job.invokeOnCompletion {
@@ -213,7 +212,7 @@ class DownloadQueueWorker @AssistedInject constructor(
 
     private suspend fun executeTask(
         initialTask: DownloadTaskEntity,
-        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>,
+        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>
     ) {
         val contentId = initialTask.contentId
         val stagingFile = initialTask.stagingPath
@@ -234,7 +233,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                     contentId = contentId,
                     status = DownloadStatus.FAILED.name,
                     errorMessage = "不受信任的媒体地址",
-                    updatedAtEpochMs = System.currentTimeMillis(),
+                    updatedAtEpochMs = System.currentTimeMillis()
                 )
                 return
             }
@@ -244,21 +243,21 @@ class DownloadQueueWorker @AssistedInject constructor(
                 eTag = currentTask.eTag,
                 lastModified = currentTask.lastModified,
                 stagingPath = stagingFile.absolutePath,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = System.currentTimeMillis()
             )
 
             val result = downloadWithSingleTransientRetry(
                 task = currentTask,
                 stagingFile = stagingFile,
                 activeSnapshots = activeSnapshots,
-                onLatestProgress = { latestProgress = it },
+                onLatestProgress = { latestProgress = it }
             )
 
             ensureStillDownloading(contentId)
 
             val mediaStoreUri = videoPublisher.publish(
                 stagingFile = result.file,
-                sanitizedFilename = currentTask.sanitizedFilename,
+                sanitizedFilename = currentTask.sanitizedFilename
             )
 
             val latestBeforeComplete = downloadTaskDao.getByContentId(contentId)
@@ -274,20 +273,20 @@ class DownloadQueueWorker @AssistedInject constructor(
                 contentId = contentId,
                 mediaStoreUri = mediaStoreUri,
                 totalBytes = result.totalBytes,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = System.currentTimeMillis()
             )
         } catch (cancelled: CancellationException) {
             handleTaskCancellation(
                 contentId = contentId,
                 stagingFile = stagingFile,
-                latestProgress = latestProgress,
+                latestProgress = latestProgress
             )
             throw cancelled
         } catch (error: Exception) {
             handleTaskFailure(
                 contentId = contentId,
                 latestProgress = latestProgress,
-                error = error,
+                error = error
             )
         } finally {
             liveProgressStore.clear(contentId)
@@ -303,7 +302,7 @@ class DownloadQueueWorker @AssistedInject constructor(
         task: DownloadTaskEntity,
         stagingFile: File,
         activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>,
-        onLatestProgress: (DownloadProgress) -> Unit,
+        onLatestProgress: (DownloadProgress) -> Unit
     ): DownloadResult {
         val lastDbPersistMonotonicMs = AtomicLong(0L)
         var currentETag = task.eTag
@@ -318,7 +317,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                         stagingFile = stagingFile,
                         eTag = currentETag,
                         lastModified = currentLastModified,
-                        totalBytesHint = currentTotalBytesHint,
+                        totalBytesHint = currentTotalBytesHint
                     ),
                     onHeaders = { headers ->
                         ensureStillDownloading(task.contentId)
@@ -329,7 +328,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                             task = task,
                             stagingFile = stagingFile,
                             headers = headers,
-                            activeSnapshots = activeSnapshots,
+                            activeSnapshots = activeSnapshots
                         )
                     },
                     onProgress = { progress ->
@@ -339,9 +338,9 @@ class DownloadQueueWorker @AssistedInject constructor(
                             task = task,
                             progress = progress,
                             lastDbPersistMonotonicMs = lastDbPersistMonotonicMs,
-                            activeSnapshots = activeSnapshots,
+                            activeSnapshots = activeSnapshots
                         )
-                    },
+                    }
                 )
             } catch (error: IOException) {
                 currentCoroutineContext().ensureActive()
@@ -361,7 +360,7 @@ class DownloadQueueWorker @AssistedInject constructor(
         task: DownloadTaskEntity,
         stagingFile: File,
         headers: ResumeHeaders,
-        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>,
+        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>
     ) {
         val wallNow = System.currentTimeMillis()
         downloadTaskDao.updateResumeHeaders(
@@ -369,7 +368,7 @@ class DownloadQueueWorker @AssistedInject constructor(
             eTag = headers.eTag,
             lastModified = headers.lastModified,
             stagingPath = stagingFile.absolutePath,
-            updatedAtEpochMs = wallNow,
+            updatedAtEpochMs = wallNow
         )
 
         if (headers.totalBytes >= 0L || headers.startOffset == 0L) {
@@ -378,20 +377,20 @@ class DownloadQueueWorker @AssistedInject constructor(
                 downloadedBytes = headers.startOffset,
                 totalBytes = headers.totalBytes,
                 speedBytesPerSec = 0L,
-                updatedAtEpochMs = wallNow,
+                updatedAtEpochMs = wallNow
             )
             liveProgressStore.update(
                 contentId = task.contentId,
                 downloadedBytes = headers.startOffset,
                 totalBytes = headers.totalBytes,
-                speedBytesPerSec = 0L,
+                speedBytesPerSec = 0L
             )
             activeSnapshots[task.contentId] = ActiveDownloadSnapshot(
                 contentId = task.contentId,
                 title = task.title,
                 downloadedBytes = headers.startOffset,
                 totalBytes = headers.totalBytes,
-                speedBytesPerSec = 0L,
+                speedBytesPerSec = 0L
             )
         }
     }
@@ -400,7 +399,7 @@ class DownloadQueueWorker @AssistedInject constructor(
         task: DownloadTaskEntity,
         progress: DownloadProgress,
         lastDbPersistMonotonicMs: AtomicLong,
-        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>,
+        activeSnapshots: ConcurrentHashMap<String, ActiveDownloadSnapshot>
     ) {
         val monotonicNow = monotonicClock.elapsedMs()
 
@@ -409,7 +408,7 @@ class DownloadQueueWorker @AssistedInject constructor(
             contentId = task.contentId,
             downloadedBytes = progress.downloadedBytes,
             totalBytes = progress.totalBytes,
-            speedBytesPerSec = progress.speedBytesPerSec,
+            speedBytesPerSec = progress.speedBytesPerSec
         )
 
         activeSnapshots[task.contentId] = ActiveDownloadSnapshot(
@@ -417,12 +416,12 @@ class DownloadQueueWorker @AssistedInject constructor(
             title = task.title,
             downloadedBytes = progress.downloadedBytes,
             totalBytes = progress.totalBytes,
-            speedBytesPerSec = progress.speedBytesPerSec,
+            speedBytesPerSec = progress.speedBytesPerSec
         )
 
         notifications.updateNotificationThrottled(
             activeDownloads = activeSnapshots.values.toList(),
-            nowMs = monotonicNow,
+            nowMs = monotonicNow
         )
 
         // Throttle SQLite persistence to once every 3 seconds to avoid saturating Room queries.
@@ -435,7 +434,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                 downloadedBytes = progress.downloadedBytes,
                 totalBytes = progress.totalBytes,
                 speedBytesPerSec = progress.speedBytesPerSec,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = System.currentTimeMillis()
             )
         }
     }
@@ -443,7 +442,7 @@ class DownloadQueueWorker @AssistedInject constructor(
     private suspend fun handleTaskCancellation(
         contentId: String,
         stagingFile: File,
-        latestProgress: DownloadProgress?,
+        latestProgress: DownloadProgress?
     ) {
         withContext(NonCancellable) {
             val latest = downloadTaskDao.getByContentId(contentId)
@@ -461,7 +460,7 @@ class DownloadQueueWorker @AssistedInject constructor(
                             downloadedBytes = progress.downloadedBytes,
                             totalBytes = progress.totalBytes,
                             speedBytesPerSec = 0L,
-                            updatedAtEpochMs = wallNow,
+                            updatedAtEpochMs = wallNow
                         )
                     }
                 }
@@ -474,25 +473,21 @@ class DownloadQueueWorker @AssistedInject constructor(
                             downloadedBytes = progress.downloadedBytes,
                             totalBytes = progress.totalBytes,
                             speedBytesPerSec = 0L,
-                            updatedAtEpochMs = wallNow,
+                            updatedAtEpochMs = wallNow
                         )
                     }
                     downloadTaskDao.updateStatus(
                         contentId = contentId,
                         status = DownloadStatus.QUEUED.name,
                         errorMessage = null,
-                        updatedAtEpochMs = wallNow,
+                        updatedAtEpochMs = wallNow
                     )
                 }
             }
         }
     }
 
-    private suspend fun handleTaskFailure(
-        contentId: String,
-        latestProgress: DownloadProgress?,
-        error: Exception,
-    ) {
+    private suspend fun handleTaskFailure(contentId: String, latestProgress: DownloadProgress?, error: Exception) {
         withContext(NonCancellable) {
             val latest = downloadTaskDao.getByContentId(contentId)
             if (latest?.status == DownloadStatus.DOWNLOADING.name) {
@@ -503,14 +498,14 @@ class DownloadQueueWorker @AssistedInject constructor(
                         downloadedBytes = progress.downloadedBytes,
                         totalBytes = progress.totalBytes,
                         speedBytesPerSec = 0L,
-                        updatedAtEpochMs = wallNow,
+                        updatedAtEpochMs = wallNow
                     )
                 }
                 downloadTaskDao.updateStatus(
                     contentId = contentId,
                     status = DownloadStatus.FAILED.name,
                     errorMessage = error.message?.take(MAX_ERROR_MESSAGE_LENGTH) ?: "下载失败",
-                    updatedAtEpochMs = wallNow,
+                    updatedAtEpochMs = wallNow
                 )
             }
         }

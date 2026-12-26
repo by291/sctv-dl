@@ -46,23 +46,23 @@ fun MediaEntryCard(
     statusLabel: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.primary,
     trailing: (@Composable () -> Unit)? = null,
-    footer: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null
 ) {
     SctvCard(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(posterWidth)
-                    .aspectRatio(16f / 9f),
+                    .aspectRatio(16f / 9f)
             ) {
                 PosterImage(
                     url = coverUrl,
@@ -71,7 +71,7 @@ fun MediaEntryCard(
                     cornerRadius = 10.dp,
                     aspectRatio = null,
                     compact = true,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 if (progressFraction != null && progressFraction > 0f) {
@@ -85,23 +85,23 @@ fun MediaEntryCard(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(3.dp),
+                            .height(3.dp)
                     )
                 }
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (metadata.isNotEmpty()) {
@@ -110,7 +110,7 @@ fun MediaEntryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -120,10 +120,10 @@ fun MediaEntryCard(
                         text = statusLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
+                            fontFeatureSettings = "tnum"
                         ),
                         color = statusColor,
-                        maxLines = 1,
+                        maxLines = 1
                     )
                 }
 

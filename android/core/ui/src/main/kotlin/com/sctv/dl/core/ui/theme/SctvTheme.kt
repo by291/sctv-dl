@@ -42,7 +42,7 @@ data class SctvExtraColors(
     val statusDanger: Color,
     val statusDangerContainer: Color,
     val shimmerBase: Color,
-    val shimmerHighlight: Color,
+    val shimmerHighlight: Color
 )
 
 /** Light polarity extended tokens. */
@@ -58,7 +58,7 @@ val LightSctvExtraColors = SctvExtraColors(
     statusDanger = SctvDangerLight,
     statusDangerContainer = SctvDangerLightContainer,
     shimmerBase = SctvShimmerBaseLight,
-    shimmerHighlight = SctvShimmerHighlightLight,
+    shimmerHighlight = SctvShimmerHighlightLight
 )
 
 /** Dark polarity extended tokens. */
@@ -74,7 +74,7 @@ val DarkSctvExtraColors = SctvExtraColors(
     statusDanger = SctvDangerDark,
     statusDangerContainer = SctvDangerDarkContainer,
     shimmerBase = SctvShimmerBaseDark,
-    shimmerHighlight = SctvShimmerHighlightDark,
+    shimmerHighlight = SctvShimmerHighlightDark
 )
 
 /**
@@ -115,7 +115,7 @@ private val SctvLightColorScheme = lightColorScheme(
     error = SctvDangerLight,
     onError = Color.White,
     errorContainer = SctvDangerLightContainer,
-    onErrorContainer = SctvOnDangerLightContainer,
+    onErrorContainer = SctvOnDangerLightContainer
 )
 
 private val SctvDarkColorScheme = darkColorScheme(
@@ -150,7 +150,7 @@ private val SctvDarkColorScheme = darkColorScheme(
     error = SctvDangerDark,
     onError = Color(0xFF450A0A),
     errorContainer = SctvDangerDarkContainer,
-    onErrorContainer = SctvOnDangerDarkContainer,
+    onErrorContainer = SctvOnDangerDarkContainer
 )
 
 /**
@@ -161,7 +161,7 @@ val SctvShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 /**
@@ -172,74 +172,74 @@ val SctvTypography = Typography(
         fontSize = 32.sp,
         lineHeight = 38.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontSize = 26.sp,
         lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.3).sp
     ),
     headlineSmall = TextStyle(
         fontSize = 22.sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.2).sp
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         lineHeight = 26.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = (-0.15).sp
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.sp,
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.sp,
+        letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
         lineHeight = 24.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.1.sp
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.1.sp
     ),
     bodySmall = TextStyle(
         fontSize = 12.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = 0.15.sp,
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.25.sp,
+        letterSpacing = 0.25.sp
     ),
     labelSmall = TextStyle(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.3.sp,
-    ),
+        letterSpacing = 0.3.sp
+    )
 )
 
 /**
@@ -264,7 +264,7 @@ object SctvTheme {
 fun SctvTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     useDynamicColor: Boolean = false,
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -283,14 +283,14 @@ fun SctvTheme(
     val extraColors = if (darkTheme) DarkSctvExtraColors else LightSctvExtraColors
 
     CompositionLocalProvider(
-        LocalSctvExtraColors provides extraColors,
+        LocalSctvExtraColors provides extraColors
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.standard(),
             shapes = SctvShapes,
             typography = SctvTypography,
-            content = content,
+            content = content
         )
     }
 }

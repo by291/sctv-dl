@@ -22,7 +22,7 @@ class PreferencesRepositoryTest {
         val file = File(tempDir, "prefs.preferences_pb")
         val dataStore = createSctvPreferencesDataStore(
             produceFile = { file },
-            scope = backgroundScope,
+            scope = backgroundScope
         )
         val repository = DataStorePreferencesRepository(dataStore)
 

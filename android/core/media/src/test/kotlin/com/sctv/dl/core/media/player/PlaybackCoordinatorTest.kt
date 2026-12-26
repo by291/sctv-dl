@@ -42,9 +42,9 @@ class PlaybackCoordinatorTest {
                     coverUrl = null,
                     positionMs = 30_000L,
                     durationMs = 100_000L,
-                    watchedAtEpochMs = 1_000L,
-                ),
-            ),
+                    watchedAtEpochMs = 1_000L
+                )
+            )
         )
         val coordinator = createCoordinator(engine = engine, historyRepo = historyRepo)
 
@@ -72,7 +72,7 @@ class PlaybackCoordinatorTest {
         val fullQueue = listOf(
             sampleItem("c0"),
             sampleItem("c1", standardUrl = "https://fscgc.scgchc.com/c1-sd.mp4"),
-            sampleItem("c2"),
+            sampleItem("c2")
         )
         val upgraded = coordinator.upgradeQueueKeepingCurrent(fullQueue)
         assertTrue(upgraded)
@@ -132,12 +132,12 @@ class PlaybackCoordinatorTest {
 
     private fun TestScope.createCoordinator(
         engine: FakePlaybackEngine,
-        historyRepo: FakeWatchHistoryRepository = FakeWatchHistoryRepository(),
+        historyRepo: FakeWatchHistoryRepository = FakeWatchHistoryRepository()
     ): PlaybackCoordinator {
         val resolver = object : MediaSourceResolver {
             override suspend fun resolvePlaybackSource(
                 content: ProgrammeContent,
-                preferredQuality: DownloadQuality?,
+                preferredQuality: DownloadQuality?
             ): ResolvedPlaybackSource? {
                 val url = when (preferredQuality) {
                     DownloadQuality.STANDARD -> content.standardVideoUrl
@@ -146,7 +146,7 @@ class PlaybackCoordinatorTest {
                 return ResolvedPlaybackSource(
                     uri = url,
                     quality = preferredQuality ?: DownloadQuality.ORIGINAL,
-                    isLocal = false,
+                    isLocal = false
                 )
             }
 
@@ -164,28 +164,26 @@ class PlaybackCoordinatorTest {
             preferencesRepository = FakePreferencesRepository(),
             serviceBridge = bridge,
             scope = this,
-            clock = { 10_000L },
+            clock = { 10_000L }
         )
     }
 
-    private fun sampleItem(
-        id: String,
-        standardUrl: String? = "https://fscgc.scgchc.com/$id-sd.mp4",
-    ) = PlaybackQueueItem(
-        programmeId = "p1",
-        programmeName = "四川新闻联播",
-        dateId = "d1",
-        broadcastDate = "2026-12-26",
-        content = ProgrammeContent(
-            id = id,
-            title = "标题 $id",
-            coverUrl = null,
-            videoUrl = "https://fscgc.scgchc.com/$id.mp4",
-            standardVideoUrl = standardUrl,
-            pubTime = null,
-            playable = true,
-        ),
-    )
+    private fun sampleItem(id: String, standardUrl: String? = "https://fscgc.scgchc.com/$id-sd.mp4") =
+        PlaybackQueueItem(
+            programmeId = "p1",
+            programmeName = "四川新闻联播",
+            dateId = "d1",
+            broadcastDate = "2026-12-26",
+            content = ProgrammeContent(
+                id = id,
+                title = "标题 $id",
+                coverUrl = null,
+                videoUrl = "https://fscgc.scgchc.com/$id.mp4",
+                standardVideoUrl = standardUrl,
+                pubTime = null,
+                playable = true
+            )
+        )
 
     private class FakePlaybackEngine : PlaybackEngine {
         var engineListener: PlaybackEngineListener? = null
@@ -213,7 +211,7 @@ class PlaybackCoordinatorTest {
             item: PlaybackQueueItem,
             source: ResolvedPlaybackSource,
             startPositionMs: Long,
-            playWhenReady: Boolean,
+            playWhenReady: Boolean
         ) {
             setMediaSourceCalls += 1
             lastStartPositionMs = startPositionMs
@@ -245,9 +243,8 @@ class PlaybackCoordinatorTest {
         }
     }
 
-    private class FakeWatchHistoryRepository(
-        initial: Map<String, WatchHistoryEntry> = emptyMap(),
-    ) : WatchHistoryRepository {
+    private class FakeWatchHistoryRepository(initial: Map<String, WatchHistoryEntry> = emptyMap()) :
+        WatchHistoryRepository {
         val entries = initial.toMutableMap()
         var recordCalls = 0
         private val flow = MutableStateFlow(entries.values.toList())

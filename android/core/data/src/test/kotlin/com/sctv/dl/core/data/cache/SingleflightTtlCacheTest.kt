@@ -42,7 +42,7 @@ class SingleflightTtlCacheTest {
                 if (joinedCount.incrementAndGet() == 4) {
                     allJoined.complete(Unit)
                 }
-            },
+            }
         )
         val calls = AtomicInteger(0)
         val started = CompletableDeferred<Unit>()
@@ -84,7 +84,7 @@ class SingleflightTtlCacheTest {
             maxEntries = 10,
             nowMs = now::get,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            onJoinInFlight = { survivingJoined.complete(Unit) },
+            onJoinInFlight = { survivingJoined.complete(Unit) }
         )
         val calls = AtomicInteger(0)
         val started = CompletableDeferred<Unit>()

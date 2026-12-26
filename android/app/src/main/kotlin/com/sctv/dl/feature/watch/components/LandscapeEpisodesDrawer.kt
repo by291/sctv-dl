@@ -71,7 +71,7 @@ fun LandscapeEpisodesDrawer(
     onSelectOnlineEpisode: (ProgrammeContent) -> Unit,
     onSelectOfflineContent: (String) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
 
@@ -95,7 +95,7 @@ fun LandscapeEpisodesDrawer(
             AnimatedVisibility(
                 visible = visible,
                 enter = fadeIn(),
-                exit = fadeOut(),
+                exit = fadeOut()
             ) {
                 Box(
                     modifier = Modifier
@@ -104,8 +104,8 @@ fun LandscapeEpisodesDrawer(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onDismiss,
-                        ),
+                            onClick = onDismiss
+                        )
                 )
             }
 
@@ -113,7 +113,7 @@ fun LandscapeEpisodesDrawer(
                 visible = visible,
                 enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
                 exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier.align(Alignment.CenterEnd)
             ) {
                 Column(
                     modifier = Modifier
@@ -122,27 +122,27 @@ fun LandscapeEpisodesDrawer(
                         .widthIn(min = 260.dp, max = 380.dp)
                         .background(colorScheme.surfaceContainerLow.copy(alpha = 0.94f))
                         .windowInsetsPadding(WindowInsets.displayCutout)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         val title = if (isOfflineMode) "已下载视频" else "选集"
                         val count = if (isOfflineMode) offlineTasks.size else contents.size
                         Text(
                             text = "$title ($count)",
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.SemiBold
                             ),
-                            color = colorScheme.onSurface,
+                            color = colorScheme.onSurface
                         )
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "关闭选集",
-                                tint = colorScheme.onSurface,
+                                tint = colorScheme.onSurface
                             )
                         }
                     }
@@ -153,12 +153,12 @@ fun LandscapeEpisodesDrawer(
                         state = listState,
                         contentPadding = PaddingValues(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         if (isOfflineMode) {
                             itemsIndexed(
                                 items = offlineTasks,
-                                key = { _, task -> task.contentId },
+                                key = { _, task -> task.contentId }
                             ) { index, task ->
                                 val isActive = task.contentId == activeContentId
                                 val bytes = task.totalBytes.takeIf { it > 0L } ?: task.downloadedBytes
@@ -167,20 +167,20 @@ fun LandscapeEpisodesDrawer(
                                     title = task.title,
                                     subtitle = listOfNotNull(
                                         task.programmeName.takeIf { it.isNotBlank() },
-                                        formatBytes(bytes),
+                                        formatBytes(bytes)
                                     ).joinToString(" · "),
                                     isActive = isActive,
                                     enabled = true,
                                     onClick = {
                                         onSelectOfflineContent(task.contentId)
                                         onDismiss()
-                                    },
+                                    }
                                 )
                             }
                         } else {
                             itemsIndexed(
                                 items = contents,
-                                key = { _, content -> content.id },
+                                key = { _, content -> content.id }
                             ) { index, content ->
                                 val isActive = content.id == activeContentId
                                 val isDownloaded =
@@ -199,7 +199,7 @@ fun LandscapeEpisodesDrawer(
                                     onClick = {
                                         onSelectOnlineEpisode(content)
                                         onDismiss()
-                                    },
+                                    }
                                 )
                             }
                         }
@@ -217,7 +217,7 @@ private fun DrawerItemCard(
     subtitle: String?,
     isActive: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit,
+    onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
@@ -231,27 +231,27 @@ private fun DrawerItemCard(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.48f),
+            .alpha(if (enabled) 1f else 0.48f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (isActive) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = "播放中",
                     tint = colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(16.dp)
                 )
             } else {
                 Text(
                     text = index.toString().padStart(2, '0'),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = colorScheme.onSurfaceVariant,
+                    color = colorScheme.onSurfaceVariant
                 )
             }
 
@@ -259,11 +259,11 @@ private fun DrawerItemCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = if (isActive) colorScheme.primary else colorScheme.onSurface,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
@@ -272,7 +272,7 @@ private fun DrawerItemCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

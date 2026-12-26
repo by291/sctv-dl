@@ -45,7 +45,7 @@ interface SctvDownloadManager {
         programmeName: String,
         dateId: String,
         broadcastDate: String?,
-        content: ProgrammeContent,
+        content: ProgrammeContent
     ): Boolean
 
     /**
@@ -57,7 +57,7 @@ interface SctvDownloadManager {
         programmeName: String,
         dateId: String,
         broadcastDate: String?,
-        contents: List<ProgrammeContent>,
+        contents: List<ProgrammeContent>
     ): Int
 
     /**
@@ -142,9 +142,8 @@ interface DownloadStagingDirectory {
  * follow-up work whose constraint tag does not match [desiredConstraintTag].
  */
 @Singleton
-class WorkManagerDownloadWorkScheduler @Inject constructor(
-    @ApplicationContext private val context: Context,
-) : DownloadWorkScheduler {
+class WorkManagerDownloadWorkScheduler @Inject constructor(@ApplicationContext private val context: Context) :
+    DownloadWorkScheduler {
 
     override suspend fun ensureQueueScheduled(wifiOnly: Boolean) {
         val workManager = WorkManager.getInstance(context)
@@ -183,7 +182,7 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
 
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(
-                if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
+                if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
             )
             .build()
 
@@ -196,7 +195,7 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
         workManager.enqueueUniqueWork(
             DownloadQueueWorker.UNIQUE_WORK_NAME,
             policy,
-            request,
+            request
         )
     }
 }
@@ -206,9 +205,8 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
  * resumable partial transfers under cache pressure.
  */
 @Singleton
-class AppFilesStagingDirectory @Inject constructor(
-    @ApplicationContext private val context: Context,
-) : DownloadStagingDirectory {
+class AppFilesStagingDirectory @Inject constructor(@ApplicationContext private val context: Context) :
+    DownloadStagingDirectory {
 
     override fun stagingFileFor(contentId: String): File {
         val safeStem = if (ENTITY_ID_PATTERN.matches(contentId)) {
@@ -245,7 +243,7 @@ class DefaultSctvDownloadManager internal constructor(
     private val liveProgressStore: LiveTransferProgressStore,
     private val availabilityStore: LocalDownloadAvailabilityStore?,
     private val nowMs: () -> Long,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : SctvDownloadManager {
 
     @Inject
@@ -258,7 +256,7 @@ class DefaultSctvDownloadManager internal constructor(
         stagingDirectory: DownloadStagingDirectory,
         uriAvailabilityChecker: LocalUriAvailabilityChecker,
         liveProgressStore: LiveTransferProgressStore,
-        availabilityStore: LocalDownloadAvailabilityStore,
+        availabilityStore: LocalDownloadAvailabilityStore
     ) : this(
         downloadTaskDao = downloadTaskDao,
         preferencesRepository = preferencesRepository,
@@ -270,7 +268,7 @@ class DefaultSctvDownloadManager internal constructor(
         liveProgressStore = liveProgressStore,
         availabilityStore = availabilityStore,
         nowMs = System::currentTimeMillis,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = Dispatchers.IO
     )
 
     override suspend fun enqueueSingle(
@@ -278,7 +276,7 @@ class DefaultSctvDownloadManager internal constructor(
         programmeName: String,
         dateId: String,
         broadcastDate: String?,
-        content: ProgrammeContent,
+        content: ProgrammeContent
     ): Boolean {
         val prefs = preferencesRepository.preferences.first()
         val entity = buildEntityIfEligible(
@@ -288,7 +286,7 @@ class DefaultSctvDownloadManager internal constructor(
             broadcastDate = broadcastDate,
             content = content,
             preferredQuality = prefs.defaultDownloadQuality,
-            timestamp = nowMs(),
+            timestamp = nowMs()
         ) ?: return false
 
         downloadTaskDao.upsert(entity)
@@ -301,7 +299,7 @@ class DefaultSctvDownloadManager internal constructor(
         programmeName: String,
         dateId: String,
         broadcastDate: String?,
-        contents: List<ProgrammeContent>,
+        contents: List<ProgrammeContent>
     ): Int {
         if (contents.isEmpty()) {
             return 0
@@ -320,7 +318,7 @@ class DefaultSctvDownloadManager internal constructor(
                     broadcastDate = broadcastDate,
                     content = content,
                     preferredQuality = prefs.defaultDownloadQuality,
-                    timestamp = nowMs(),
+                    timestamp = nowMs()
                 )?.let(toInsert::add)
             }
         }
@@ -343,7 +341,7 @@ class DefaultSctvDownloadManager internal constructor(
                 contentId = contentId,
                 status = DownloadStatus.PAUSED.name,
                 errorMessage = null,
-                updatedAtEpochMs = nowMs(),
+                updatedAtEpochMs = nowMs()
             )
             liveProgressStore.clear(contentId)
         }
@@ -359,7 +357,7 @@ class DefaultSctvDownloadManager internal constructor(
             contentId = contentId,
             status = DownloadStatus.QUEUED.name,
             errorMessage = null,
-            updatedAtEpochMs = nowMs(),
+            updatedAtEpochMs = nowMs()
         )
         val wifiOnly = preferencesRepository.preferences.first().wifiOnlyDownloads
         workScheduler.ensureQueueScheduled(wifiOnly = wifiOnly)
@@ -381,7 +379,7 @@ class DefaultSctvDownloadManager internal constructor(
 
         downloadTaskDao.cancelTaskAtomic(
             contentId = contentId,
-            updatedAtEpochMs = nowMs(),
+            updatedAtEpochMs = nowMs()
         )
         liveProgressStore.clear(contentId)
 
@@ -435,7 +433,7 @@ class DefaultSctvDownloadManager internal constructor(
         downloadTaskDao.retryTaskAtomic(
             contentId = contentId,
             resetProgress = !canResumePartial,
-            updatedAtEpochMs = nowMs(),
+            updatedAtEpochMs = nowMs()
         )
         liveProgressStore.clear(contentId)
 
@@ -452,7 +450,7 @@ class DefaultSctvDownloadManager internal constructor(
             programmeRepository.getContents(
                 programmeId = existing.programmeId,
                 dateId = existing.dateId,
-                forceRefresh = true,
+                forceRefresh = true
             ).firstOrNull { it.id == contentId }
         }.getOrNull()
 
@@ -464,7 +462,7 @@ class DefaultSctvDownloadManager internal constructor(
                 ?.let { trustedUrl ->
                     ResolvedDownloadTarget(
                         url = trustedUrl,
-                        quality = parseQualityOrDefault(existing.quality, prefs.defaultDownloadQuality),
+                        quality = parseQualityOrDefault(existing.quality, prefs.defaultDownloadQuality)
                     )
                 }
         } ?: return false
@@ -485,7 +483,7 @@ class DefaultSctvDownloadManager internal constructor(
             quality = target.quality.name,
             sanitizedFilename = sanitizeVideoFilename(
                 title = resolvedTitle,
-                date = existing.broadcastDate,
+                date = existing.broadcastDate
             ),
             status = DownloadStatus.QUEUED.name,
             downloadedBytes = 0L,
@@ -497,7 +495,7 @@ class DefaultSctvDownloadManager internal constructor(
             mediaStoreUri = null,
             errorMessage = null,
             createdAtEpochMs = now,
-            updatedAtEpochMs = now,
+            updatedAtEpochMs = now
         )
 
         downloadTaskDao.upsert(updatedEntity)
@@ -548,7 +546,7 @@ class DefaultSctvDownloadManager internal constructor(
         broadcastDate: String?,
         content: ProgrammeContent,
         preferredQuality: DownloadQuality,
-        timestamp: Long,
+        timestamp: Long
     ): DownloadTaskEntity? {
         val target = resolveDownloadTarget(content, preferredQuality) ?: return null
         val existing = downloadTaskDao.getByContentId(content.id)
@@ -592,13 +590,13 @@ class DefaultSctvDownloadManager internal constructor(
             mediaStoreUri = null,
             errorMessage = null,
             createdAtEpochMs = timestamp,
-            updatedAtEpochMs = timestamp,
+            updatedAtEpochMs = timestamp
         )
     }
 
     private fun resolveDownloadTarget(
         content: ProgrammeContent,
-        preferredQuality: DownloadQuality,
+        preferredQuality: DownloadQuality
     ): ResolvedDownloadTarget? {
         if (!content.playable) {
             return null
@@ -633,7 +631,7 @@ class DefaultSctvDownloadManager internal constructor(
         return when (existing.status) {
             DownloadStatus.QUEUED.name,
             DownloadStatus.DOWNLOADING.name,
-            DownloadStatus.PAUSED.name,
+            DownloadStatus.PAUSED.name
             -> true
 
             DownloadStatus.COMPLETED.name -> {
@@ -657,8 +655,5 @@ class DefaultSctvDownloadManager internal constructor(
         }
     }
 
-    private data class ResolvedDownloadTarget(
-        val url: String,
-        val quality: DownloadQuality,
-    )
+    private data class ResolvedDownloadTarget(val url: String, val quality: DownloadQuality)
 }

@@ -38,9 +38,8 @@ interface LocalUriAvailabilityChecker {
  * Android [LocalUriAvailabilityChecker] probing URIs via [android.content.ContentResolver].
  */
 @Singleton
-class ContentResolverUriAvailabilityChecker @Inject constructor(
-    @ApplicationContext private val context: Context,
-) : LocalUriAvailabilityChecker {
+class ContentResolverUriAvailabilityChecker @Inject constructor(@ApplicationContext private val context: Context) :
+    LocalUriAvailabilityChecker {
 
     override fun isReadable(uri: String): Boolean {
         if (uri.isBlank()) {
@@ -122,72 +121,68 @@ class DefaultDownloadRepository internal constructor(
     private val downloadTaskDao: DownloadTaskDao,
     private val uriAvailabilityChecker: LocalUriAvailabilityChecker,
     private val liveProgressStore: LiveTransferProgressStore,
-    private val ioDispatcher: CoroutineDispatcher,
+    private val ioDispatcher: CoroutineDispatcher
 ) : DownloadRepository {
 
     @Inject
     constructor(
         downloadTaskDao: DownloadTaskDao,
         uriAvailabilityChecker: LocalUriAvailabilityChecker,
-        liveProgressStore: LiveTransferProgressStore,
+        liveProgressStore: LiveTransferProgressStore
     ) : this(
         downloadTaskDao = downloadTaskDao,
         uriAvailabilityChecker = uriAvailabilityChecker,
         liveProgressStore = liveProgressStore,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = Dispatchers.IO
     )
 
-    override fun observeAllTasks(): Flow<List<DownloadTask>> =
-        combine(
-            observePersistedTasks(),
-            liveProgressStore.progressByContentId,
-        ) { tasks, liveMap ->
-            if (liveMap.isEmpty()) {
-                tasks
-            } else {
-                tasks.map { task ->
-                    val live = liveMap[task.contentId]
-                    if (task.status == DownloadStatus.DOWNLOADING && live != null) {
-                        task.copy(
-                            downloadedBytes = live.downloadedBytes,
-                            totalBytes = live.totalBytes,
-                            speedBytesPerSec = live.speedBytesPerSec,
-                        )
-                    } else {
-                        task
-                    }
+    override fun observeAllTasks(): Flow<List<DownloadTask>> = combine(
+        observePersistedTasks(),
+        liveProgressStore.progressByContentId
+    ) { tasks, liveMap ->
+        if (liveMap.isEmpty()) {
+            tasks
+        } else {
+            tasks.map { task ->
+                val live = liveMap[task.contentId]
+                if (task.status == DownloadStatus.DOWNLOADING && live != null) {
+                    task.copy(
+                        downloadedBytes = live.downloadedBytes,
+                        totalBytes = live.totalBytes,
+                        speedBytesPerSec = live.speedBytesPerSec
+                    )
+                } else {
+                    task
                 }
             }
         }
+    }
 
-    override fun observePersistedTasks(): Flow<List<DownloadTask>> =
-        downloadTaskDao.observeAll().map { entities ->
-            entities.map(DownloadTaskEntity::toDomain)
-        }
+    override fun observePersistedTasks(): Flow<List<DownloadTask>> = downloadTaskDao.observeAll().map { entities ->
+        entities.map(DownloadTaskEntity::toDomain)
+    }
 
     override fun observeCompletedTasks(): Flow<List<DownloadTask>> =
         downloadTaskDao.observeCompleted().map { entities ->
             entities.map(DownloadTaskEntity::toDomain)
         }
 
-    override fun observeActiveCount(): Flow<Int> =
-        downloadTaskDao.observeActiveCount().distinctUntilChanged()
+    override fun observeActiveCount(): Flow<Int> = downloadTaskDao.observeActiveCount().distinctUntilChanged()
 
-    override fun observeTask(contentId: String): Flow<DownloadTask?> =
-        combine(
-            downloadTaskDao.observeByContentId(contentId).map { it?.toDomain() },
-            liveProgressStore.progressByContentId.map { it[contentId] }.distinctUntilChanged(),
-        ) { task, live ->
-            if (task != null && task.status == DownloadStatus.DOWNLOADING && live != null) {
-                task.copy(
-                    downloadedBytes = live.downloadedBytes,
-                    totalBytes = live.totalBytes,
-                    speedBytesPerSec = live.speedBytesPerSec,
-                )
-            } else {
-                task
-            }
+    override fun observeTask(contentId: String): Flow<DownloadTask?> = combine(
+        downloadTaskDao.observeByContentId(contentId).map { it?.toDomain() },
+        liveProgressStore.progressByContentId.map { it[contentId] }.distinctUntilChanged()
+    ) { task, live ->
+        if (task != null && task.status == DownloadStatus.DOWNLOADING && live != null) {
+            task.copy(
+                downloadedBytes = live.downloadedBytes,
+                totalBytes = live.totalBytes,
+                speedBytesPerSec = live.speedBytesPerSec
+            )
+        } else {
+            task
         }
+    }
 
     override suspend fun getTask(contentId: String): DownloadTask? =
         downloadTaskDao.getByContentId(contentId)?.toDomain()

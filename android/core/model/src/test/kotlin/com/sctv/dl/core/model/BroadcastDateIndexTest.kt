@@ -15,7 +15,7 @@ class BroadcastDateIndexTest {
         BroadcastDate(id = "10001", date = "2017-07-01"),
         BroadcastDate(id = "invalid-cal", date = "2021-02-30"),
         BroadcastDate(id = "bad-fmt", date = "2021/06/08"),
-        BroadcastDate(id = "", date = "2021-06-09"),
+        BroadcastDate(id = "", date = "2021-06-09")
     )
 
     @Test
@@ -25,9 +25,9 @@ class BroadcastDateIndexTest {
         assertEquals(
             listOf(
                 BroadcastDate(id = "10790", date = "2021-06-08"),
-                BroadcastDate(id = "10789", date = "2021-06-08"),
+                BroadcastDate(id = "10789", date = "2021-06-08")
             ),
-            index.byDate["2021-06-08"],
+            index.byDate["2021-06-08"]
         )
         assertEquals(index.byDate["2021-06-08"], index.editionsFor("2021-06-08"))
         assertEquals(emptyList<BroadcastDate>(), index.editionsFor("2020-01-01"))
@@ -38,7 +38,7 @@ class BroadcastDateIndexTest {
         val unsorted = listOf(
             BroadcastDate(id = "10001", date = "2017-07-01"),
             BroadcastDate(id = "10790", date = "2021-06-08"),
-            BroadcastDate(id = "10780", date = "2021-06-05"),
+            BroadcastDate(id = "10780", date = "2021-06-05")
         )
         val index = BroadcastDateIndex.from(unsorted)
 
@@ -54,8 +54,8 @@ class BroadcastDateIndexTest {
             listOf(
                 BroadcastDate(id = "leap", date = "2024-02-29"),
                 BroadcastDate(id = "non-leap", date = "2025-02-29"),
-                BroadcastDate(id = "feb-30", date = "2024-02-30"),
-            ),
+                BroadcastDate(id = "feb-30", date = "2024-02-30")
+            )
         )
 
         assertEquals(listOf("2024-02-29"), index.uniqueDates)
@@ -93,25 +93,25 @@ class BroadcastDateIndexTest {
         // Exact match returns first edition in upstream order
         assertEquals(
             BroadcastDate(id = "10790", date = "2021-06-08"),
-            index.findClosestBroadcastDate("2021-06-08"),
+            index.findClosestBroadcastDate("2021-06-08")
         )
 
         // Missing mid-range date snaps to nearest earlier broadcast date
         assertEquals(
             BroadcastDate(id = "10780", date = "2021-06-05"),
-            index.findClosestBroadcastDate("2021-06-07"),
+            index.findClosestBroadcastDate("2021-06-07")
         )
 
         // Date after latest broadcast snaps to latest broadcast date
         assertEquals(
             BroadcastDate(id = "10790", date = "2021-06-08"),
-            index.findClosestBroadcastDate("2026-12-25"),
+            index.findClosestBroadcastDate("2026-12-25")
         )
 
         // Pre-archive date snaps to earliestDate
         assertEquals(
             BroadcastDate(id = "10001", date = "2017-07-01"),
-            index.findClosestBroadcastDate("2015-01-01"),
+            index.findClosestBroadcastDate("2015-01-01")
         )
     }
 
@@ -135,27 +135,27 @@ class BroadcastDateIndexTest {
 
         assertEquals(
             BroadcastDate(id = "10790", date = "2021-06-08"),
-            BroadcastDateIndex.findLatestEdition(sampleDates),
+            BroadcastDateIndex.findLatestEdition(sampleDates)
         )
 
         val unsortedWithImpossibleFuture = listOf(
             BroadcastDate(id = "bad-future", date = "2099-02-30"),
             BroadcastDate(id = "older", date = "2025-12-31"),
             BroadcastDate(id = "newest-1", date = "2026-01-02"),
-            BroadcastDate(id = "newest-2", date = "2026-01-02"),
+            BroadcastDate(id = "newest-2", date = "2026-01-02")
         )
         assertEquals(
             BroadcastDate(id = "newest-1", date = "2026-01-02"),
-            BroadcastDateIndex.findLatestEdition(unsortedWithImpossibleFuture),
+            BroadcastDateIndex.findLatestEdition(unsortedWithImpossibleFuture)
         )
 
         val allInvalid = listOf(
             BroadcastDate(id = "first-bad", date = "invalid"),
-            BroadcastDate(id = "second-bad", date = "2025-02-29"),
+            BroadcastDate(id = "second-bad", date = "2025-02-29")
         )
         assertEquals(
             BroadcastDate(id = "first-bad", date = "invalid"),
-            BroadcastDateIndex.findLatestEdition(allInvalid),
+            BroadcastDateIndex.findLatestEdition(allInvalid)
         )
     }
 }

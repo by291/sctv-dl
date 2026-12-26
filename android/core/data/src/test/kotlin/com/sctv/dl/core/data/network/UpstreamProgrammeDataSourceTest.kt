@@ -30,7 +30,7 @@ class UpstreamProgrammeDataSourceTest {
             .build()
         dataSource = OkHttpUpstreamProgrammeDataSource(
             okHttpClient = client,
-            origin = server.url("/").toString(),
+            origin = server.url("/").toString()
         )
     }
 
@@ -55,8 +55,8 @@ class UpstreamProgrammeDataSourceTest {
                         ]
                       }
                     }
-                    """.trimIndent(),
-                ),
+                    """.trimIndent()
+                )
         )
 
         val programmes = dataSource.fetchProgrammes()
@@ -81,8 +81,8 @@ class UpstreamProgrammeDataSourceTest {
                         { "id": "10789", "date": "2026-12-26" }
                       ]
                     }
-                    """.trimIndent(),
-                ),
+                    """.trimIndent()
+                )
         )
 
         val dates = dataSource.fetchDates("1")
@@ -122,8 +122,8 @@ class UpstreamProgrammeDataSourceTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
-                ),
+                    """.trimIndent()
+                )
         )
 
         val contents = dataSource.fetchContents("1", "10790")
@@ -162,7 +162,7 @@ class UpstreamProgrammeDataSourceTest {
         val tinyClient = OkHttpUpstreamProgrammeDataSource(
             okHttpClient = OkHttpClient(),
             origin = server.url("/").toString(),
-            maxBodyBytes = 16,
+            maxBodyBytes = 16
         )
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"rs":200,"data":{"records":[]}}"""))
         val sizeError = assertThrows(ProgrammeFailure::class.java) {

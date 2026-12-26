@@ -15,8 +15,8 @@ import com.sctv.dl.core.model.SavedVideoEntry
 @Entity(
     tableName = "saved_videos",
     indices = [
-        Index(value = ["saved_at_epoch_ms"]),
-    ],
+        Index(value = ["saved_at_epoch_ms"])
+    ]
 )
 data class SavedVideoEntity(
     @PrimaryKey
@@ -35,7 +35,7 @@ data class SavedVideoEntity(
     @ColumnInfo(name = "cover_url")
     val coverUrl: String?,
     @ColumnInfo(name = "saved_at_epoch_ms")
-    val savedAtEpochMs: Long,
+    val savedAtEpochMs: Long
 )
 
 /** Maps this persisted Room row to the pure-JVM [SavedVideoEntry] domain model. */
@@ -47,7 +47,7 @@ fun SavedVideoEntity.toDomain(): SavedVideoEntry = SavedVideoEntry(
     broadcastDate = broadcastDate,
     title = title,
     coverUrl = coverUrl,
-    savedAtMs = savedAtEpochMs,
+    savedAtMs = savedAtEpochMs
 )
 
 /** Maps this [SavedVideoEntry] domain model to a Room [SavedVideoEntity] for upsertion. */
@@ -59,5 +59,5 @@ fun SavedVideoEntry.toEntity(): SavedVideoEntity = SavedVideoEntity(
     broadcastDate = broadcastDate,
     title = title,
     coverUrl = coverUrl,
-    savedAtEpochMs = savedAtMs,
+    savedAtEpochMs = savedAtMs
 )
