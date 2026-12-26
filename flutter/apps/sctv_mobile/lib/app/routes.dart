@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
+import '../features/home/home_screen.dart';
+import '../features/search/search_screen.dart';
 import 'adaptive_app_shell.dart';
 
 /// Builder signature for top-level tab and root-navigator screens.
@@ -180,11 +182,7 @@ GoRouter createSctvRouter({
                 pageBuilder: (context, state) => NoTransitionPage<void>(
                   key: state.pageKey,
                   name: SctvRoutes.home,
-                  child: homeBuilder?.call(context, state) ??
-                      const _PlaceholderDestinationScreen(
-                        title: '首页',
-                        isRootDetail: false,
-                      ),
+                  child: homeBuilder?.call(context, state) ?? const HomeScreen(),
                 ),
               ),
             ],
@@ -262,11 +260,7 @@ GoRouter createSctvRouter({
           context: context,
           state: state,
           path: SctvRoutes.search,
-          child: searchBuilder?.call(context, state) ??
-              const _PlaceholderDestinationScreen(
-                title: '搜索',
-                isRootDetail: true,
-              ),
+          child: searchBuilder?.call(context, state) ?? const SearchScreen(),
         ),
       ),
       GoRoute(
