@@ -320,6 +320,16 @@ class WatchController extends Notifier<WatchState> {
       final targetIndex =
           completed.indexWhere((task) => task.contentId == targetId);
       if (targetIndex < 0) {
+        final playbackController =
+            ref.read(sctvPlaybackControllerProvider.notifier);
+        await playbackController.pause();
+        await playbackController.loadQueue(
+          items: const <SctvPlaybackItem>[],
+          isOfflineQueue: true,
+        );
+        if (!ref.mounted || generation != _loadGeneration) {
+          return;
+        }
         state = state.copyWith(
           isLoading: false,
           offlineQueue: const <DownloadTaskRecord>[],
@@ -448,9 +458,8 @@ class WatchController extends Notifier<WatchState> {
       final fellBack = await _tryFallbackToLocalDownload(
         downloadRepo: downloadRepo,
         generation: generation,
-        fallbackError: _errorMessageOf(error),
       );
-      if (fellBack) {
+      if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
       state = state.copyWith(
@@ -470,9 +479,8 @@ class WatchController extends Notifier<WatchState> {
       final fellBack = await _tryFallbackToLocalDownload(
         downloadRepo: downloadRepo,
         generation: generation,
-        fallbackError: '该节目暂无可浏览的播出日期',
       );
-      if (fellBack) {
+      if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
       state = state.copyWith(
@@ -593,9 +601,8 @@ class WatchController extends Notifier<WatchState> {
         final fellBack = await _tryFallbackToLocalDownload(
           downloadRepo: downloadRepo,
           generation: generation,
-          fallbackError: _errorMessageOf(error),
         );
-        if (fellBack) {
+        if (fellBack || !ref.mounted || generation != _loadGeneration) {
           return;
         }
       }
@@ -633,19 +640,27 @@ class WatchController extends Notifier<WatchState> {
       activeOfflineFallback: null,
     );
 
+    final playbackController = ref.read(sctvPlaybackControllerProvider.notifier);
     if (queueItems.isNotEmpty) {
-      await ref.read(sctvPlaybackControllerProvider.notifier).loadQueue(
-            items: queueItems,
-            initialIndex: initialIndex,
-            isOfflineQueue: false,
-          );
+      await playbackController.loadQueue(
+        items: queueItems,
+        initialIndex: initialIndex,
+        isOfflineQueue: false,
+      );
+    } else {
+      // Clear any prior playback session so stale metadata and action buttons
+      // never leak into an empty broadcast edition.
+      await playbackController.pause();
+      await playbackController.loadQueue(
+        items: const <SctvPlaybackItem>[],
+        isOfflineQueue: false,
+      );
     }
   }
 
   Future<bool> _tryFallbackToLocalDownload({
     required DownloadRepository downloadRepo,
     required int generation,
-    required String fallbackError,
   }) async {
     final targetVideoId = params.videoId?.trim();
     if (targetVideoId == null || targetVideoId.isEmpty) {
@@ -680,8 +695,7 @@ class WatchController extends Notifier<WatchState> {
           );
       return true;
     } catch (_) {
-      // Fall back to surfacing the original archive failure message.
-      state = state.copyWith(errorMessage: fallbackError);
+      // Every caller surfaces its own guarded error state when fallback returns false.
       return false;
     }
   }

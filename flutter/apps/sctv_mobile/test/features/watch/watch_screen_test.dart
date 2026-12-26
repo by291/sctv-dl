@@ -591,6 +591,132 @@ void main() {
         expect(find.text('OPEN_WATCH'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'tablet online failure shows error message and retry button instead of empty episode list and recovers on retry',
+      (tester) async {
+        _setViewport(tester, const Size(900, 700));
+        addTearDown(() => _resetViewport(tester));
+
+        programmeRepo.shouldFailDates = true;
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        expect(find.text('网络连接失败，请检查网络后重试'), findsOneWidget);
+        expect(find.text('重试'), findsOneWidget);
+        expect(find.text('本期暂无节目内容'), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsNothing,
+        );
+
+        programmeRepo.shouldFailDates = false;
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('网络连接失败，请检查网络后重试'), findsNothing);
+        expect(
+          find.text('第一条新闻：成都枢纽建设提速迈向新高地与区域协同发展新篇章'),
+          findsWidgets,
+        );
+      },
+    );
+
+    testWidgets(
+      'tablet missing offlineContentId shows error state instead of empty episode list',
+      (tester) async {
+        _setViewport(tester, const Size(900, 700));
+        addTearDown(() => _resetViewport(tester));
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(offlineContentId: 'deleted-clip'),
+          ),
+        );
+        await openWatch(tester);
+
+        expect(find.text('未找到该离线视频，可能已被删除'), findsOneWidget);
+        expect(find.text('重试'), findsOneWidget);
+        expect(find.text('本期暂无节目内容'), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-share')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'switching to an empty edition clears playback queue and hides stale clip metadata and action bar',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        final emptyProgrammeRepo = _FakeProgrammeRepository(
+          programmes: const <Programme>[
+            Programme(id: '1001', name: '四川新闻联播', coverUrl: null),
+          ],
+          datesByProgramme: const <String, List<BroadcastDate>>{
+            '1001': <BroadcastDate>[
+              BroadcastDate(id: 'd-full', date: '2026-12-26'),
+              BroadcastDate(id: 'd-empty', date: '2026-12-25'),
+            ],
+          },
+          contentsByEdition: const <String, List<ProgrammeContent>>{
+            'd-full': <ProgrammeContent>[
+              ProgrammeContent(
+                id: 'v-full-1',
+                title: '有内容期次的标题',
+                coverUrl: null,
+                videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
+                standardVideoUrl: null,
+                pubTime: '2026-12-26 19:00:00',
+                playable: true,
+              ),
+            ],
+            'd-empty': <ProgrammeContent>[],
+          },
+        );
+        programmeRepo = emptyProgrammeRepo;
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        expect(find.text('有内容期次的标题'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsOneWidget,
+        );
+
+        final pauseCallsBefore = fakeEngine.pauseCalls;
+        await tester.tap(find.text('12-25'));
+        await tester.pumpAndSettle();
+
+        expect(fakeEngine.pauseCalls, greaterThan(pauseCallsBefore));
+        expect(find.text('本期暂无节目内容'), findsOneWidget);
+        expect(find.text('有内容期次的标题'), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-download')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-bookmark')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('watch-action-share')),
+          findsNothing,
+        );
+      },
+    );
   });
 }
 

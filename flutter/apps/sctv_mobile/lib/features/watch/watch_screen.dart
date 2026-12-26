@@ -309,10 +309,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       for (final task in downloadTasks) task.contentId: task,
     };
 
-    final activeItem = playback.currentItem ??
-        (watchState.activeOfflineFallback != null
-            ? SctvPlaybackItem.fromDownload(watchState.activeOfflineFallback!)
-            : null);
+    final activeItem = _resolveActiveItem(watchState, playback);
     final activeContentId = activeItem?.contentId ?? '';
     final isSaved =
         ref.watch(watchIsSavedProvider(activeContentId)).value ?? false;
@@ -549,20 +546,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       return const _WatchBodySkeleton();
     }
 
-    if (watchState.errorMessage != null &&
-        watchState.activeOfflineFallback == null &&
-        watchState.contents.isEmpty &&
-        watchState.offlineQueue.isEmpty) {
-      return StateMessageView(
-        icon: Icons.error_outline_rounded,
-        title: watchState.errorMessage!,
-        actionLabel: '重试',
-        onAction: () => unawaited(
-          ref
-              .read(watchControllerProvider(_params).notifier)
-              .load(forceRefresh: true),
-        ),
-      );
+    if (_hasFatalError(watchState)) {
+      return _buildFatalErrorView(watchState);
     }
 
     if (watchState.isOfflineMode && activeOfflineTask != null) {
@@ -684,6 +669,10 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
   }) {
     if (watchState.isLoading) {
       return const _WatchBodySkeleton();
+    }
+
+    if (_hasFatalError(watchState)) {
+      return _buildFatalErrorView(watchState);
     }
 
     if (watchState.isOfflineMode && activeOfflineTask != null) {
@@ -876,6 +865,65 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     }
 
     return widgets;
+  }
+
+  bool _hasFatalError(WatchState watchState) {
+    return !watchState.isLoading &&
+        watchState.errorMessage != null &&
+        watchState.activeOfflineFallback == null &&
+        watchState.contents.isEmpty &&
+        watchState.offlineQueue.isEmpty;
+  }
+
+  Widget _buildFatalErrorView(WatchState watchState) {
+    return StateMessageView(
+      icon: Icons.error_outline_rounded,
+      title: watchState.errorMessage!,
+      actionLabel: '重试',
+      onAction: () => unawaited(
+        ref
+            .read(watchControllerProvider(_params).notifier)
+            .load(forceRefresh: true),
+      ),
+    );
+  }
+
+  /// Gates [SctvPlaybackState.currentItem] to items owned by the currently
+  /// loaded edition or offline queue so prior routes cannot leak stale metadata.
+  SctvPlaybackItem? _resolveActiveItem(
+    WatchState watchState,
+    SctvPlaybackState playback,
+  ) {
+    if (watchState.isLoading || _hasFatalError(watchState)) {
+      return null;
+    }
+
+    final candidate = playback.currentItem;
+    if (watchState.isOfflineMode) {
+      if (candidate != null &&
+          watchState.offlineQueue
+              .any((task) => task.contentId == candidate.contentId)) {
+        return candidate;
+      }
+      return null;
+    }
+
+    final offlineFallback = watchState.activeOfflineFallback;
+    if (offlineFallback != null) {
+      if (candidate != null &&
+          candidate.contentId == offlineFallback.contentId) {
+        return candidate;
+      }
+      return SctvPlaybackItem.fromDownload(offlineFallback);
+    }
+
+    if (candidate != null &&
+        watchState.contents.any((item) => item.id == candidate.contentId) &&
+        (watchState.selectedEditionId == null ||
+            candidate.dateId == watchState.selectedEditionId)) {
+      return candidate;
+    }
+    return null;
   }
 
   DownloadTaskRecord? _resolveActiveOfflineTask(
