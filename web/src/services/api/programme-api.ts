@@ -31,6 +31,18 @@ export interface ProgrammeRequestOptions {
   refresh?: boolean | undefined;
 }
 
+/**
+ * Request options accepted by {@link ProgrammeApiClient.getDates}.
+ */
+export interface ProgrammeDatesRequestOptions extends ProgrammeRequestOptions {
+  /**
+   * Optional positive integer cap forwarded as `?limit=N` so callers that only
+   * need the newest broadcast date (such as the Home spotlight carousel) avoid
+   * downloading 3,400+ historical archive rows.
+   */
+  limit?: number | undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -64,17 +76,33 @@ export class ProgrammeApiClient {
   }
 
   /**
-   * Loads all broadcast edition dates for a programme (including duplicate
+   * Loads broadcast edition dates for a programme (including duplicate
    * calendar dates that carry distinct Snowflake/edition `id` values).
+   * Pass `options.limit` to request only the latest `N` entries (`?limit=N`).
    */
   getDates(
     programmeId: string,
-    options?: ProgrammeRequestOptions,
+    options?: ProgrammeDatesRequestOptions,
   ): Promise<BroadcastDate[]> {
     const encodedProgrammeId = encodeURIComponent(programmeId);
+    const params = new URLSearchParams();
+
+    if (options?.refresh) {
+      params.set('refresh', '1');
+    }
+
+    if (
+      options?.limit !== undefined &&
+      Number.isInteger(options.limit) &&
+      options.limit > 0
+    ) {
+      params.set('limit', String(options.limit));
+    }
+
     return this.requestDataArray<BroadcastDate>(
       `/api/v1/programmes/${encodedProgrammeId}/dates`,
       options,
+      params,
     );
   }
 
@@ -117,9 +145,20 @@ export class ProgrammeApiClient {
   private async requestDataArray<T>(
     path: string,
     options?: ProgrammeRequestOptions,
+    queryParams?: URLSearchParams,
   ): Promise<T[]> {
-    const query = options?.refresh ? '?refresh=1' : '';
-    const url = `${this.baseUrl}${path}${query}`;
+    let queryString = '';
+
+    if (queryParams !== undefined) {
+      const serialized = queryParams.toString();
+      if (serialized.length > 0) {
+        queryString = `?${serialized}`;
+      }
+    } else if (options?.refresh) {
+      queryString = '?refresh=1';
+    }
+
+    const url = `${this.baseUrl}${path}${queryString}`;
     // Omit `signal` when undefined to satisfy `exactOptionalPropertyTypes`.
     const init: RequestInit =
       options?.signal !== undefined ? { signal: options.signal } : {};

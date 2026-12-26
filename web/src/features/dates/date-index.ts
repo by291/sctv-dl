@@ -97,10 +97,12 @@ export function buildDateIndex(
     }
   }
 
-  // Sort descending so index `0` is always the newest broadcast date regardless
-  // of upstream ordering guarantees.
+  // Sort descending using direct ASCII code-unit comparisons rather than
+  // `localeCompare`, which invokes ICU collation per comparison even though
+  // dates are fixed-width `YYYY-MM-DD` strings where lexicographical order
+  // matches chronological order identically.
   const uniqueDates = Array.from(availableDateSet).sort((a, b) =>
-    b.localeCompare(a),
+    b < a ? -1 : b > a ? 1 : 0,
   );
   const uniqueDatePosition = new Map<string, number>();
 
@@ -125,6 +127,41 @@ export function buildDateIndex(
     latestDate: uniqueDates[0] ?? null,
     earliestDate: uniqueDates[uniqueDates.length - 1] ?? null,
   };
+}
+
+/**
+ * Finds the most recent broadcast edition in a single zero-allocation O(N)
+ * pass without constructing a full {@link BroadcastDateIndex}.
+ *
+ * Validates `YYYY-MM-DD` format before comparing so malformed dates never
+ * outrank valid ISO strings, preserves the first upstream edition on tied
+ * newest dates, and falls back to the first entry with an `id` when no entries
+ * carry a valid calendar date.
+ */
+export function findLatestBroadcastDate(
+  dates: readonly BroadcastDate[],
+): BroadcastDate | null {
+  let bestValid: BroadcastDate | null = null;
+  let firstFallback: BroadcastDate | null = null;
+
+  for (const entry of dates) {
+    if (!entry.id) {
+      continue;
+    }
+
+    if (firstFallback === null) {
+      firstFallback = entry;
+    }
+
+    if (
+      isIsoDateString(entry.date) &&
+      (bestValid === null || entry.date > bestValid.date)
+    ) {
+      bestValid = entry;
+    }
+  }
+
+  return bestValid ?? firstFallback;
 }
 
 /**

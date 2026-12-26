@@ -8,6 +8,7 @@ import { EpisodesSection } from '../src/features/contents/EpisodesSection.js';
 import {
   buildDateIndex,
   findClosestBroadcastDate,
+  findLatestBroadcastDate,
 } from '../src/features/dates/date-index.js';
 import { DateNavigator } from '../src/features/dates/DateNavigator.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
@@ -137,6 +138,30 @@ describe('buildDateIndex', () => {
     });
 
     expect(findClosestBroadcastDate(buildDateIndex([]), '2026-12-20')).toBeNull();
+  });
+
+  it('finds the newest broadcast edition in a single pass via findLatestBroadcastDate', () => {
+    expect(findLatestBroadcastDate([])).toBeNull();
+
+    // Unsorted dates + tied newest date preserves the first upstream edition.
+    expect(
+      findLatestBroadcastDate([
+        { id: 'old', date: '2017-07-01' },
+        { id: 'newest-first', date: '2026-12-24' },
+        { id: 'newest-second', date: '2026-12-24' },
+        { id: 'mid', date: '2023-05-12' },
+        { id: 'malformed', date: '9999-not-iso' },
+      ]),
+    ).toEqual({ id: 'newest-first', date: '2026-12-24' });
+
+    // Falls back to the first entry with an ID when no valid ISO dates exist.
+    expect(
+      findLatestBroadcastDate([
+        { id: '', date: '2026-12-24' },
+        { id: 'fallback-1', date: '' },
+        { id: 'fallback-2', date: 'invalid' },
+      ]),
+    ).toEqual({ id: 'fallback-1', date: '' });
   });
 });
 
@@ -470,6 +495,30 @@ describe('EpisodesSection', () => {
       },
       { timeout: 1500 },
     );
+  });
+
+  it('does not mount Ark UI tooltip triggers for short titles under 24 characters', () => {
+    const shortContent: ProgrammeContent = {
+      id: 'short-1',
+      title: '简短新闻标题',
+      coverUrl: null,
+      videoUrl: 'https://fscgc.scgchc.com/NewsMedia/short.mp4',
+      standardVideoUrl: null,
+      pubTime: '2026-12-24 19:00:00',
+      playable: true,
+    };
+
+    render(
+      <EpisodesSection
+        contents={[shortContent]}
+        broadcastDate="2026-12-24"
+        historyEntries={[]}
+        onPlay={vi.fn()}
+      />,
+    );
+
+    const playButton = screen.getByRole('button', { name: '播放 简短新闻标题' });
+    expect(playButton).not.toHaveAttribute('data-scope', 'tooltip');
   });
 
   it('renders loading, error retry, and empty states cleanly', async () => {

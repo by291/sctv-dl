@@ -65,6 +65,22 @@ describe('ProgrammeApiClient', () => {
     );
 
     await expect(
+      client.getDates('2136048946817183746', { limit: 1 }),
+    ).resolves.toEqual(dates);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/programmes/2136048946817183746/dates?limit=1',
+      {},
+    );
+
+    await expect(
+      client.getDates('2136048946817183746', { refresh: true, limit: 5 }),
+    ).resolves.toEqual(dates);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/programmes/2136048946817183746/dates?refresh=1&limit=5',
+      {},
+    );
+
+    await expect(
       client.getContents('2136048946817183746', '10790', { refresh: true }),
     ).resolves.toEqual(contents);
     expect(fetchMock).toHaveBeenLastCalledWith(

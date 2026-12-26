@@ -383,9 +383,11 @@ describe('HomeView', () => {
     const user = userEvent.setup();
     const onPlayContent = vi.fn();
 
-    vi.spyOn(programmeApi, 'getDates').mockImplementation(async (programmeId) => [
-      { id: `d-${programmeId}`, date: '2026-12-24' },
-    ]);
+    const getDatesSpy = vi
+      .spyOn(programmeApi, 'getDates')
+      .mockImplementation(async (programmeId) => [
+        { id: `d-${programmeId}`, date: '2026-12-24' },
+      ]);
     vi.spyOn(programmeApi, 'getContents').mockImplementation(
       async (programmeId, dateId) => [
         {
@@ -433,6 +435,23 @@ describe('HomeView', () => {
         within(carousel).getByRole('heading', { name: '节目 2 头条视频' }),
       ).toBeInTheDocument();
     });
+
+    // Spotlight requests only `?limit=1` instead of the full 3,400-row archive.
+    expect(getDatesSpy).toHaveBeenCalledWith(
+      '2',
+      expect.objectContaining({ limit: 1 }),
+    );
+    expect(getDatesSpy).toHaveBeenCalledWith(
+      '1',
+      expect.objectContaining({ limit: 1 }),
+    );
+
+    // First backdrop loads eagerly while off-screen slide backdrops lazy-load asynchronously.
+    const backdropImages = carousel.querySelectorAll('img[aria-hidden="true"]');
+    expect(backdropImages[0]).toHaveAttribute('loading', 'eager');
+    expect(backdropImages[0]).toHaveAttribute('decoding', 'async');
+    expect(backdropImages[1]).toHaveAttribute('loading', 'lazy');
+    expect(backdropImages[1]).toHaveAttribute('decoding', 'async');
 
     await user.click(
       within(carousel).getByRole('button', { name: '立即观看 节目 2 头条视频' }),

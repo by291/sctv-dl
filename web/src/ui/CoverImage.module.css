@@ -59,14 +59,15 @@
   color: rgba(255, 255, 255, 0.94);
 }
 
+/* Soft ambient corner glow rendered via radial-gradient rather than
+ * `filter: blur(28px)` so fallback poster cards avoid GPU blur passes. */
 .fallbackGlow {
   position: absolute;
-  top: -32%;
-  right: -20%;
-  width: 72%;
+  top: -42%;
+  right: -28%;
+  width: 96%;
   aspect-ratio: 1;
   border-radius: var(--radius-pill);
-  filter: blur(28px);
   pointer-events: none;
 }
 

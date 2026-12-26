@@ -31,6 +31,19 @@ export interface HistoricalCalendarPopoverProps {
 
 const WEEKDAY_SHORT_ZH = ['日', '一', '二', '三', '四', '五', '六'] as const;
 
+// Hoisted to module scope so Ark UI's Popover and DatePicker Zag machines
+// receive referentially stable config objects across renders.
+const POPOVER_POSITIONING = { placement: 'bottom', gutter: 8 } as const;
+
+const DATE_PICKER_TRANSLATIONS = {
+  prevTrigger: (view: string) =>
+    view === 'day' ? '上个月' : view === 'month' ? '上一年' : '上一年代',
+  nextTrigger: (view: string) =>
+    view === 'day' ? '下个月' : view === 'month' ? '下一年' : '下一年代',
+  viewTrigger: (view: string) =>
+    view === 'day' ? '切换月份视图' : '切换年份视图',
+} as const;
+
 /**
  * Safely parses a strict `YYYY-MM-DD` string into an Ark UI `DateValue`.
  * Returns `undefined` for malformed or empty strings so UI rendering never throws.
@@ -137,7 +150,7 @@ export function HistoricalCalendarPopover({
     <Popover.Root
       open={open}
       onOpenChange={(details) => handleOpenChange(details.open)}
-      positioning={{ placement: 'bottom', gutter: 8 }}
+      positioning={POPOVER_POSITIONING}
       lazyMount
       unmountOnExit
     >
@@ -170,22 +183,7 @@ export function HistoricalCalendarPopover({
               isDateUnavailable={(date) =>
                 !dateIndex.availableDateSet.has(toIsoDateKey(date))
               }
-              translations={{
-                prevTrigger: (view) =>
-                  view === 'day'
-                    ? '上个月'
-                    : view === 'month'
-                      ? '上一年'
-                      : '上一年代',
-                nextTrigger: (view) =>
-                  view === 'day'
-                    ? '下个月'
-                    : view === 'month'
-                      ? '下一年'
-                      : '下一年代',
-                viewTrigger: (view) =>
-                  view === 'day' ? '切换月份视图' : '切换年份视图',
-              }}
+              translations={DATE_PICKER_TRANSLATIONS}
               className={styles.datePicker}
             >
               <DatePicker.Content className={styles.calendarSurface}>
@@ -285,31 +283,33 @@ export function HistoricalCalendarPopover({
                   </DatePicker.ViewControl>
 
                   <DatePicker.Context>
-                    {(datePicker) => (
-                      <DatePicker.Table className={styles.gridTable}>
-                        <DatePicker.TableBody>
-                          {datePicker
-                            .getMonthsGrid({ columns: 3, format: 'short' })
-                            .map((months, rowIndex) => (
-                              <DatePicker.TableRow key={rowIndex}>
-                                {months.map((month, colIndex) => (
-                                  <DatePicker.TableCell
-                                    key={colIndex}
-                                    value={month.value}
-                                    className={styles.gridCell}
-                                  >
-                                    <DatePicker.TableCellTrigger
-                                      className={styles.gridTrigger}
+                    {(datePicker) =>
+                      datePicker.view === 'month' ? (
+                        <DatePicker.Table className={styles.gridTable}>
+                          <DatePicker.TableBody>
+                            {datePicker
+                              .getMonthsGrid({ columns: 3, format: 'short' })
+                              .map((months, rowIndex) => (
+                                <DatePicker.TableRow key={rowIndex}>
+                                  {months.map((month, colIndex) => (
+                                    <DatePicker.TableCell
+                                      key={colIndex}
+                                      value={month.value}
+                                      className={styles.gridCell}
                                     >
-                                      {month.label}
-                                    </DatePicker.TableCellTrigger>
-                                  </DatePicker.TableCell>
-                                ))}
-                              </DatePicker.TableRow>
-                            ))}
-                        </DatePicker.TableBody>
-                      </DatePicker.Table>
-                    )}
+                                      <DatePicker.TableCellTrigger
+                                        className={styles.gridTrigger}
+                                      >
+                                        {month.label}
+                                      </DatePicker.TableCellTrigger>
+                                    </DatePicker.TableCell>
+                                  ))}
+                                </DatePicker.TableRow>
+                              ))}
+                          </DatePicker.TableBody>
+                        </DatePicker.Table>
+                      ) : null
+                    }
                   </DatePicker.Context>
                 </DatePicker.View>
 
@@ -330,31 +330,33 @@ export function HistoricalCalendarPopover({
                   </DatePicker.ViewControl>
 
                   <DatePicker.Context>
-                    {(datePicker) => (
-                      <DatePicker.Table className={styles.gridTable}>
-                        <DatePicker.TableBody>
-                          {datePicker
-                            .getYearsGrid({ columns: 3 })
-                            .map((years, rowIndex) => (
-                              <DatePicker.TableRow key={rowIndex}>
-                                {years.map((year, colIndex) => (
-                                  <DatePicker.TableCell
-                                    key={colIndex}
-                                    value={year.value}
-                                    className={styles.gridCell}
-                                  >
-                                    <DatePicker.TableCellTrigger
-                                      className={styles.gridTrigger}
+                    {(datePicker) =>
+                      datePicker.view === 'year' ? (
+                        <DatePicker.Table className={styles.gridTable}>
+                          <DatePicker.TableBody>
+                            {datePicker
+                              .getYearsGrid({ columns: 3 })
+                              .map((years, rowIndex) => (
+                                <DatePicker.TableRow key={rowIndex}>
+                                  {years.map((year, colIndex) => (
+                                    <DatePicker.TableCell
+                                      key={colIndex}
+                                      value={year.value}
+                                      className={styles.gridCell}
                                     >
-                                      {year.label}
-                                    </DatePicker.TableCellTrigger>
-                                  </DatePicker.TableCell>
-                                ))}
-                              </DatePicker.TableRow>
-                            ))}
-                        </DatePicker.TableBody>
-                      </DatePicker.Table>
-                    )}
+                                      <DatePicker.TableCellTrigger
+                                        className={styles.gridTrigger}
+                                      >
+                                        {year.label}
+                                      </DatePicker.TableCellTrigger>
+                                    </DatePicker.TableCell>
+                                  ))}
+                                </DatePicker.TableRow>
+                              ))}
+                          </DatePicker.TableBody>
+                        </DatePicker.Table>
+                      ) : null
+                    }
                   </DatePicker.Context>
                 </DatePicker.View>
               </DatePicker.Content>

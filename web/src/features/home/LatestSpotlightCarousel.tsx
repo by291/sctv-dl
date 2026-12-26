@@ -1,5 +1,6 @@
 import { QueryClientContext, useQueries } from '@tanstack/react-query';
-import type { Programme, ProgrammeContent } from '@sctv/core';
+import type { UseQueryResult } from '@tanstack/react-query';
+import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
 import Autoplay from 'embla-carousel-autoplay';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -13,12 +14,43 @@ import { prefersReducedMotion } from '../../shared/motion.js';
 import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
 import { CoverImage } from '../../ui/CoverImage.js';
 import { Skeleton } from '../../ui/Skeleton.js';
-import { buildDateIndex, getLatestBroadcastDate } from '../dates/date-index.js';
+import { findLatestBroadcastDate } from '../dates/date-index.js';
 import styles from './LatestSpotlightCarousel.module.css';
 
 const MAX_FEATURED_PROGRAMMES = 4;
 const MAX_SIDE_CLIPS = 3;
 const AUTOPLAY_INTERVAL_MS = 6_500;
+
+interface CombinedDateResult {
+  latest: BroadcastDate | null;
+  isPending: boolean;
+}
+
+interface CombinedContentResult {
+  data: ProgrammeContent[] | undefined;
+  isPending: boolean;
+}
+
+// Module-level `useQueries` combiners remain referentially stable across
+// renders so TanStack Query structural sharing preserves the combined array
+// identity across Embla's 6.5s autoplay ticks instead of invalidating `useMemo`.
+function combineDateQueries(
+  results: readonly UseQueryResult<BroadcastDate[]>[],
+): CombinedDateResult[] {
+  return results.map((query) => ({
+    latest: query.data ? findLatestBroadcastDate(query.data) : null,
+    isPending: query.isPending,
+  }));
+}
+
+function combineContentQueries(
+  results: readonly UseQueryResult<ProgrammeContent[]>[],
+): CombinedContentResult[] {
+  return results.map((query) => ({
+    data: query.data,
+    isPending: query.isPending,
+  }));
+}
 
 /** Target payload emitted when jumping directly into a carousel video. */
 export interface CarouselPlayTarget {
@@ -93,35 +125,29 @@ function LatestSpotlightCarouselInner({
     [programmes, pinnedIds],
   );
 
-  const dateQueries = useQueries({
+  const dateResults = useQueries({
     queries: featuredProgrammes.map((programme) => ({
-      queryKey: programmeKeys.dates(programme.id, 0),
+      queryKey: programmeKeys.latestDates(programme.id, 1),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        programmeApi.getDates(programme.id, { signal }),
+        programmeApi.getDates(programme.id, { signal, limit: 1 }),
       staleTime: 60_000,
     })),
+    combine: combineDateQueries,
   });
 
-  const latestEditions = useMemo(
-    () =>
-      dateQueries.map((query) =>
-        query.data ? getLatestBroadcastDate(buildDateIndex(query.data)) : null,
-      ),
-    [dateQueries],
-  );
-
-  const contentQueries = useQueries({
+  const contentResults = useQueries({
     queries: featuredProgrammes.map((programme, index) => {
-      const latest = latestEditions[index] ?? null;
+      const latest = dateResults[index]?.latest ?? null;
 
       return {
-        queryKey: programmeKeys.contents(programme.id, latest?.id ?? null, 0),
+        queryKey: programmeKeys.contents(programme.id, latest?.id ?? null),
         enabled: Boolean(latest?.id),
         queryFn: ({ signal }: { signal: AbortSignal }) =>
           programmeApi.getContents(programme.id, latest!.id, { signal }),
         staleTime: 60_000,
       };
     }),
+    combine: combineContentQueries,
   });
 
   const slides = useMemo<ResolvedSlide[]>(() => {
@@ -129,21 +155,21 @@ function LatestSpotlightCarouselInner({
 
     for (let i = 0; i < featuredProgrammes.length; i += 1) {
       const programme = featuredProgrammes[i]!;
-      const dateQuery = dateQueries[i];
-      const contentQuery = contentQueries[i];
-      const latest = latestEditions[i] ?? null;
+      const dateResult = dateResults[i];
+      const contentResult = contentResults[i];
+      const latest = dateResult?.latest ?? null;
       const isSlideLoading =
-        Boolean(dateQuery?.isPending) ||
-        (Boolean(latest) && Boolean(contentQuery?.isPending));
+        Boolean(dateResult?.isPending) ||
+        (Boolean(latest) && Boolean(contentResult?.isPending));
 
-      if (latest && contentQuery?.data) {
-        const { lead, sideClips } = pickLeadAndSideClips(contentQuery.data);
+      if (latest && contentResult?.data) {
+        const { lead, sideClips } = pickLeadAndSideClips(contentResult.data);
         if (lead) {
           result.push({
             programme,
             dateId: latest.id,
             broadcastDate: latest.date,
-            totalCount: contentQuery.data.length,
+            totalCount: contentResult.data.length,
             lead,
             sideClips,
             loading: false,
@@ -174,7 +200,7 @@ function LatestSpotlightCarouselInner({
     }
 
     return result;
-  }, [featuredProgrammes, dateQueries, contentQueries, latestEditions]);
+  }, [featuredProgrammes, dateResults, contentResults]);
 
   const slideCount = slides.length;
   const canNavigate = slideCount > 1;
@@ -317,6 +343,8 @@ function LatestSpotlightCarouselInner({
                       src={backdropUrl}
                       alt=""
                       aria-hidden="true"
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className={styles.backdropImage}
                     />

@@ -119,7 +119,9 @@
   flex-shrink: 0;
 }
 
-/* Placed as a sibling to `.cardAction` so HTML stays valid without nested buttons. */
+/* Placed as a sibling to `.cardAction` so HTML stays valid without nested buttons.
+ * Uses a semi-opaque fill instead of `backdrop-filter` to avoid promoting a
+ * blurred backdrop layer on every hidden `opacity: 0` card button. */
 .pinButton {
   position: absolute;
   top: 8px;
@@ -131,11 +133,9 @@
   width: 30px;
   height: 30px;
   border-radius: var(--radius-pill);
-  background-color: rgba(15, 17, 24, 0.56);
+  background-color: rgba(15, 17, 24, 0.78);
   color: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   cursor: pointer;
   opacity: 0;
   transition:
@@ -152,7 +152,7 @@
 
 .pinButton:hover {
   transform: scale(1.08);
-  background-color: rgba(15, 17, 24, 0.8);
+  background-color: rgba(15, 17, 24, 0.92);
 }
 
 .pinButtonActive {

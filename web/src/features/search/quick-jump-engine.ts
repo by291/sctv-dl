@@ -127,6 +127,7 @@ function scoreAndRankProgrammes(
   programmes: readonly Programme[],
   pinnedSet: ReadonlySet<string>,
   limit: number,
+  scoreName: (name: string) => number = (name) => scoreTextMatch(keyword, name),
 ): Programme[] {
   const scored: Array<{ programme: Programme; score: number; order: number }> = [];
 
@@ -136,7 +137,7 @@ function scoreAndRankProgrammes(
       continue;
     }
 
-    const baseScore = scoreTextMatch(keyword, programme.name);
+    const baseScore = scoreName(programme.name);
     if (baseScore === 0) {
       continue;
     }
@@ -393,6 +394,21 @@ export function buildQuickJumpGroups(
   const groups: QuickJumpGroup[] = [];
   const seenContentIds = new Set<string>();
 
+  // Memoize programme-name scores per search call so up to 500 saved videos
+  // and 100 history entries sharing the same handful of programmes never
+  // re-score identical `programmeName` strings hundreds of times per keystroke.
+  const programmeNameScores = new Map<string, number>();
+  const scoreProgrammeName = (programmeName: string): number => {
+    const cached = programmeNameScores.get(programmeName);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const score = scoreTextMatch(keyword, programmeName);
+    programmeNameScores.set(programmeName, score);
+    return score;
+  };
+
   if (watchContext && watchContext.contents.length > 0) {
     const scoredClips: Array<{
       content: ProgrammeContent;
@@ -471,6 +487,7 @@ export function buildQuickJumpGroups(
     orderedProgrammes,
     pinnedSet,
     MAX_PROGRAMME_MATCHES,
+    scoreProgrammeName,
   );
   if (matchedProgrammes.length > 0) {
     groups.push({
@@ -501,7 +518,7 @@ export function buildQuickJumpGroups(
     }
 
     const titleScore = scoreTextMatch(keyword, entry.title);
-    const programmeScore = scoreTextMatch(keyword, entry.programmeName);
+    const programmeScore = scoreProgrammeName(entry.programmeName);
     const bestScore = Math.max(
       titleScore,
       programmeScore > 0 ? programmeScore - 10 : 0,
@@ -538,7 +555,7 @@ export function buildQuickJumpGroups(
     }
 
     const titleScore = scoreTextMatch(keyword, entry.title);
-    const programmeScore = scoreTextMatch(keyword, entry.programmeName);
+    const programmeScore = scoreProgrammeName(entry.programmeName);
     const bestScore = Math.max(titleScore, programmeScore > 0 ? programmeScore - 10 : 0);
 
     if (bestScore > 0) {

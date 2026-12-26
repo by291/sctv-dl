@@ -141,7 +141,9 @@ export function CoverImage({
         >
           <span
             className={styles.fallbackGlow}
-            style={{ background: palette.glow }}
+            style={{
+              background: `radial-gradient(circle, ${palette.glow} 0%, transparent 70%)`,
+            }}
             aria-hidden="true"
           />
           <span className={styles.fallbackRing} aria-hidden="true" />
