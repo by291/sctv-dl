@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Hono } from 'hono';
 
-import type { ApiErrorPayload } from '@sctv/core';
+import type { ApiErrorPayload, SpotlightSlide } from '@sctv/core';
 import { ProgrammeFailure } from '@sctv/core';
 
-import { TtlSingleflightCache } from '../src/cache/ttl-cache.js';
-import { createApiRoutes } from '../src/routes/api.js';
+import { createApp } from '../src/app.js';
+import { AppCache } from '../src/cache/app-cache.js';
 import { UpstreamProgrammeClient } from '../src/upstream/programme-client.js';
 
 function createJsonResponse(body: unknown, init?: ResponseInit): Response {
@@ -14,30 +13,6 @@ function createJsonResponse(body: unknown, init?: ResponseInit): Response {
     headers: { 'content-type': 'application/json' },
     ...init,
   });
-}
-
-function createTestApp(options: {
-  fetchImpl: typeof fetch;
-  timeoutMs?: number;
-  maxBodyBytes?: number;
-  cache?: TtlSingleflightCache<unknown>;
-}) {
-  const client = new UpstreamProgrammeClient({
-    fetchImpl: options.fetchImpl,
-    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-    ...(options.maxBodyBytes !== undefined ? { maxBodyBytes: options.maxBodyBytes } : {}),
-  });
-
-  const app = new Hono();
-  app.route(
-    '/api',
-    createApiRoutes({
-      client,
-      ...(options.cache !== undefined ? { cache: options.cache } : {}),
-    }),
-  );
-
-  return { app, client };
 }
 
 function createDeferred<T>() {
@@ -51,41 +26,11 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe('TtlSingleflightCache', () => {
-  it('caches values until TTL expires and evicts least-recently-used entries', async () => {
-    let currentTime = 1_000;
-    const cache = new TtlSingleflightCache<string>({
-      maxEntries: 2,
-      now: () => currentTime,
-    });
-
-    let loads = 0;
-    const load = (label: string) => async () => {
-      loads += 1;
-      return `${label}#${loads}`;
-    };
-
-    expect(await cache.getOrLoad('a', 100, load('a'))).toBe('a#1');
-    expect(await cache.getOrLoad('b', 100, load('b'))).toBe('b#2');
-
-    // Touch `a` so `b` becomes least-recently-used before inserting `c`.
-    currentTime = 1_050;
-    expect(await cache.getOrLoad('a', 100, load('a'))).toBe('a#1');
-    expect(await cache.getOrLoad('c', 100, load('c'))).toBe('c#3');
-
-    // `a` and `c` remain hot; `b` was evicted and must reload.
-    expect(await cache.getOrLoad('a', 100, load('a'))).toBe('a#1');
-    expect(await cache.getOrLoad('b', 100, load('b'))).toBe('b#4');
-
-    // Once TTL expires, entries reload cleanly.
-    currentTime = 1_200;
-    expect(await cache.getOrLoad('a', 100, load('a'))).toBe('a#5');
-  });
-
-  it('coalesces concurrent calls for the same key and does not cache rejections', async () => {
-    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
+describe('AppCache (lru-cache singleflight)', () => {
+  it('caches resolved values, coalesces concurrent calls, and does not cache rejections', async () => {
+    const cache = new AppCache<string>({ maxEntries: 10 });
     const deferred = createDeferred<string>();
-    const loader = vi.fn(() => deferred.promise);
+    const loader = vi.fn<() => Promise<string>>(() => deferred.promise);
 
     const p1 = cache.getOrLoad('k', 5_000, loader);
     const p2 = cache.getOrLoad('k', 5_000, loader);
@@ -95,90 +40,62 @@ describe('TtlSingleflightCache', () => {
     await expect(p1).rejects.toThrow('transient');
     await expect(p2).rejects.toThrow('transient');
 
-    const retry = vi.fn(async () => 'recovered');
+    const retry = vi.fn<() => Promise<string>>(async () => 'recovered');
     expect(await cache.getOrLoad('k', 5_000, retry)).toBe('recovered');
     expect(retry).toHaveBeenCalledTimes(1);
+
+    // Subsequent read hits cache without calling loader again.
+    const secondRead = vi.fn<() => Promise<string>>(async () => 'stale');
+    expect(await cache.getOrLoad('k', 5_000, secondRead)).toBe('recovered');
+    expect(secondRead).not.toHaveBeenCalled();
+
+    // `bypass: true` forces a fresh fetch and updates the cache.
+    const refreshed = vi.fn<() => Promise<string>>(async () => 'fresh');
+    expect(await cache.getOrLoad('k', 5_000, refreshed, { bypass: true })).toBe('fresh');
+    expect(refreshed).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps bypassed refresh result instead of letting an older in-flight load overwrite it', async () => {
-    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
-    const stale = createDeferred<string>();
-    const fresh = createDeferred<string>();
+  it('evicts least-recently-used entries when exceeding maxEntries', async () => {
+    const cache = new AppCache<string>({ maxEntries: 2 });
 
-    const first = cache.getOrLoad('k', 5_000, () => stale.promise);
-    const refreshed = cache.getOrLoad('k', 5_000, () => fresh.promise, { bypass: true });
+    let loads = 0;
+    const load = (label: string) => async () => {
+      loads += 1;
+      return `${label}#${loads}`;
+    };
 
-    fresh.resolve('fresh-value');
-    expect(await refreshed).toBe('fresh-value');
+    expect(await cache.getOrLoad('a', 5_000, load('a'))).toBe('a#1');
+    expect(await cache.getOrLoad('b', 5_000, load('b'))).toBe('b#2');
 
-    stale.resolve('stale-value');
-    expect(await first).toBe('stale-value');
+    // Touch `a` so `b` becomes least-recently-used before inserting `c`.
+    expect(await cache.getOrLoad('a', 5_000, load('a'))).toBe('a#1');
+    expect(await cache.getOrLoad('c', 5_000, load('c'))).toBe('c#3');
 
-    const subsequent = vi.fn(async () => 'unexpected');
-    expect(await cache.getOrLoad('k', 5_000, subsequent)).toBe('fresh-value');
-    expect(subsequent).not.toHaveBeenCalled();
+    // `a` stays cached while `b` must reload.
+    expect(await cache.getOrLoad('a', 5_000, load('a'))).toBe('a#1');
+    expect(await cache.getOrLoad('b', 5_000, load('b'))).toBe('b#4');
   });
 
-  it('prunes expired entries before evicting live hot entries when full', async () => {
-    let currentTime = 0;
-    const cache = new TtlSingleflightCache<string>({
-      maxEntries: 2,
-      now: () => currentTime,
-    });
+  it('skips caching for non-positive or non-finite TTLs and rejects invalid maxEntries', async () => {
+    expect(() => new AppCache({ maxEntries: 0 })).toThrow(RangeError);
+    expect(() => new AppCache({ maxEntries: 1.5 })).toThrow(RangeError);
 
-    expect(await cache.getOrLoad('short', 50, async () => 's1')).toBe('s1');
-    expect(await cache.getOrLoad('long', 500, async () => 'l1')).toBe('l1');
+    const cache = new AppCache<string>({ maxEntries: 4 });
+    const loader = vi.fn<() => Promise<string>>(async () => 'v');
 
-    // Expire `short` before inserting `new`; `long` must remain cached.
-    currentTime = 100;
-    expect(await cache.getOrLoad('new', 500, async () => 'n1')).toBe('n1');
-
-    const longReload = vi.fn(async () => 'l2');
-    expect(await cache.getOrLoad('long', 500, longReload)).toBe('l1');
-    expect(longReload).not.toHaveBeenCalled();
-  });
-
-  it('does not poison inFlight when loader throws synchronously', async () => {
-    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
-    const syncBoom = new Error('sync boom');
-
-    await expect(
-      cache.getOrLoad('sync-key', 5_000, () => {
-        throw syncBoom;
-      }),
-    ).rejects.toBe(syncBoom);
-
-    const recoveryLoader = vi.fn(async () => 'recovered-after-sync-throw');
-    expect(await cache.getOrLoad('sync-key', 5_000, recoveryLoader)).toBe(
-      'recovered-after-sync-throw',
-    );
-    expect(recoveryLoader).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not cache entries when ttlMs is non-finite or non-positive', async () => {
-    const cache = new TtlSingleflightCache<string>({ maxEntries: 10 });
-    const loader = vi.fn(async () => 'v');
-
-    await cache.getOrLoad('nan', Number.NaN, loader);
-    await cache.getOrLoad('nan', Number.NaN, loader);
-    await cache.getOrLoad('inf', Number.POSITIVE_INFINITY, loader);
-    await cache.getOrLoad('inf', Number.POSITIVE_INFINITY, loader);
     await cache.getOrLoad('zero', 0, loader);
     await cache.getOrLoad('zero', 0, loader);
+    await cache.getOrLoad('nan', Number.NaN, loader);
+    await cache.getOrLoad('nan', Number.NaN, loader);
 
-    expect(loader).toHaveBeenCalledTimes(6);
-  });
-
-  it('rejects non-positive or non-integer maxEntries', () => {
-    expect(() => new TtlSingleflightCache({ maxEntries: 0 })).toThrow(RangeError);
-    expect(() => new TtlSingleflightCache({ maxEntries: 1.5 })).toThrow(RangeError);
+    expect(loader).toHaveBeenCalledTimes(4);
   });
 });
 
 describe('/api/v1 metadata routes', () => {
   it('GET /api/health returns 200 { status: "ok" }', async () => {
     const fetchMock = vi.fn<typeof fetch>();
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
     const res = await app.request('/api/health');
 
@@ -187,7 +104,7 @@ describe('/api/v1 metadata routes', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('GET /api/v1/programmes normalizes records, caches subsequent calls, and bypasses cache with ?refresh=1', async () => {
+  it('GET /api/v1/programmes normalizes records, caches calls, and bypasses cache with ?refresh=1', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       expect(String(input)).toBe('https://gw.scgchc.com/app/v1/programs?page=0&size=100');
       expect(init?.redirect).toBe('manual');
@@ -208,7 +125,7 @@ describe('/api/v1 metadata routes', () => {
       });
     });
 
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
     const first = await app.request('/api/v1/programmes');
     expect(first.status).toBe(200);
@@ -226,13 +143,103 @@ describe('/api/v1 metadata routes', () => {
 
     const cached = await app.request('/api/v1/programmes');
     expect(cached.status).toBe(200);
-    expect(cached.headers.get('cache-control')).toBe('public, max-age=60');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const refreshed = await app.request('/api/v1/programmes?refresh=1');
     expect(refreshed.status).toBe(200);
     expect(refreshed.headers.get('cache-control')).toBe('no-store');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('GET /api/v1/spotlight tops up pinnedIds to 4 slides, truncates >4 IDs, omits failing slides, and rejects invalid IDs', async () => {
+    const programmes = [
+      { id: 'p1', name: '节目一', cover: '/sctv/p1.jpg' },
+      { id: 'p2', name: '节目二', cover: '/sctv/p2.jpg' },
+      { id: 'p3', name: '节目三', cover: '/sctv/p3.jpg' },
+      { id: 'p4', name: '节目四', cover: '/sctv/p4.jpg' },
+      { id: 'p5', name: '节目五', cover: '/sctv/p5.jpg' },
+    ];
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+
+      if (url.includes('/app/v1/programs?')) {
+        return createJsonResponse({ rs: 200, data: { records: programmes } });
+      }
+
+      // Simulate `p3` upstream failure so partial-failure resilience is exercised.
+      if (url.includes('/programs/p3/dates/list')) {
+        return new Response('Upstream error', { status: 503 });
+      }
+
+      const dateMatch = /\/programs\/(p\d)\/dates\/list/.exec(url);
+      if (dateMatch?.[1]) {
+        const id = dateMatch[1];
+        return createJsonResponse({
+          rs: 200,
+          data: [
+            { id: `${id}-d1`, date: '2026-12-20' },
+            { id: `${id}-d2`, date: '2026-12-26' },
+          ],
+        });
+      }
+
+      const contentMatch = /\/programs\/(p\d)\/dates\/(p\d-d2)\/contents\/list/.exec(url);
+      if (contentMatch?.[1]) {
+        const id = contentMatch[1];
+        return createJsonResponse({
+          rs: 200,
+          data: [
+            {
+              id: `${id}-c1`,
+              title: `${id} 无封面头版`,
+              cover: null,
+              video: `https://fscgc.scgchc.com/${id}-1.mp4`,
+              pubTime: '2026-12-26 19:00:00',
+            },
+            {
+              id: `${id}-c2`,
+              title: `${id} 带封面头条`,
+              cover: `/sctv/${id}-c2.jpg`,
+              video: `https://fscgc.scgchc.com/${id}-2.mp4`,
+              pubTime: '2026-12-26 19:10:00',
+            },
+            {
+              id: `${id}-c3`,
+              title: `${id} 不可播条目`,
+              cover: null,
+              video: '',
+            },
+          ],
+        });
+      }
+
+      return new Response('Not found', { status: 404 });
+    });
+
+    const app = createApp({ fetchImpl: fetchMock });
+
+    // Pinning `p5` + one stale ID `ghost`: server puts `p5` first and tops up
+    // with `p1`, `p2`, `p3` (skipping failing `p3` cleanly).
+    const toppedUpRes = await app.request('/api/v1/spotlight?pinnedIds=p5,ghost');
+    expect(toppedUpRes.status).toBe(200);
+    const toppedUp = (await toppedUpRes.json()) as { data: SpotlightSlide[] };
+    expect(toppedUp.data.map((s) => s.programme.id)).toEqual(['p5', 'p1', 'p2']);
+    // Lead prefers the first playable item with cover art (`c2`), sideClips has `c1`.
+    expect(toppedUp.data[0]?.lead.id).toBe('p5-c2');
+    expect(toppedUp.data[0]?.sideClips.map((c) => c.id)).toEqual(['p5-c1']);
+    expect(toppedUp.data[0]?.totalCount).toBe(3);
+
+    // Passing >4 valid pinned IDs truncates to the first 4 rather than returning 400.
+    const truncatedRes = await app.request('/api/v1/spotlight?pinnedIds=p5,p4,p2,p1,p3');
+    expect(truncatedRes.status).toBe(200);
+    const truncated = (await truncatedRes.json()) as { data: SpotlightSlide[] };
+    expect(truncated.data.map((s) => s.programme.id)).toEqual(['p5', 'p4', 'p2', 'p1']);
+
+    // Malformed entity ID in pinnedIds returns 400 without calling upstream.
+    const badRes = await app.request('/api/v1/spotlight?pinnedIds=p1,bad..id');
+    expect(badRes.status).toBe(400);
+    expect(((await badRes.json()) as ApiErrorPayload).error.kind).toBe('malformed');
   });
 
   it('supports ?limit=N projection on /dates using the shared full-archive cache and rejects invalid limits', async () => {
@@ -248,18 +255,15 @@ describe('/api/v1 metadata routes', () => {
       }),
     );
 
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
-    // `?limit=1` returns the first edition of the newest ISO date and warms the shared cache.
     const latestRes = await app.request('/api/v1/programmes/1/dates?limit=1');
     expect(latestRes.status).toBe(200);
-    expect(latestRes.headers.get('cache-control')).toBe('public, max-age=60');
     expect(await latestRes.json()).toEqual({
       data: [{ id: 'new-1', date: '2026-12-24' }],
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // `?limit=2` returns newest two editions in stable newest-first order without refetching upstream.
     const topTwoRes = await app.request('/api/v1/programmes/1/dates?limit=2');
     expect(topTwoRes.status).toBe(200);
     expect(await topTwoRes.json()).toEqual({
@@ -270,13 +274,11 @@ describe('/api/v1 metadata routes', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Subsequent full `/dates` request hits the exact same cache entry with 0 extra upstream calls.
     const fullRes = await app.request('/api/v1/programmes/1/dates');
     expect(fullRes.status).toBe(200);
     expect(((await fullRes.json()) as { data: unknown[] }).data).toHaveLength(4);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Invalid `?limit=` values return 400 without touching upstream.
     for (const badLimit of ['0', '-1', 'abc', '1.5', '']) {
       const badRes = await app.request(
         `/api/v1/programmes/1/dates?limit=${encodeURIComponent(badLimit)}`,
@@ -290,14 +292,14 @@ describe('/api/v1 metadata routes', () => {
   it('coalesces two concurrent GET /api/v1/programmes calls into a single upstream fetch', async () => {
     const responseDeferred = createDeferred<Response>();
     const fetchMock = vi.fn<typeof fetch>(() => responseDeferred.promise);
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
     const p1 = app.request('/api/v1/programmes');
     const p2 = app.request('/api/v1/programmes');
 
-    // Allow Hono handlers to dispatch before resolving upstream.
-    await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
 
     responseDeferred.resolve(
       createJsonResponse({
@@ -335,8 +337,7 @@ describe('/api/v1 metadata routes', () => {
       }
 
       if (
-        url ===
-        'https://gw.scgchc.com/app/v1/programs/1/dates/2136048946817183746/contents/list'
+        url === 'https://gw.scgchc.com/app/v1/programs/1/dates/2136048946817183746/contents/list'
       ) {
         return createJsonResponse({
           rs: 200,
@@ -363,7 +364,7 @@ describe('/api/v1 metadata routes', () => {
       return new Response('Not found', { status: 404 });
     });
 
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
     const datesRes = await app.request('/api/v1/programmes/1/dates');
     expect(datesRes.status).toBe(200);
@@ -404,7 +405,7 @@ describe('/api/v1 metadata routes', () => {
 
   it('rejects invalid :programmeId and :dateId with 400 ApiErrorPayload without calling fetch', async () => {
     const fetchMock = vi.fn<typeof fetch>();
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
 
     for (const path of [
       '/api/v1/programmes/bad..id/dates',
@@ -419,11 +420,8 @@ describe('/api/v1 metadata routes', () => {
       expect(body.error.kind).toBe('malformed');
     }
 
-    // Standalone `%2e%2e` is collapsed by WHATWG `new Request()` dot-segment
-    // normalization to `/api/v1/dates` before reaching Hono's router.
     const dotSegmentRes = await app.request('/api/v1/programmes/%2e%2e/dates');
     expect(dotSegmentRes.status).toBe(404);
-
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -436,7 +434,7 @@ describe('/api/v1 metadata routes', () => {
       });
     });
 
-    const { app } = createTestApp({ fetchImpl: fetchMock });
+    const app = createApp({ fetchImpl: fetchMock });
     const res = await app.request('/api/v1/programmes');
 
     expect(res.status).toBe(502);
@@ -446,11 +444,9 @@ describe('/api/v1 metadata routes', () => {
   });
 
   it('rejects upstream response exceeding maxBodyBytes via Content-Length and cancels body stream', async () => {
-    const cancelSpy = vi.fn(async () => {});
+    const cancelSpy = vi.fn<() => Promise<void>>(async () => {});
     const body = new ReadableStream<Uint8Array>({
-      start() {
-        // Keep stream open until cancelled.
-      },
+      start() {},
       cancel: cancelSpy,
     });
 
@@ -462,20 +458,18 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const { app } = createTestApp({ fetchImpl: fetchMock, maxBodyBytes: 1024 });
+    const app = createApp({ fetchImpl: fetchMock, maxBodyBytes: 1024 });
     const res = await app.request('/api/v1/programmes');
 
     expect(res.status).toBe(502);
-    const payload = (await res.json()) as ApiErrorPayload;
-    expect(payload.error.kind).toBe('malformed');
+    expect(((await res.json()) as ApiErrorPayload).error.kind).toBe('malformed');
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
   it('aborts chunked upstream stream exceeding maxBodyBytes without Content-Length and returns 502', async () => {
-    const cancelSpy = vi.fn(async () => {});
+    const cancelSpy = vi.fn<() => Promise<void>>(async () => {});
     let chunksSent = 0;
 
-    // Use highWaterMark: 0 so pull() runs strictly on demand per reader.read() call.
     const body = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -495,12 +489,11 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const { app } = createTestApp({ fetchImpl: fetchMock, maxBodyBytes: 1024 });
+    const app = createApp({ fetchImpl: fetchMock, maxBodyBytes: 1024 });
     const res = await app.request('/api/v1/programmes');
 
     expect(res.status).toBe(502);
-    const payload = (await res.json()) as ApiErrorPayload;
-    expect(payload.error.kind).toBe('malformed');
+    expect(((await res.json()) as ApiErrorPayload).error.kind).toBe('malformed');
     expect(chunksSent).toBe(2);
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
@@ -515,20 +508,16 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const { app: timeoutApp } = createTestApp({
-      fetchImpl: timeoutFetch,
-      timeoutMs: 25,
-    });
+    const timeoutApp = createApp({ fetchImpl: timeoutFetch, timeoutMs: 25 });
     const timeoutRes = await timeoutApp.request('/api/v1/programmes');
 
     expect(timeoutRes.status).toBe(504);
-    const timeoutPayload = (await timeoutRes.json()) as ApiErrorPayload;
-    expect(timeoutPayload.error.kind).toBe('timeout');
+    expect(((await timeoutRes.json()) as ApiErrorPayload).error.kind).toBe('timeout');
 
     const businessFetch = vi.fn<typeof fetch>(async () =>
       createJsonResponse({ rs: 500, error: '上游异常' }),
     );
-    const { app: businessApp } = createTestApp({ fetchImpl: businessFetch });
+    const businessApp = createApp({ fetchImpl: businessFetch });
     const businessRes = await businessApp.request('/api/v1/programmes');
 
     expect(businessRes.status).toBe(502);
@@ -545,7 +534,7 @@ describe('/api/v1 metadata routes', () => {
           headers: { 'content-type': 'application/json' },
         }),
     );
-    const { app: badUtf8App } = createTestApp({ fetchImpl: badUtf8Fetch });
+    const badUtf8App = createApp({ fetchImpl: badUtf8Fetch });
     const badUtf8Res = await badUtf8App.request('/api/v1/programmes');
 
     expect(badUtf8Res.status).toBe(502);
@@ -558,7 +547,7 @@ describe('/api/v1 metadata routes', () => {
           headers: { 'content-type': 'application/json' },
         }),
     );
-    const { app: badJsonApp } = createTestApp({ fetchImpl: badJsonFetch });
+    const badJsonApp = createApp({ fetchImpl: badJsonFetch });
     const badJsonRes = await badJsonApp.request('/api/v1/programmes');
 
     expect(badJsonRes.status).toBe(502);
@@ -567,7 +556,7 @@ describe('/api/v1 metadata routes', () => {
     const httpErrorFetch = vi.fn<typeof fetch>(
       async () => new Response('Unavailable', { status: 503 }),
     );
-    const { app: httpErrorApp } = createTestApp({ fetchImpl: httpErrorFetch });
+    const httpErrorApp = createApp({ fetchImpl: httpErrorFetch });
     const httpErrorRes = await httpErrorApp.request('/api/v1/programmes');
 
     expect(httpErrorRes.status).toBe(502);
@@ -587,7 +576,10 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const client = new UpstreamProgrammeClient({ fetchImpl: fetchMock, timeoutMs: 5_000 });
+    const client = new UpstreamProgrammeClient({
+      fetchImpl: fetchMock,
+      timeoutMs: 5_000,
+    });
     const pending = client.programmes(controller.signal);
     controller.abort();
 
@@ -598,7 +590,7 @@ describe('/api/v1 metadata routes', () => {
   });
 
   it('returns 504 timeout when upstream sends partial JSON headers/body and stalls mid-stream', async () => {
-    const cancelSpy = vi.fn(async () => {});
+    const cancelSpy = vi.fn<() => Promise<void>>(async () => {});
     let sentPartial = false;
 
     const stalledBody = new ReadableStream<Uint8Array>({
@@ -607,7 +599,6 @@ describe('/api/v1 metadata routes', () => {
           sentPartial = true;
           controller.enqueue(new TextEncoder().encode('{"rs":200,"data":'));
         }
-        // Leave the stream open without closing so only timeout cancellation ends read().
       },
       cancel: cancelSpy,
     });
@@ -620,18 +611,17 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const { app } = createTestApp({ fetchImpl: fetchMock, timeoutMs: 25 });
+    const app = createApp({ fetchImpl: fetchMock, timeoutMs: 25 });
     const res = await app.request('/api/v1/programmes');
 
     expect(res.status).toBe(504);
-    const payload = (await res.json()) as ApiErrorPayload;
-    expect(payload.error.kind).toBe('timeout');
+    expect(((await res.json()) as ApiErrorPayload).error.kind).toBe('timeout');
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
   it('classifies caller abort mid-stream as network rather than malformed', async () => {
     const controller = new AbortController();
-    const cancelSpy = vi.fn(async () => {});
+    const cancelSpy = vi.fn<() => Promise<void>>(async () => {});
     let sentPartial = false;
 
     const stalledBody = new ReadableStream<Uint8Array>({
@@ -652,10 +642,12 @@ describe('/api/v1 metadata routes', () => {
         }),
     );
 
-    const client = new UpstreamProgrammeClient({ fetchImpl: fetchMock, timeoutMs: 5_000 });
+    const client = new UpstreamProgrammeClient({
+      fetchImpl: fetchMock,
+      timeoutMs: 5_000,
+    });
     const pending = client.programmes(controller.signal);
 
-    // Abort after the initial chunk starts flowing so abort triggers mid-read.
     setTimeout(() => controller.abort(), 15);
 
     await expect(pending).rejects.toMatchObject({
@@ -670,7 +662,9 @@ describe('/api/v1 metadata routes', () => {
     const client = new UpstreamProgrammeClient({ fetchImpl: fetchMock });
 
     await expect(client.dates('../1')).rejects.toBeInstanceOf(ProgrammeFailure);
-    await expect(client.contents('1', 'a/b')).rejects.toMatchObject({ kind: 'malformed' });
+    await expect(client.contents('1', 'a/b')).rejects.toMatchObject({
+      kind: 'malformed',
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

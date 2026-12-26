@@ -20,10 +20,7 @@ function createTempStaticDir(): string {
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>SCTV</title>');
   writeFileSync(join(dir, 'app.js'), 'console.log("ok");');
-  writeFileSync(
-    join(dir, 'assets', 'bundle-hash123.js'),
-    `console.log("${'x'.repeat(2048)}");`,
-  );
+  writeFileSync(join(dir, 'assets', 'bundle-hash123.js'), `console.log("${'x'.repeat(2048)}");`);
   return dir;
 }
 
@@ -82,18 +79,15 @@ describe('GET/HEAD /media/video', () => {
     });
 
     const app = createApp({ fetchImpl });
-    const res = await app.request(
-      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
-      {
-        headers: {
-          Range: 'bytes=0-1023',
-          'If-Range': '"v1"',
-          Cookie: 'session=client-cookie',
-          Authorization: 'Bearer secret-token',
-          Referer: 'https://evil.example/',
-        },
+    const res = await app.request(`/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`, {
+      headers: {
+        Range: 'bytes=0-1023',
+        'If-Range': '"v1"',
+        Cookie: 'session=client-cookie',
+        Authorization: 'Bearer secret-token',
+        Referer: 'https://evil.example/',
       },
-    );
+    });
 
     expect(res.status).toBe(206);
     expect(res.headers.get('content-type')).toBe('video/mp4');
@@ -148,9 +142,7 @@ describe('GET/HEAD /media/video', () => {
     expect(res.headers.get('content-length')).toBe('2048');
     expect(res.headers.get('accept-ranges')).toBe('bytes');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('content-disposition')).toBe(
-      "attachment; filename=\"ep1.mp4\"; filename*=UTF-8''ep1.mp4",
-    );
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename=ep1.mp4');
     expect(await res.text()).toBe('');
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -172,17 +164,17 @@ describe('GET/HEAD /media/video', () => {
 
     expect(cjkRes.status).toBe(200);
     expect(cjkRes.headers.get('content-disposition')).toBe(
-      `attachment; filename="2026-12-24_video.mp4"; filename*=UTF-8''2026-12-24_%E5%9B%9B%E5%B7%9D%E6%96%B0%E9%97%BB%E8%81%94%E6%92%AD.mp4`,
+      `attachment; filename=2026-12-24_video.mp4; filename*=UTF-8''2026-12-24_%E5%9B%9B%E5%B7%9D%E6%96%B0%E9%97%BB%E8%81%94%E6%92%AD.mp4`,
     );
 
-    // Confirm RFC 5987 escapes `'`, `(`, `)`, while sanitizeVideoFilename strips `*` and `/`.
+    // Confirm RFC 6266 / 5987 escapes `'`, `(`, `)` via content-disposition while sanitizeVideoFilename strips `*` and `/`.
     const specialRes = await app.request(
       `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}&download=1&filename=${encodeURIComponent("ep'(1)*bad/name.mp4")}`,
     );
 
     expect(specialRes.status).toBe(200);
     expect(specialRes.headers.get('content-disposition')).toBe(
-      `attachment; filename="ep1badname.mp4"; filename*=UTF-8''ep%27%281%29badname.mp4`,
+      `attachment; filename=ep1badname.mp4; filename*=UTF-8''ep%27%281%29badname.mp4`,
     );
 
     // Empty/whitespace filename falls back to video.mp4 without duplicating .mp4.
@@ -191,9 +183,7 @@ describe('GET/HEAD /media/video', () => {
     );
 
     expect(fallbackRes.status).toBe(200);
-    expect(fallbackRes.headers.get('content-disposition')).toBe(
-      `attachment; filename="video.mp4"; filename*=UTF-8''video.mp4`,
-    );
+    expect(fallbackRes.headers.get('content-disposition')).toBe('attachment; filename=video.mp4');
 
     // Trailing whitespace after `.mp4` is trimmed before stripping the extension.
     const trailingSpaceRes = await app.request(
@@ -202,7 +192,7 @@ describe('GET/HEAD /media/video', () => {
 
     expect(trailingSpaceRes.status).toBe(200);
     expect(trailingSpaceRes.headers.get('content-disposition')).toBe(
-      `attachment; filename="2026-12-24_video.mp4"; filename*=UTF-8''2026-12-24_%E6%A0%87%E9%A2%98.mp4`,
+      `attachment; filename=2026-12-24_video.mp4; filename*=UTF-8''2026-12-24_%E6%A0%87%E9%A2%98.mp4`,
     );
 
     // Non-ISO prefix before `_` must not be parsed as a broadcast date prefix.
@@ -212,7 +202,7 @@ describe('GET/HEAD /media/video', () => {
 
     expect(nonIsoPrefixRes.status).toBe(200);
     expect(nonIsoPrefixRes.headers.get('content-disposition')).toBe(
-      `attachment; filename="ep_.mp4"; filename*=UTF-8''ep_%E6%A0%87%E9%A2%98.mp4`,
+      `attachment; filename=ep_.mp4; filename*=UTF-8''ep_%E6%A0%87%E9%A2%98.mp4`,
     );
   });
 
@@ -257,16 +247,13 @@ describe('GET/HEAD /media/video', () => {
       });
 
       const app = createApp({ fetchImpl });
-      const res = await app.request(
-        `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
-      );
+      const res = await app.request(`/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`);
 
       expect(res.status, `upstream ${testCase.upstreamStatus}`).toBe(testCase.expectedStatus);
       expect(res.headers.get('location')).toBeNull();
-
-      if (testCase.upstreamStatus === 416) {
-        expect(res.headers.get('content-range')).toBe('bytes */1024');
-      }
+      expect(res.headers.get('content-range')).toBe(
+        testCase.upstreamStatus === 416 ? 'bytes */1024' : null,
+      );
 
       const body = (await res.json()) as ApiErrorPayload;
       expect(body.error.kind).toBe('http');
@@ -306,9 +293,7 @@ describe('GET/HEAD /media/video', () => {
     });
 
     const app = createApp({ fetchImpl });
-    const res = await app.request(
-      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
-    );
+    const res = await app.request(`/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`);
 
     expect(res.status).toBe(200);
     expect(res.body).not.toBeNull();
@@ -413,9 +398,7 @@ describe('GET/HEAD /media/video', () => {
       `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
     );
     expect(streamRes.status).toBe(200);
-    expect(Array.from(new Uint8Array(await streamRes.arrayBuffer()))).toEqual([
-      1, 2, 3, 4,
-    ]);
+    expect(Array.from(new Uint8Array(await streamRes.arrayBuffer()))).toEqual([1, 2, 3, 4]);
   });
 });
 
@@ -431,10 +414,10 @@ describe('createApp static SPA serving', () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.includes('/app/v1/programs')) {
-        return new Response(
-          JSON.stringify({ rs: 200, data: { records: largeProgrammes } }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
+        return new Response(JSON.stringify({ rs: 200, data: { records: largeProgrammes } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
 
       return new Response(new Uint8Array(2048).fill(0x41), {
@@ -477,9 +460,7 @@ describe('createApp static SPA serving', () => {
       headers: { 'Accept-Encoding': 'gzip' },
     });
     expect(hashedAssetRes.status).toBe(200);
-    expect(hashedAssetRes.headers.get('cache-control')).toBe(
-      'public, max-age=31536000, immutable',
-    );
+    expect(hashedAssetRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(hashedAssetRes.headers.get('content-encoding')).toBe('gzip');
 
     // `index.html` (direct and SPA fallback) gets `no-cache`.

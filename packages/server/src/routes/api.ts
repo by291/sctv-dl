@@ -1,182 +1,150 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import { z } from 'zod';
 
 import {
+  ENTITY_ID_PATTERN,
   ProgrammeFailure,
+  findLatestBroadcastDate,
+  selectLatestBroadcastDates,
   toApiErrorPayload,
-  validateEntityId,
 } from '@sctv/core';
-import type { BroadcastDate } from '@sctv/core';
+import type { BroadcastDate, Programme, ProgrammeContent, SpotlightSlide } from '@sctv/core';
 
-import { TtlSingleflightCache } from '../cache/ttl-cache.js';
+import { AppCache } from '../cache/app-cache.js';
 import type { UpstreamProgrammeClient } from '../upstream/programme-client.js';
+import { zodValidator } from './validation.js';
 
 const DEFAULT_CACHE_MAX_ENTRIES = 512;
 const PROGRAMMES_TTL_MS = 5 * 60 * 1000;
 const DATES_TTL_MS = 2 * 60 * 1000;
 const CONTENTS_TTL_MS = 1 * 60 * 1000;
+const MAX_SPOTLIGHT_SLIDES = 4;
+const MAX_SPOTLIGHT_SIDE_CLIPS = 3;
+
 const API_CACHE_CONTROL_PUBLIC = 'public, max-age=60';
 const API_CACHE_CONTROL_NO_STORE = 'no-store';
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const entityIdSchema = z.string().regex(ENTITY_ID_PATTERN);
+
+const programmeParamSchema = z.object({
+  programmeId: entityIdSchema,
+});
+
+const contentsParamSchema = z.object({
+  programmeId: entityIdSchema,
+  dateId: entityIdSchema,
+});
+
+const refreshQuerySchema = z.object({
+  refresh: z.string().optional(),
+});
+
+const datesQuerySchema = z.object({
+  refresh: z.string().optional(),
+  limit: z
+    .string()
+    .refine((value) => {
+      if (!POSITIVE_INTEGER_PATTERN.test(value)) {
+        return false;
+      }
+
+      const parsed = Number(value);
+      return Number.isSafeInteger(parsed) && parsed > 0;
+    })
+    .transform((value) => Number(value))
+    .optional(),
+});
+
+const spotlightQuerySchema = z.object({
+  refresh: z.string().optional(),
+  pinnedIds: z
+    .string()
+    .transform((raw) =>
+      raw
+        .split(',')
+        .map((token) => token.trim())
+        .filter((token) => token.length > 0),
+    )
+    .refine((ids) => ids.every((id) => ENTITY_ID_PATTERN.test(id)))
+    .transform((ids) => Array.from(new Set(ids)).slice(0, MAX_SPOTLIGHT_SLIDES))
+    .optional(),
+});
 
 /**
  * Dependencies injected into {@link createApiRoutes}.
  */
 export interface ApiRoutesDependencies {
   client: UpstreamProgrammeClient;
-  cache?: TtlSingleflightCache<unknown>;
+  cache?: AppCache | undefined;
 }
 
-/**
- * Returns true when the caller explicitly requested a fresh upstream fetch (`?refresh=1`).
- */
-function shouldBypassCache(c: Context): boolean {
-  return c.req.query('refresh') === '1';
-}
-
-/**
- * Applies browser/proxy `Cache-Control` headers for successful `/api/v1/*` GET
- * responses while preventing forced `?refresh=1` responses from being stored.
- */
 function setApiCacheControl(c: Context, bypass: boolean): void {
-  c.header(
-    'Cache-Control',
-    bypass ? API_CACHE_CONTROL_NO_STORE : API_CACHE_CONTROL_PUBLIC,
-  );
+  c.header('Cache-Control', bypass ? API_CACHE_CONTROL_NO_STORE : API_CACHE_CONTROL_PUBLIC);
 }
 
 /**
- * Validates optional `?limit=<positive int>` query parameters used to project
- * large archive lists (such as the 3,400+ row broadcast date list).
+ * Selects up to 4 target programmes for the Home spotlight carousel:
+ * requested valid `pinnedIds` present in the catalogue come first in order,
+ * always topped up from remaining catalogue programmes so Home can fetch
+ * `/programmes` and `/spotlight` in parallel without waterfalls.
  */
-function parseOptionalLimitParam(
-  c: Context,
-): { ok: true; value: number | undefined } | { ok: false; response: Response } {
-  const rawLimit = c.req.query('limit');
-  if (rawLimit === undefined) {
-    return { ok: true, value: undefined };
-  }
+function selectSpotlightProgrammes(
+  programmes: readonly Programme[],
+  pinnedIds: readonly string[],
+): Programme[] {
+  const byId = new Map(programmes.map((item) => [item.id, item]));
+  const selected: Programme[] = [];
+  const seen = new Set<string>();
 
-  if (!POSITIVE_INTEGER_PATTERN.test(rawLimit)) {
-    return {
-      ok: false,
-      response: c.json(
-        toApiErrorPayload(
-          new ProgrammeFailure('malformed', '无效的条数限制参数'),
-        ),
-        400,
-      ),
-    };
-  }
+  for (const id of pinnedIds) {
+    const match = byId.get(id);
 
-  const parsed = Number(rawLimit);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    return {
-      ok: false,
-      response: c.json(
-        toApiErrorPayload(
-          new ProgrammeFailure('malformed', '无效的条数限制参数'),
-        ),
-        400,
-      ),
-    };
-  }
-
-  return { ok: true, value: parsed };
-}
-
-/**
- * Projects the newest `limit` broadcast dates from a cached full archive list
- * without mutating the cached array.
- *
- * Uses a zero-allocation O(N) pass for the common `?limit=1` spotlight case and
- * falls back to a stable descending ISO-date sort for larger limits.
- */
-function selectLatestBroadcastDates(
-  dates: readonly BroadcastDate[],
-  limit: number,
-): BroadcastDate[] {
-  if (dates.length === 0) {
-    return [];
-  }
-
-  if (limit === 1) {
-    let bestValid: BroadcastDate | null = null;
-    let firstFallback: BroadcastDate | null = null;
-
-    for (const entry of dates) {
-      if (!entry.id) {
-        continue;
-      }
-
-      if (firstFallback === null) {
-        firstFallback = entry;
-      }
-
-      if (
-        ISO_DATE_PATTERN.test(entry.date) &&
-        (bestValid === null || entry.date > bestValid.date)
-      ) {
-        bestValid = entry;
-      }
+    if (match && !seen.has(match.id)) {
+      seen.add(match.id);
+      selected.push(match);
     }
 
-    const chosen = bestValid ?? firstFallback;
-    return chosen ? [chosen] : [];
+    if (selected.length >= MAX_SPOTLIGHT_SLIDES) {
+      return selected;
+    }
   }
 
-  const sorted = [...dates].sort((a, b) => {
-    const aValid = ISO_DATE_PATTERN.test(a.date);
-    const bValid = ISO_DATE_PATTERN.test(b.date);
-
-    if (aValid && bValid) {
-      return b.date < a.date ? -1 : b.date > a.date ? 1 : 0;
+  for (const programme of programmes) {
+    if (!seen.has(programme.id)) {
+      seen.add(programme.id);
+      selected.push(programme);
     }
 
-    if (aValid !== bValid) {
-      return aValid ? -1 : 1;
+    if (selected.length >= MAX_SPOTLIGHT_SLIDES) {
+      break;
     }
+  }
 
-    return 0;
-  });
-
-  return sorted.slice(0, limit);
+  return selected;
 }
 
 /**
- * Validates a route parameter as a safe entity ID, returning `null` after
- * writing a `400` {@link ApiErrorPayload} response if validation fails.
+ * Picks the visual lead clip (preferring the first playable clip with cover
+ * artwork) and up to 3 trailing playable side clips for a spotlight slide.
  */
-function validateRouteParamOrRespond(
-  c: Context,
-  rawValue: string,
-): { ok: true; value: string } | { ok: false; response: Response } {
-  try {
-    return { ok: true, value: validateEntityId(rawValue) };
-  } catch (error) {
-    const failure =
-      error instanceof ProgrammeFailure
-        ? error
-        : new ProgrammeFailure('malformed', '无效的节目标识符');
+function pickSpotlightClips(contents: readonly ProgrammeContent[]): {
+  lead: ProgrammeContent;
+  sideClips: ProgrammeContent[];
+} | null {
+  const playable = contents.filter((item) => item.playable && item.videoUrl);
 
-    return { ok: false, response: c.json(toApiErrorPayload(failure), 400) };
+  if (playable.length === 0) {
+    return null;
   }
-}
 
-/**
- * Maps upstream failures to HTTP status codes (`timeout` -> `504`, all other
- * upstream failures -> `502`). Invalid route parameters are handled earlier
- * as `400` so client mistakes and upstream corruption stay distinguishable.
- */
-function respondUpstreamError(c: Context, error: unknown): Response {
-  const failure =
-    error instanceof ProgrammeFailure
-      ? error
-      : new ProgrammeFailure('network', '上游服务暂时不可用');
-  const status = failure.kind === 'timeout' ? 504 : 502;
+  const lead = playable.find((item) => Boolean(item.coverUrl)) ?? playable[0]!;
+  const sideClips = playable
+    .filter((item) => item.id !== lead.id)
+    .slice(0, MAX_SPOTLIGHT_SIDE_CLIPS);
 
-  return c.json(toApiErrorPayload(failure), status);
+  return { lead, sideClips };
 }
 
 /**
@@ -186,110 +154,140 @@ function respondUpstreamError(c: Context, error: unknown): Response {
  * disconnecting client cannot abort a singleflight request coalesced for other
  * concurrent callers; upstream requests remain bounded by the client timeout.
  */
-export function createApiRoutes(deps: ApiRoutesDependencies): Hono {
-  const app = new Hono();
+export function createApiRoutes(deps: ApiRoutesDependencies) {
   const { client } = deps;
-  const cache =
-    deps.cache ??
-    new TtlSingleflightCache<unknown>({ maxEntries: DEFAULT_CACHE_MAX_ENTRIES });
+  const cache = deps.cache ?? new AppCache({ maxEntries: DEFAULT_CACHE_MAX_ENTRIES });
 
-  app.get('/health', (c) => {
-    return c.json({ status: 'ok' }, 200);
-  });
+  const loadProgrammes = (bypass: boolean) =>
+    cache.getOrLoad<Programme[]>('programmes', PROGRAMMES_TTL_MS, () => client.programmes(), {
+      bypass,
+    });
 
-  app.get('/v1/programmes', async (c) => {
-    const bypass = shouldBypassCache(c);
-
-    try {
-      const data = await cache.getOrLoad(
-        'programmes',
-        PROGRAMMES_TTL_MS,
-        () => client.programmes(),
-        { bypass },
-      );
-      setApiCacheControl(c, bypass);
-      return c.json({ data }, 200);
-    } catch (error) {
-      return respondUpstreamError(c, error);
-    }
-  });
-
-  app.get('/v1/programmes/:programmeId/dates', async (c) => {
-    const programmeIdResult = validateRouteParamOrRespond(
-      c,
-      c.req.param('programmeId'),
+  const loadDates = (programmeId: string, bypass: boolean) =>
+    cache.getOrLoad<BroadcastDate[]>(
+      `dates:${programmeId}`,
+      DATES_TTL_MS,
+      () => client.dates(programmeId),
+      { bypass },
     );
 
-    if (!programmeIdResult.ok) {
-      return programmeIdResult.response;
-    }
-
-    const limitResult = parseOptionalLimitParam(c);
-
-    if (!limitResult.ok) {
-      return limitResult.response;
-    }
-
-    const programmeId = programmeIdResult.value;
-    const limit = limitResult.value;
-    const bypass = shouldBypassCache(c);
-
-    try {
-      const fullDates = (await cache.getOrLoad(
-        `dates:${programmeId}`,
-        DATES_TTL_MS,
-        () => client.dates(programmeId),
-        { bypass },
-      )) as BroadcastDate[];
-
-      // Project from the shared full-archive cache entry so `?limit=1` warms
-      // the cache for subsequent WatchView navigation while shrinking payload
-      // size from ~160 KB down to ~200 bytes.
-      const data =
-        limit !== undefined
-          ? selectLatestBroadcastDates(fullDates, limit)
-          : fullDates;
-
-      setApiCacheControl(c, bypass);
-      return c.json({ data }, 200);
-    } catch (error) {
-      return respondUpstreamError(c, error);
-    }
-  });
-
-  app.get('/v1/programmes/:programmeId/dates/:dateId/contents', async (c) => {
-    const programmeIdResult = validateRouteParamOrRespond(
-      c,
-      c.req.param('programmeId'),
+  const loadContents = (programmeId: string, dateId: string, bypass: boolean) =>
+    cache.getOrLoad<ProgrammeContent[]>(
+      `contents:${programmeId}:${dateId}`,
+      CONTENTS_TTL_MS,
+      () => client.contents(programmeId, dateId),
+      { bypass },
     );
 
-    if (!programmeIdResult.ok) {
-      return programmeIdResult.response;
-    }
+  const app = new Hono()
+    .get('/health', (c) => c.json({ status: 'ok' as const }, 200))
 
-    const dateIdResult = validateRouteParamOrRespond(c, c.req.param('dateId'));
+    .get(
+      '/v1/programmes',
+      zodValidator('query', refreshQuerySchema, '无效的查询参数'),
+      async (c) => {
+        const bypass = c.req.valid('query').refresh === '1';
+        const data = await loadProgrammes(bypass);
 
-    if (!dateIdResult.ok) {
-      return dateIdResult.response;
-    }
+        setApiCacheControl(c, bypass);
+        return c.json({ data }, 200);
+      },
+    )
 
-    const programmeId = programmeIdResult.value;
-    const dateId = dateIdResult.value;
-    const bypass = shouldBypassCache(c);
+    .get(
+      '/v1/spotlight',
+      zodValidator('query', spotlightQuerySchema, '无效的精选节目参数'),
+      async (c) => {
+        const query = c.req.valid('query');
+        const bypass = query.refresh === '1';
+        const pinnedIds = query.pinnedIds ?? [];
 
-    try {
-      const data = await cache.getOrLoad(
-        `contents:${programmeId}:${dateId}`,
-        CONTENTS_TTL_MS,
-        () => client.contents(programmeId, dateId),
-        { bypass },
-      );
-      setApiCacheControl(c, bypass);
-      return c.json({ data }, 200);
-    } catch (error) {
-      return respondUpstreamError(c, error);
-    }
-  });
+        const programmes = await loadProgrammes(bypass);
+        const targets = selectSpotlightProgrammes(programmes, pinnedIds);
+
+        // Assemble slides concurrently through the shared singleflight cache;
+        // a single failing or empty programme is omitted rather than failing the carousel.
+        const settled = await Promise.allSettled(
+          targets.map(async (programme): Promise<SpotlightSlide | null> => {
+            const dates = await loadDates(programme.id, bypass);
+            const latest = findLatestBroadcastDate(dates);
+
+            if (!latest) {
+              return null;
+            }
+
+            const contents = await loadContents(programme.id, latest.id, bypass);
+            const picked = pickSpotlightClips(contents);
+
+            if (!picked) {
+              return null;
+            }
+
+            return {
+              programme,
+              dateId: latest.id,
+              broadcastDate: latest.date,
+              totalCount: contents.length,
+              lead: picked.lead,
+              sideClips: picked.sideClips,
+            };
+          }),
+        );
+
+        const data: SpotlightSlide[] = [];
+
+        for (const outcome of settled) {
+          if (outcome.status === 'fulfilled' && outcome.value !== null) {
+            data.push(outcome.value);
+          }
+        }
+
+        setApiCacheControl(c, bypass);
+        return c.json({ data }, 200);
+      },
+    )
+
+    .get(
+      '/v1/programmes/:programmeId/dates',
+      zodValidator('param', programmeParamSchema, '无效的节目标识符'),
+      zodValidator('query', datesQuerySchema, '无效的条数限制参数'),
+      async (c) => {
+        const { programmeId } = c.req.valid('param');
+        const { refresh, limit } = c.req.valid('query');
+        const bypass = refresh === '1';
+
+        const fullDates = await loadDates(programmeId, bypass);
+
+        // Project from the shared full-archive cache entry so `?limit=N` warms
+        // the cache for subsequent WatchPage navigation while shrinking payload size.
+        const data = limit !== undefined ? selectLatestBroadcastDates(fullDates, limit) : fullDates;
+
+        setApiCacheControl(c, bypass);
+        return c.json({ data }, 200);
+      },
+    )
+
+    .get(
+      '/v1/programmes/:programmeId/dates/:dateId/contents',
+      zodValidator('param', contentsParamSchema, '无效的节目标识符'),
+      zodValidator('query', refreshQuerySchema, '无效的查询参数'),
+      async (c) => {
+        const { programmeId, dateId } = c.req.valid('param');
+        const bypass = c.req.valid('query').refresh === '1';
+
+        const data = await loadContents(programmeId, dateId, bypass);
+
+        setApiCacheControl(c, bypass);
+        return c.json({ data }, 200);
+      },
+    )
+
+    .all('*', (c) => c.json(toApiErrorPayload(new ProgrammeFailure('http', '接口不存在')), 404));
 
   return app;
 }
+
+/**
+ * Type-only Hono RPC contract consumed by `@sctv/web` via `hc<ApiAppType>`.
+ */
+export type ApiAppType = ReturnType<typeof createApiRoutes>;

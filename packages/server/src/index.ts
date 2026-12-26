@@ -31,9 +31,9 @@ const port = parsePort(process.env.PORT);
 // so both `pnpm --filter @sctv/server start` and `node packages/server/dist/index.js`
 // locate `<repo>/web/dist` regardless of cwd.
 const staticDir = fileURLToPath(new URL('../../../web/dist', import.meta.url));
-const app = createApp({ staticDir });
+const app = createApp({ staticDir, enableLogger: true });
 
-serve(
+const server = serve(
   {
     fetch: app.fetch,
     hostname,
@@ -43,3 +43,12 @@ serve(
     console.log(`@sctv/server listening on http://${info.address}:${info.port}`);
   },
 );
+
+const handleShutdown = () => {
+  server.close(() => {
+    process.exit(0);
+  });
+};
+
+process.on('SIGINT', handleShutdown);
+process.on('SIGTERM', handleShutdown);

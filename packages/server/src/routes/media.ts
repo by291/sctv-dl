@@ -1,3 +1,4 @@
+import { create as createContentDisposition } from 'content-disposition';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 
@@ -50,6 +51,7 @@ export interface MediaRoutesDependencies {
  */
 function buildUpstreamRequestHeaders(c: Context): Headers {
   const headers = new Headers();
+
   // SCTV media CDNs enforce hotlink protection requiring the official web Referer.
   headers.set('Referer', MEDIA_REFERER);
 
@@ -83,38 +85,23 @@ function buildDownstreamResponseHeaders(upstreamHeaders: Headers): Headers {
 }
 
 /**
- * Percent-encodes characters excluded from RFC 5987 `attr-char` that
- * `encodeURIComponent` leaves literal (`'`, `(`, `)`, `*`).
- */
-function encodeRfc5987ValueChars(value: string): string {
-  return encodeURIComponent(value).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
-/**
- * Builds a dual ASCII fallback + RFC 5987 UTF-8 `Content-Disposition` header
- * value for forced downloads (`?download=1`). Both variants pass through
- * `@sctv/core` filename sanitizers to block header injection and illegal path characters.
+ * Builds an RFC 6266 / RFC 5987 `Content-Disposition` attachment header via
+ * `content-disposition`, using sanitized UTF-8 and ASCII-fallback filenames
+ * from `@sctv/core` to block header injection and illegal path characters.
  */
 function buildContentDisposition(rawFilename: string | undefined): string {
-  // Trim whitespace before stripping one trailing `.mp4` so callers passing
-  // `foo.mp4 ` do not receive `foo.mp4.mp4`.
-  const stem = (rawFilename ?? '').trim().replace(MP4_EXTENSION_PATTERN, '');
-  const sanitizedFilename = sanitizeVideoFilename(stem);
+  const sanitizedFilename = sanitizeVideoFilename(rawFilename ?? '');
   const datePrefixMatch = LEADING_ASCII_DATE_PREFIX_PATTERN.exec(sanitizedFilename);
 
   const asciiFallback =
     datePrefixMatch !== null && datePrefixMatch[1] !== undefined
       ? toAsciiFallbackFilename(datePrefixMatch[1], datePrefixMatch[2] ?? '')
-      : toAsciiFallbackFilename(
-          null,
-          sanitizedFilename.replace(MP4_EXTENSION_PATTERN, ''),
-        );
+      : toAsciiFallbackFilename(null, sanitizedFilename.replace(MP4_EXTENSION_PATTERN, ''));
 
-  const encodedFilename = encodeRfc5987ValueChars(sanitizedFilename);
-  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedFilename}`;
+  return createContentDisposition(sanitizedFilename, {
+    type: 'attachment',
+    fallback: asciiFallback,
+  });
 }
 
 /**
@@ -126,12 +113,9 @@ function mapUpstreamErrorResponse(c: Context, upstream: Response): Response {
   const status = upstream.status;
 
   if (upstream.type === 'opaqueredirect' || (status >= 300 && status < 400)) {
-    const failureOptions =
-      status >= 300 && status < 400 ? { httpStatus: status } : undefined;
+    const failureOptions = status >= 300 && status < 400 ? { httpStatus: status } : undefined;
     return c.json(
-      toApiErrorPayload(
-        new ProgrammeFailure('http', '上游返回了不允许的重定向', failureOptions),
-      ),
+      toApiErrorPayload(new ProgrammeFailure('http', '上游返回了不允许的重定向', failureOptions)),
       502,
     );
   }
@@ -213,8 +197,6 @@ function wrapUpstreamBody(
       try {
         const { done, value } = await reader.read();
 
-        // Concurrent `cancel()` resolves pending reads with `{ done: true }`;
-        // guard against calling `controller.close()` on a cancelled stream.
         if (cancelled) {
           releaseReader();
           return;
@@ -240,6 +222,7 @@ function wrapUpstreamBody(
     async cancel(reason) {
       cancelled = true;
       cleanup();
+
       // Abort upstream before cancelling the reader so the underlying socket
       // closes immediately even if the readable stream still has queued chunks.
       upstreamController.abort(reason);
@@ -266,7 +249,7 @@ function wrapUpstreamBody(
  * - Links a dedicated `AbortController` to `c.req.raw.signal` and to the downstream
  *   stream's `cancel()` callback so client disconnects tear down upstream transfers immediately.
  * - Passes through only allowlisted response headers and sanitizes forced-download filenames
- *   with both ASCII fallback and RFC 5987 UTF-8 encoding.
+ *   via RFC 6266 / RFC 5987 `content-disposition`.
  */
 export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
   const app = new Hono();
@@ -314,7 +297,6 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
         }, headersTimeoutMs);
       }
 
-      // Call through a detached reference so `this` is not bound to any container object.
       const fetchFn = fetchImpl;
       upstream = await fetchFn(rawUrl, {
         method: c.req.method,
@@ -325,13 +307,12 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
     } catch (error) {
       cleanupAbortListener();
 
-      if (
-        isTimeoutError(error) ||
-        isTimeoutError(upstreamController.signal.reason)
-      ) {
+      if (isTimeoutError(error) || isTimeoutError(upstreamController.signal.reason)) {
         return c.json(
           toApiErrorPayload(
-            new ProgrammeFailure('timeout', '上游媒体请求超时', { cause: error }),
+            new ProgrammeFailure('timeout', '上游媒体请求超时', {
+              cause: error,
+            }),
           ),
           504,
         );
@@ -387,6 +368,9 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
 
   app.get('/video', handleMediaRequest);
   app.on('HEAD', '/video', handleMediaRequest);
+  app.all('*', (c) =>
+    c.json(toApiErrorPayload(new ProgrammeFailure('http', '媒体接口不存在')), 404),
+  );
 
   return app;
 }
