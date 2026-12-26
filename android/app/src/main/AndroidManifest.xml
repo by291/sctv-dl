@@ -10,8 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!--
-        SctvPlaybackService (:core:player) and DownloadActionReceiver (:core:download) are
-        declared in their respective library manifests and merged automatically at build time.
+        SctvPlaybackService and DownloadActionReceiver are declared in :core:media's library
+        manifest and merged automatically at build time.
     -->
     <application
         android:name=".SctvApplication"

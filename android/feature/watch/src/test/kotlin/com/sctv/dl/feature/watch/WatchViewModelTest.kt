@@ -8,7 +8,7 @@ import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
-import com.sctv.dl.core.download.SctvDownloadManager
+import com.sctv.dl.core.media.download.SctvDownloadManager
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
@@ -1359,7 +1359,9 @@ class WatchViewModelTest {
         override suspend fun pause(contentId: String) {}
         override suspend fun resume(contentId: String) {}
         override suspend fun cancel(contentId: String) {}
+        override suspend fun cancelAll() {}
         override suspend fun retry(contentId: String) {}
+        override suspend fun redownload(contentId: String): Boolean = true
         override suspend fun pauseAll() {}
         override suspend fun resumeAll() {}
         override suspend fun deleteCompleted(contentId: String, deleteLocalFile: Boolean) {}

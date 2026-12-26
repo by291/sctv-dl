@@ -3,7 +3,7 @@ package com.sctv.dl.feature.downloads
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sctv.dl.core.data.repository.DownloadRepository
-import com.sctv.dl.core.download.SctvDownloadManager
+import com.sctv.dl.core.media.download.SctvDownloadManager
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask

@@ -1,5 +1,14 @@
 package com.sctv.dl.core.media.di
 
+import com.sctv.dl.core.media.download.AppFilesStagingDirectory
+import com.sctv.dl.core.media.download.DefaultSctvDownloadManager
+import com.sctv.dl.core.media.download.DownloadStagingDirectory
+import com.sctv.dl.core.media.download.DownloadWorkScheduler
+import com.sctv.dl.core.media.download.MediaStoreVideoPublisher
+import com.sctv.dl.core.media.download.SctvDownloadManager
+import com.sctv.dl.core.media.download.VideoPublisher
+import com.sctv.dl.core.media.download.WorkManagerDownloadWorkScheduler
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,15 +29,42 @@ import kotlinx.coroutines.SupervisorJob
 annotation class PlaybackScope
 
 /**
- * Hilt DI providers for `:core:media`.
+ * Hilt DI providers and bindings for `:core:media` (playback engine and resumable download stack).
  */
 @Module
 @InstallIn(SingletonComponent::class)
-object MediaModule {
+abstract class MediaModule {
 
-    @Provides
+    @Binds
     @Singleton
-    @PlaybackScope
-    fun providePlaybackScope(): CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    abstract fun bindVideoPublisher(
+        impl: MediaStoreVideoPublisher,
+    ): VideoPublisher
+
+    @Binds
+    @Singleton
+    abstract fun bindSctvDownloadManager(
+        impl: DefaultSctvDownloadManager,
+    ): SctvDownloadManager
+
+    @Binds
+    @Singleton
+    abstract fun bindDownloadWorkScheduler(
+        impl: WorkManagerDownloadWorkScheduler,
+    ): DownloadWorkScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindDownloadStagingDirectory(
+        impl: AppFilesStagingDirectory,
+    ): DownloadStagingDirectory
+
+    companion object {
+
+        @Provides
+        @Singleton
+        @PlaybackScope
+        fun providePlaybackScope(): CoroutineScope =
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
 }

@@ -7,7 +7,6 @@ android {
 }
 
 dependencies {
-    implementation(projects.core.download)
     implementation(projects.core.media)
 
     implementation(libs.androidx.activity.compose)

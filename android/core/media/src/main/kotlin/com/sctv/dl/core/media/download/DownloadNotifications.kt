@@ -1,4 +1,4 @@
-package com.sctv.dl.core.download
+package com.sctv.dl.core.media.download
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,8 +9,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
+import com.sctv.dl.core.data.di.MonotonicClock
+import com.sctv.dl.core.ui.util.formatBytes
+import com.sctv.dl.core.ui.util.formatSpeed
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -29,20 +31,24 @@ data class ActiveDownloadSnapshot(
 
 /**
  * Builds and posts the ongoing foreground download notification with Pause and Cancel actions.
+ *
+ * Uses [MonotonicClock] for throttle windows so wall-clock jumps never stall notification updates,
+ * and delegates byte/speed formatting to `:core:ui`'s shared [formatBytes] / [formatSpeed].
  */
 @Singleton
 class DownloadNotifications @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val monotonicClock: MonotonicClock,
 ) {
 
     private val notificationManager: NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 
     // Guard channel registration so NotificationManager.createNotificationChannel() Binder IPC
-    // executes once per process instead of twice on every progress tick.
+    // executes once per process instead of on every progress tick.
     private val channelEnsured = AtomicBoolean(false)
 
-    // Shared atomic throttle timestamp coordinates concurrent downloads so 2 parallel transfers
+    // Shared atomic monotonic timestamp coordinates concurrent downloads so 2 parallel transfers
     // emit at most one combined notification update per THROTTLE_INTERVAL_MS window.
     private val lastNotificationMs = AtomicLong(0L)
 
@@ -102,11 +108,11 @@ class DownloadNotifications @Inject constructor(
 
     /**
      * Updates the ongoing notification immediately for lifecycle transitions (start/finish) and
-     * resets the shared throttle window.
+     * resets the shared monotonic throttle window.
      */
     fun updateNotification(
         activeDownloads: List<ActiveDownloadSnapshot>,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = monotonicClock.elapsedMs(),
     ) {
         ensureChannel()
         lastNotificationMs.set(nowMs)
@@ -119,7 +125,7 @@ class DownloadNotifications @Inject constructor(
      */
     fun updateNotificationThrottled(
         activeDownloads: List<ActiveDownloadSnapshot>,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = monotonicClock.elapsedMs(),
     ): Boolean {
         while (true) {
             val previous = lastNotificationMs.get()
@@ -262,18 +268,6 @@ class DownloadNotifications @Inject constructor(
         )
     }
 
-    private fun formatBytes(bytes: Long): String {
-        val value = bytes.coerceAtLeast(0L).toDouble()
-        return when {
-            value >= ONE_GIB -> String.format(Locale.US, "%.2f GB", value / ONE_GIB)
-            value >= ONE_MIB -> String.format(Locale.US, "%.1f MB", value / ONE_MIB)
-            value >= ONE_KIB -> String.format(Locale.US, "%.0f KB", value / ONE_KIB)
-            else -> "$bytes B"
-        }
-    }
-
-    private fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
-
     private data class SingleItemActions(
         val contentId: String,
         val pauseIntent: PendingIntent,
@@ -284,11 +278,11 @@ class DownloadNotifications @Inject constructor(
         const val CHANNEL_ID = "sctv_downloads"
         const val NOTIFICATION_ID = 4100
 
-        const val ACTION_PAUSE = "com.sctv.dl.core.download.ACTION_PAUSE"
-        const val ACTION_CANCEL = "com.sctv.dl.core.download.ACTION_CANCEL"
-        const val ACTION_PAUSE_ALL = "com.sctv.dl.core.download.ACTION_PAUSE_ALL"
-        const val ACTION_CANCEL_ALL = "com.sctv.dl.core.download.ACTION_CANCEL_ALL"
-        const val EXTRA_CONTENT_ID = "com.sctv.dl.core.download.EXTRA_CONTENT_ID"
+        const val ACTION_PAUSE = "com.sctv.dl.core.media.download.ACTION_PAUSE"
+        const val ACTION_CANCEL = "com.sctv.dl.core.media.download.ACTION_CANCEL"
+        const val ACTION_PAUSE_ALL = "com.sctv.dl.core.media.download.ACTION_PAUSE_ALL"
+        const val ACTION_CANCEL_ALL = "com.sctv.dl.core.media.download.ACTION_CANCEL_ALL"
+        const val EXTRA_CONTENT_ID = "com.sctv.dl.core.media.download.EXTRA_CONTENT_ID"
 
         private const val THROTTLE_INTERVAL_MS = 600L
 
@@ -300,9 +294,5 @@ class DownloadNotifications @Inject constructor(
         private const val REQUEST_CANCEL = 4103
         private const val REQUEST_PAUSE_ALL = 4104
         private const val REQUEST_CANCEL_ALL = 4105
-
-        private const val ONE_KIB = 1_024.0
-        private const val ONE_MIB = 1_024.0 * 1_024.0
-        private const val ONE_GIB = 1_024.0 * 1_024.0 * 1_024.0
     }
 }

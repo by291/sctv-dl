@@ -9,7 +9,7 @@ import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
-import com.sctv.dl.core.download.SctvDownloadManager
+import com.sctv.dl.core.media.download.SctvDownloadManager
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.BroadcastDateIndex
 import com.sctv.dl.core.model.DownloadQuality

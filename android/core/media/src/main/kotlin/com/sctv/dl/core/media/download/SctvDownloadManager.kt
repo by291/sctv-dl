@@ -1,4 +1,4 @@
-package com.sctv.dl.core.download
+package com.sctv.dl.core.media.download
 
 import android.content.Context
 import androidx.work.Constraints
@@ -7,12 +7,15 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
-import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.database.dao.DownloadTaskDao
 import com.sctv.dl.core.data.database.entity.DownloadTaskEntity
+import com.sctv.dl.core.data.media.LiveTransferProgressStore
+import com.sctv.dl.core.data.media.LocalDownloadAvailabilityStore
 import com.sctv.dl.core.data.network.ENTITY_ID_PATTERN
 import com.sctv.dl.core.data.network.isTrustedMediaUrl
+import com.sctv.dl.core.data.repository.LocalUriAvailabilityChecker
+import com.sctv.dl.core.data.repository.PreferencesRepository
+import com.sctv.dl.core.data.repository.ProgrammeRepository
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.ProgrammeContent
@@ -28,14 +31,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * Coordinates enqueueing, pausing, resuming, canceling, retrying, and deleting offline MP4
- * download tasks backed by Room and WorkManager.
+ * Coordinates enqueueing, pausing, resuming, canceling, retrying, re-downloading, and deleting
+ * offline MP4 download tasks backed by Room and WorkManager.
  */
 interface SctvDownloadManager {
 
     /**
      * Enqueues a single [content] item if playable, trusted, and not already queued, active,
-     * paused, or completed. Returns `true` when a task was enqueued.
+     * paused, or completed with a readable local file. Returns `true` when a task was enqueued.
      */
     suspend fun enqueueSingle(
         programmeId: String,
@@ -68,9 +71,16 @@ interface SctvDownloadManager {
     suspend fun resume(contentId: String)
 
     /**
-     * Cancels a non-completed download, clears resume metadata, and deletes its `.part` file.
+     * Cancels a non-completed download atomically, clears resume metadata, and deletes its `.part`
+     * file.
      */
     suspend fun cancel(contentId: String)
+
+    /**
+     * Cancels all queued, downloading, and paused downloads atomically and deletes their staging
+     * `.part` files.
+     */
+    suspend fun cancelAll()
 
     /**
      * Re-queues a failed or canceled download, preserving partial bytes only when retrying a failed
@@ -79,12 +89,22 @@ interface SctvDownloadManager {
     suspend fun retry(contentId: String)
 
     /**
-     * Pauses all currently queued or actively downloading tasks.
+     * Re-downloads a task (typically a completed item whose local MediaStore file was deleted
+     * externally) by resolving fresh upstream stream URLs via [ProgrammeRepository] first and
+     * falling back to the persisted trusted URL if upstream refresh fails.
+     *
+     * Returns `true` when the task was re-queued successfully.
+     */
+    suspend fun redownload(contentId: String): Boolean
+
+    /**
+     * Pauses all currently queued or actively downloading tasks atomically.
      */
     suspend fun pauseAll()
 
     /**
-     * Re-queues all currently paused tasks and schedules the queue worker when any are resumed.
+     * Re-queues all currently paused tasks atomically and schedules the queue worker when any are
+     * resumed.
      */
     suspend fun resumeAll()
 
@@ -117,9 +137,9 @@ interface DownloadStagingDirectory {
 }
 
 /**
- * WorkManager-backed [DownloadWorkScheduler] that replaces stalled `ENQUEUED`/`BLOCKED` work when
- * the Wi-Fi-only constraint changes and caps follow-up chaining behind a running worker to a single
- * request (preventing both unbounded chains and shutdown lost-wakeup races).
+ * WorkManager-backed [DownloadWorkScheduler] that keeps network constraints synchronized with the
+ * user's Wi-Fi-only preference even when a worker is already running, replacing any waiting
+ * follow-up work whose constraint tag does not match [desiredConstraintTag].
  */
 @Singleton
 class WorkManagerDownloadWorkScheduler @Inject constructor(
@@ -145,9 +165,13 @@ class WorkManagerDownloadWorkScheduler @Inject constructor(
 
         val policy = when {
             isRunning -> {
-                // Keep the active transfer alive and cap follow-up chaining at depth 1.
                 if (waitingWork != null) {
-                    return
+                    if (desiredConstraintTag in waitingWork.tags) {
+                        // Already have a follow-up request with matching constraints.
+                        return
+                    }
+                    // Cancel the stale-constraint waiting request before appending the updated one.
+                    workManager.cancelWorkById(waitingWork.id)
                 }
                 ExistingWorkPolicy.APPEND_OR_REPLACE
             }
@@ -206,16 +230,20 @@ class AppFilesStagingDirectory @Inject constructor(
 }
 
 /**
- * Default Room- and WorkManager-backed [SctvDownloadManager].
+ * Default Room- and WorkManager-backed [SctvDownloadManager] using atomic single-SQL transitions
+ * and clearing [LiveTransferProgressStore] immediately on lifecycle changes.
  */
 @Singleton
 class DefaultSctvDownloadManager internal constructor(
     private val downloadTaskDao: DownloadTaskDao,
     private val preferencesRepository: PreferencesRepository,
+    private val programmeRepository: ProgrammeRepository,
     private val workScheduler: DownloadWorkScheduler,
     private val videoPublisher: VideoPublisher,
     private val stagingDirectory: DownloadStagingDirectory,
     private val uriAvailabilityChecker: LocalUriAvailabilityChecker,
+    private val liveProgressStore: LiveTransferProgressStore,
+    private val availabilityStore: LocalDownloadAvailabilityStore?,
     private val nowMs: () -> Long,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SctvDownloadManager {
@@ -224,17 +252,23 @@ class DefaultSctvDownloadManager internal constructor(
     constructor(
         downloadTaskDao: DownloadTaskDao,
         preferencesRepository: PreferencesRepository,
+        programmeRepository: ProgrammeRepository,
         workScheduler: DownloadWorkScheduler,
         videoPublisher: VideoPublisher,
         stagingDirectory: DownloadStagingDirectory,
         uriAvailabilityChecker: LocalUriAvailabilityChecker,
+        liveProgressStore: LiveTransferProgressStore,
+        availabilityStore: LocalDownloadAvailabilityStore,
     ) : this(
         downloadTaskDao = downloadTaskDao,
         preferencesRepository = preferencesRepository,
+        programmeRepository = programmeRepository,
         workScheduler = workScheduler,
         videoPublisher = videoPublisher,
         stagingDirectory = stagingDirectory,
         uriAvailabilityChecker = uriAvailabilityChecker,
+        liveProgressStore = liveProgressStore,
+        availabilityStore = availabilityStore,
         nowMs = System::currentTimeMillis,
         ioDispatcher = Dispatchers.IO,
     )
@@ -278,21 +312,17 @@ class DefaultSctvDownloadManager internal constructor(
         val toInsert = mutableListOf<DownloadTaskEntity>()
 
         for (content in contents) {
-            if (!seenIds.add(content.id)) {
-                continue
+            if (seenIds.add(content.id)) {
+                buildEntityIfEligible(
+                    programmeId = programmeId,
+                    programmeName = programmeName,
+                    dateId = dateId,
+                    broadcastDate = broadcastDate,
+                    content = content,
+                    preferredQuality = prefs.defaultDownloadQuality,
+                    timestamp = nowMs(),
+                )?.let(toInsert::add)
             }
-
-            val entity = buildEntityIfEligible(
-                programmeId = programmeId,
-                programmeName = programmeName,
-                dateId = dateId,
-                broadcastDate = broadcastDate,
-                content = content,
-                preferredQuality = prefs.defaultDownloadQuality,
-                timestamp = nowMs(),
-            ) ?: continue
-
-            toInsert.add(entity)
         }
 
         if (toInsert.isEmpty()) {
@@ -315,6 +345,7 @@ class DefaultSctvDownloadManager internal constructor(
                 errorMessage = null,
                 updatedAtEpochMs = nowMs(),
             )
+            liveProgressStore.clear(contentId)
         }
     }
 
@@ -340,6 +371,7 @@ class DefaultSctvDownloadManager internal constructor(
 
         if (existing == null) {
             deleteStagingFile(defaultStagingFile)
+            liveProgressStore.clear(contentId)
             return
         }
 
@@ -347,32 +379,33 @@ class DefaultSctvDownloadManager internal constructor(
             return
         }
 
-        val now = nowMs()
-        downloadTaskDao.updateStatus(
+        downloadTaskDao.cancelTaskAtomic(
             contentId = contentId,
-            status = DownloadStatus.CANCELED.name,
-            errorMessage = null,
-            updatedAtEpochMs = now,
+            updatedAtEpochMs = nowMs(),
         )
-        downloadTaskDao.updateProgress(
-            contentId = contentId,
-            downloadedBytes = 0L,
-            totalBytes = -1L,
-            speedBytesPerSec = 0L,
-            updatedAtEpochMs = now,
-        )
-        downloadTaskDao.updateResumeHeaders(
-            contentId = contentId,
-            eTag = null,
-            lastModified = null,
-            stagingPath = null,
-            updatedAtEpochMs = now,
-        )
+        liveProgressStore.clear(contentId)
 
         existing.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
             deleteStagingFile(File(path))
         }
         deleteStagingFile(defaultStagingFile)
+    }
+
+    override suspend fun cancelAll() {
+        val targets = downloadTaskDao.getInProgressOrPausedTasks()
+        val updatedCount = downloadTaskDao.cancelAllActive(updatedAtEpochMs = nowMs())
+        liveProgressStore.clearAll()
+
+        if (targets.isEmpty() && updatedCount == 0) {
+            return
+        }
+
+        for (task in targets) {
+            task.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
+                deleteStagingFile(File(path))
+            }
+            deleteStagingFile(stagingDirectory.stagingFileFor(task.contentId))
+        }
     }
 
     override suspend fun retry(contentId: String) {
@@ -387,7 +420,6 @@ class DefaultSctvDownloadManager internal constructor(
             return
         }
 
-        val now = nowMs()
         val stagingFile = existing.stagingPath
             ?.takeIf { it.isNotBlank() }
             ?.let(::File)
@@ -398,69 +430,90 @@ class DefaultSctvDownloadManager internal constructor(
 
         if (!canResumePartial) {
             deleteStagingFile(stagingFile)
-            downloadTaskDao.updateProgress(
-                contentId = contentId,
-                downloadedBytes = 0L,
-                totalBytes = -1L,
-                speedBytesPerSec = 0L,
-                updatedAtEpochMs = now,
-            )
-            downloadTaskDao.updateResumeHeaders(
-                contentId = contentId,
-                eTag = null,
-                lastModified = null,
-                stagingPath = stagingFile.absolutePath,
-                updatedAtEpochMs = now,
-            )
-        } else {
-            downloadTaskDao.updateResumeHeaders(
-                contentId = contentId,
-                eTag = existing.eTag,
-                lastModified = existing.lastModified,
-                stagingPath = stagingFile.absolutePath,
-                updatedAtEpochMs = now,
-            )
         }
 
-        downloadTaskDao.updateStatus(
+        downloadTaskDao.retryTaskAtomic(
             contentId = contentId,
-            status = DownloadStatus.QUEUED.name,
-            errorMessage = null,
-            updatedAtEpochMs = now,
+            resetProgress = !canResumePartial,
+            updatedAtEpochMs = nowMs(),
         )
+        liveProgressStore.clear(contentId)
 
         val wifiOnly = preferencesRepository.preferences.first().wifiOnlyDownloads
         workScheduler.ensureQueueScheduled(wifiOnly = wifiOnly)
     }
 
-    override suspend fun pauseAll() {
-        val now = nowMs()
-        downloadTaskDao.getActiveTasks().forEach { task ->
-            downloadTaskDao.updateStatus(
-                contentId = task.contentId,
-                status = DownloadStatus.PAUSED.name,
-                errorMessage = null,
-                updatedAtEpochMs = now,
-            )
+    override suspend fun redownload(contentId: String): Boolean {
+        val existing = downloadTaskDao.getByContentId(contentId) ?: return false
+        val prefs = preferencesRepository.preferences.first()
+
+        // Prefer freshly resolved upstream URLs so rotated/expired links succeed cleanly.
+        val freshContent = runCatching {
+            programmeRepository.getContents(
+                programmeId = existing.programmeId,
+                dateId = existing.dateId,
+                forceRefresh = true,
+            ).firstOrNull { it.id == contentId }
+        }.getOrNull()
+
+        val target = if (freshContent != null) {
+            resolveDownloadTarget(freshContent, prefs.defaultDownloadQuality)
+        } else {
+            existing.sourceUrl
+                .takeIf(::isTrustedMediaUrl)
+                ?.let { trustedUrl ->
+                    ResolvedDownloadTarget(
+                        url = trustedUrl,
+                        quality = parseQualityOrDefault(existing.quality, prefs.defaultDownloadQuality),
+                    )
+                }
+        } ?: return false
+
+        val stagingFile = stagingDirectory.stagingFileFor(contentId)
+        existing.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
+            deleteStagingFile(File(path))
         }
+        deleteStagingFile(stagingFile)
+        liveProgressStore.clear(contentId)
+
+        val now = nowMs()
+        val resolvedTitle = freshContent?.title ?: existing.title
+        val updatedEntity = existing.copy(
+            title = resolvedTitle,
+            coverUrl = freshContent?.coverUrl ?: existing.coverUrl,
+            sourceUrl = target.url,
+            quality = target.quality.name,
+            sanitizedFilename = sanitizeVideoFilename(
+                title = resolvedTitle,
+                date = existing.broadcastDate,
+            ),
+            status = DownloadStatus.QUEUED.name,
+            downloadedBytes = 0L,
+            totalBytes = -1L,
+            speedBytesPerSec = 0L,
+            eTag = null,
+            lastModified = null,
+            stagingPath = stagingFile.absolutePath,
+            mediaStoreUri = null,
+            errorMessage = null,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+
+        downloadTaskDao.upsert(updatedEntity)
+        workScheduler.ensureQueueScheduled(wifiOnly = prefs.wifiOnlyDownloads)
+        return true
+    }
+
+    override suspend fun pauseAll() {
+        downloadTaskDao.pauseAllActive(updatedAtEpochMs = nowMs())
+        liveProgressStore.clearAll()
     }
 
     override suspend fun resumeAll() {
-        val pausedTasks = downloadTaskDao.observeAll().first()
-            .filter { it.status == DownloadStatus.PAUSED.name }
-
-        if (pausedTasks.isEmpty()) {
+        val resumedCount = downloadTaskDao.resumeAllPaused(updatedAtEpochMs = nowMs())
+        if (resumedCount <= 0) {
             return
-        }
-
-        val now = nowMs()
-        pausedTasks.forEach { task ->
-            downloadTaskDao.updateStatus(
-                contentId = task.contentId,
-                status = DownloadStatus.QUEUED.name,
-                errorMessage = null,
-                updatedAtEpochMs = now,
-            )
         }
 
         val wifiOnly = preferencesRepository.preferences.first().wifiOnlyDownloads
@@ -477,12 +530,14 @@ class DefaultSctvDownloadManager internal constructor(
             val uri = existing.mediaStoreUri?.takeIf { it.isNotBlank() }
             if (uri != null) {
                 videoPublisher.deletePublished(uri)
+                availabilityStore?.markUnavailable(uri)
             }
         }
 
         existing.stagingPath?.takeIf { it.isNotBlank() }?.let { path ->
             deleteStagingFile(File(path))
         }
+        liveProgressStore.clear(contentId)
         downloadTaskDao.deleteByContentId(contentId)
     }
 
@@ -566,6 +621,9 @@ class DefaultSctvDownloadManager internal constructor(
             }
         }
     }
+
+    private fun parseQualityOrDefault(raw: String, fallback: DownloadQuality): DownloadQuality =
+        DownloadQuality.entries.firstOrNull { it.name == raw } ?: fallback
 
     private suspend fun shouldSkipExisting(existing: DownloadTaskEntity?): Boolean {
         if (existing == null) {

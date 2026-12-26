@@ -2,7 +2,7 @@ package com.sctv.dl.feature.downloads
 
 import app.cash.turbine.test
 import com.sctv.dl.core.data.repository.DownloadRepository
-import com.sctv.dl.core.download.SctvDownloadManager
+import com.sctv.dl.core.media.download.SctvDownloadManager
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
@@ -345,9 +345,13 @@ class DownloadsViewModelTest {
             cancelCalls += contentId
         }
 
+        override suspend fun cancelAll() = Unit
+
         override suspend fun retry(contentId: String) {
             retryCalls += contentId
         }
+
+        override suspend fun redownload(contentId: String): Boolean = enqueueResult
 
         override suspend fun pauseAll() {
             pauseAllCalls += 1

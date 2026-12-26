@@ -41,7 +41,6 @@ include(":app")
 // Core infrastructure and pure-JVM domain modules
 include(":core:model")
 include(":core:data")
-include(":core:download")
 include(":core:media")
 include(":core:ui")
 

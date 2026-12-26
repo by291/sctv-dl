@@ -90,7 +90,7 @@ import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.core.ui.theme.SctvTheme
 import com.sctv.dl.core.ui.util.formatBytes
 import com.sctv.dl.core.ui.util.formatSpeed
-import com.sctv.dl.core.download.MediaStoreVideoPublisher
+import com.sctv.dl.core.media.download.MediaStoreVideoPublisher
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask

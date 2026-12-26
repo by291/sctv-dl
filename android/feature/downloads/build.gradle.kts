@@ -7,7 +7,7 @@ android {
 }
 
 dependencies {
-    implementation(projects.core.download)
+    implementation(projects.core.media)
 
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)

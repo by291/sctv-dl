@@ -1,4 +1,4 @@
-package com.sctv.dl.core.download
+package com.sctv.dl.core.media.download
 
 import java.io.IOException
 import java.nio.file.Path
@@ -119,7 +119,7 @@ class ResumableHttpDownloaderTest {
     }
 
     @Test
-    fun `resume sends Range and If-Range ETag and appends 206 partial content byte for byte`() = runTest {
+    fun `resume sends identity encoding Range and If-Range ETag and appends 206 byte for byte`() = runTest {
         val fullPayload = ByteArray(150 * 1024) { index -> ((index * 31) % 256).toByte() }
         val splitOffset = 64 * 1024 + 123
         val stagingFile = tempDir.resolve("resume.part").toFile()
@@ -135,7 +135,10 @@ class ResumableHttpDownloaderTest {
         )
 
         val progressUpdates = mutableListOf<DownloadProgress>()
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::nanoTime,
+        )
 
         val result = downloader.download(
             request = DownloadRequest(
@@ -148,6 +151,7 @@ class ResumableHttpDownloaderTest {
         )
 
         val recorded = server.takeRequest()
+        assertEquals("identity", recorded.getHeader("Accept-Encoding"))
         assertEquals("bytes=$splitOffset-", recorded.getHeader("Range"))
         assertEquals("\"etag-v1\"", recorded.getHeader("If-Range"))
         assertArrayEquals(fullPayload, stagingFile.readBytes())
@@ -169,7 +173,10 @@ class ResumableHttpDownloaderTest {
                 .setBody(Buffer().write(fullPayload.copyOfRange(6, 16))),
         )
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
@@ -199,7 +206,10 @@ class ResumableHttpDownloaderTest {
                 .setBody(Buffer().write(freshPayload)),
         )
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         val result = downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
@@ -228,7 +238,10 @@ class ResumableHttpDownloaderTest {
                 .setBody(Buffer().write(freshPayload)),
         )
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
@@ -258,7 +271,10 @@ class ResumableHttpDownloaderTest {
         )
 
         val headersHistory = mutableListOf<ResumeHeaders>()
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         val result = downloader.download(
             request = DownloadRequest(
                 url = TRUSTED_URL,
@@ -282,14 +298,17 @@ class ResumableHttpDownloaderTest {
     }
 
     @Test
-    fun `repeated 416 Range Not Satisfiable fails after single reset retry`() = runTest {
+    fun `repeated 416 Range Not Satisfiable fails with Chinese message after single retry`() = runTest {
         val stagingFile = tempDir.resolve("double-416.part").toFile()
         stagingFile.writeBytes(ByteArray(128) { 0x11 })
 
         server.enqueue(MockResponse().setResponseCode(416))
         server.enqueue(MockResponse().setResponseCode(416))
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         val failure = assertThrows(HttpStatusException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
@@ -302,11 +321,12 @@ class ResumableHttpDownloaderTest {
         }
 
         assertEquals(416, failure.statusCode)
+        assertTrue(failure.message.orEmpty().contains("HTTP 416"))
         assertEquals(2, server.requestCount)
     }
 
     @Test
-    fun `302 redirect fails immediately without following redirect or corrupting existing part file`() = runTest {
+    fun `302 redirect fails immediately without following redirect or corrupting part file`() = runTest {
         val existingBytes = "KEEP_ME_INTACT".toByteArray()
         val stagingFile = tempDir.resolve("redirect.part").toFile()
         stagingFile.writeBytes(existingBytes)
@@ -317,7 +337,10 @@ class ResumableHttpDownloaderTest {
                 .setHeader("Location", "https://evil.example/payload.mp4"),
         )
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         val failure = assertThrows(RedirectRejectedException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
@@ -330,6 +353,7 @@ class ResumableHttpDownloaderTest {
         }
 
         assertEquals(302, failure.statusCode)
+        assertTrue(failure.message.orEmpty().contains("重定向"))
         assertEquals(1, server.requestCount)
         assertArrayEquals(existingBytes, stagingFile.readBytes())
     }
@@ -350,8 +374,11 @@ class ResumableHttpDownloaderTest {
         val stagingFile = tempDir.resolve("untrusted.part").toFile()
         stagingFile.writeBytes(existingBytes)
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
-        assertThrows(UntrustedUrlException::class.java) {
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
+        val failure = assertThrows(UntrustedUrlException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
                     request = DownloadRequest(
@@ -362,6 +389,7 @@ class ResumableHttpDownloaderTest {
             }
         }
 
+        assertEquals("不受信任的媒体地址", failure.message)
         assertEquals(0, server.requestCount)
         assertArrayEquals(existingBytes, stagingFile.readBytes())
     }
@@ -379,7 +407,10 @@ class ResumableHttpDownloaderTest {
                 .setBody("0123456789abcdefghij"),
         )
 
-        val downloader = ResumableHttpDownloader(okHttpClient = buildRoutedClient())
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = buildRoutedClient(),
+            nowMs = System::currentTimeMillis,
+        )
         assertThrows(HttpStatusException::class.java) {
             kotlinx.coroutines.runBlocking {
                 downloader.download(
@@ -395,7 +426,8 @@ class ResumableHttpDownloaderTest {
     }
 
     @Test
-    fun `mid-stream cancellation converts OkHttp IOException to CancellationException`() = kotlinx.coroutines.runBlocking {
+    fun `mid-stream cancellation converts OkHttp IOException to CancellationException`() =
+        kotlinx.coroutines.runBlocking {
         val stagingFile = tempDir.resolve("cancel-mid-stream.part").toFile()
         val readEntered = CompletableDeferred<Unit>()
         val callCanceled = AtomicBoolean(false)
@@ -440,7 +472,10 @@ class ResumableHttpDownloaderTest {
             )
             .build()
 
-        val downloader = ResumableHttpDownloader(okHttpClient = blockingClient)
+        val downloader = ResumableHttpDownloader(
+            okHttpClient = blockingClient,
+            nowMs = System::currentTimeMillis,
+        )
         var capturedFailure: Throwable? = null
         val job = async(Dispatchers.Default) {
             try {
