@@ -9,9 +9,18 @@ import 'shimmer_skeleton.dart';
 /// Hardened 16:9-friendly poster widget backed by [SctvImageCacheManager].
 ///
 /// Normalizes [imageUrl] via [normalizeCoverUrl] before issuing any network
-/// request and renders a deterministic studio-gradient fallback whenever the
-/// URL is absent, untrusted, or fails to load.
+/// request, sizes the in-memory decoded bitmap via `memCacheWidth` to avoid
+/// decoding full 1080p bitmaps into tiny cards/thumbnails, and renders a
+/// deterministic studio-gradient fallback whenever the URL is absent,
+/// untrusted, or fails to load.
 class SctvPosterImage extends StatelessWidget {
+  /// Default upper bound for automatically derived `memCacheWidth` pixels.
+  static const int defaultMaxMemCacheWidth = 960;
+
+  /// Logical width threshold below which list thumbnails use a lightweight
+  /// static surface placeholder rather than an animated shimmer gradient.
+  static const double _compactPlaceholderThresholdDp = 128.0;
+
   /// Creates an [SctvPosterImage].
   const SctvPosterImage({
     super.key,
@@ -24,6 +33,9 @@ class SctvPosterImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.borderRadius = BorderRadius.zero,
     this.cacheManager,
+    this.memCacheWidth,
+    this.memCacheHeight,
+    this.maxMemCacheWidth = defaultMaxMemCacheWidth,
   });
 
   /// Raw upstream cover URL or root-relative `/sctv/...` path.
@@ -53,6 +65,30 @@ class SctvPosterImage extends StatelessWidget {
   /// Optional cache manager override (primarily for tests).
   final BaseCacheManager? cacheManager;
 
+  /// Optional explicit decode width in physical pixels for `ResizeImage`.
+  ///
+  /// When omitted, derived automatically from [width] (or layout constraints
+  /// via [LayoutBuilder]) multiplied by `MediaQuery.devicePixelRatioOf`,
+  /// clamped to `[64, maxMemCacheWidth]`.
+  final int? memCacheWidth;
+
+  /// Optional explicit decode height in physical pixels for `ResizeImage`.
+  final int? memCacheHeight;
+
+  /// Maximum automatically computed `memCacheWidth` in physical pixels.
+  final int maxMemCacheWidth;
+
+  /// Computes a bounded physical-pixel decode width for [logicalWidth].
+  static int resolveMemCacheWidth({
+    required double logicalWidth,
+    required double devicePixelRatio,
+    int maxWidth = defaultMaxMemCacheWidth,
+  }) {
+    final safeMax = maxWidth < 64 ? 64 : maxWidth;
+    final scaled = (logicalWidth * devicePixelRatio).round();
+    return scaled.clamp(64, safeMax);
+  }
+
   @override
   Widget build(BuildContext context) {
     final normalizedUrl = normalizeCoverUrl(imageUrl);
@@ -69,17 +105,69 @@ class SctvPosterImage extends StatelessWidget {
     if (normalizedUrl == null) {
       content = fallback;
     } else {
-      content = CachedNetworkImage(
-        imageUrl: normalizedUrl,
-        cacheManager: cacheManager ?? SctvImageCacheManager.instance,
-        width: width,
-        height: height,
-        fit: fit,
-        fadeInDuration: const Duration(milliseconds: 180),
-        fadeOutDuration: const Duration(milliseconds: 120),
-        placeholder: (_, _) => ShimmerSkeleton(width: width, height: height),
-        errorWidget: (_, _, _) => fallback,
-      );
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final fixedCacheWidth = memCacheWidth ??
+          ((width != null && width!.isFinite && width! > 0)
+              ? resolveMemCacheWidth(
+                  logicalWidth: width!,
+                  devicePixelRatio: dpr,
+                  maxWidth: maxMemCacheWidth,
+                )
+              : null);
+
+      Widget buildCachedImage(int? targetCacheWidth) {
+        // Use a static surface box for tiny list thumbnails (<= 128dp) so
+        // scrolling long lists never animates dozens of tiny shimmer blocks;
+        // larger cards share the single global ShimmerSkeleton ticker.
+        final isCompactThumbnail =
+            width != null && width! <= _compactPlaceholderThresholdDp;
+
+        return CachedNetworkImage(
+          imageUrl: normalizedUrl,
+          cacheManager: cacheManager ?? SctvImageCacheManager.instance,
+          width: width,
+          height: height,
+          memCacheWidth: targetCacheWidth,
+          memCacheHeight: memCacheHeight,
+          fit: fit,
+          fadeInDuration: const Duration(milliseconds: 180),
+          fadeOutDuration: const Duration(milliseconds: 120),
+          placeholder: (placeholderContext, _) => isCompactThumbnail
+              ? SizedBox(
+                  width: width,
+                  height: height,
+                  child: ColoredBox(
+                    color: ShimmerSkeleton.baseColorFor(
+                      Theme.of(placeholderContext).brightness,
+                    ),
+                  ),
+                )
+              : ShimmerSkeleton(width: width, height: height),
+          errorWidget: (_, _, _) => fallback,
+        );
+      }
+
+      if (fixedCacheWidth != null) {
+        content = buildCachedImage(fixedCacheWidth);
+      } else {
+        // Unbounded poster cards (e.g. ProgrammeGrid, ContinueWatchingShelf,
+        // SpotlightCarousel) measure their laid-out width so bitmaps are
+        // decoded to display size rather than full upstream resolution.
+        content = LayoutBuilder(
+          builder: (layoutContext, constraints) {
+            final logicalWidth =
+                constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(layoutContext).width;
+            final dynamicCacheWidth = resolveMemCacheWidth(
+              logicalWidth: logicalWidth,
+              devicePixelRatio: dpr,
+              maxWidth: maxMemCacheWidth,
+            );
+            return buildCachedImage(dynamicCacheWidth);
+          },
+        );
+      }
     }
 
     if (borderRadius != BorderRadius.zero) {

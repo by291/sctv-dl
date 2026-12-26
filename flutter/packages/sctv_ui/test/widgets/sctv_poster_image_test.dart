@@ -262,5 +262,72 @@ void main() {
       );
       expect(fractionallySized.widthFactor, 1.0);
     });
+
+    test('SctvPosterImage.resolveMemCacheWidth scales by DPR and clamps bounds', () {
+      expect(
+        SctvPosterImage.resolveMemCacheWidth(
+          logicalWidth: 104,
+          devicePixelRatio: 3.0,
+        ),
+        312,
+      );
+      expect(
+        SctvPosterImage.resolveMemCacheWidth(
+          logicalWidth: 180,
+          devicePixelRatio: 3.0,
+          maxWidth: 480,
+        ),
+        480,
+      );
+      expect(
+        SctvPosterImage.resolveMemCacheWidth(
+          logicalWidth: 10,
+          devicePixelRatio: 1.0,
+        ),
+        64,
+      );
+    });
+
+    testWidgets(
+      'ShimmerSkeleton shares a single global ticker and stops when TickerMode is disabled or unmounted',
+      (tester) async {
+        final tickerEnabled = ValueNotifier<bool>(true);
+        addTearDown(tickerEnabled.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SctvTheme.dark(),
+            home: ValueListenableBuilder<bool>(
+              valueListenable: tickerEnabled,
+              builder: (context, enabled, _) => TickerMode(
+                enabled: enabled,
+                child: const Column(
+                  children: <Widget>[
+                    ShimmerSkeleton(width: 120, height: 60),
+                    ShimmerSkeleton(width: 120, height: 60),
+                    ShimmerSkeleton(width: 120, height: 60),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(debugIsSharedShimmerTickerActive, isTrue);
+
+        // Hiding the subtree (e.g. inactive IndexedStack tab) stops the shared ticker.
+        tickerEnabled.value = false;
+        await tester.pump();
+        expect(debugIsSharedShimmerTickerActive, isFalse);
+
+        // Restoring visibility resumes it, and unmounting tears it down cleanly.
+        tickerEnabled.value = true;
+        await tester.pump();
+        expect(debugIsSharedShimmerTickerActive, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(debugIsSharedShimmerTickerActive, isFalse);
+      },
+    );
   });
 }
