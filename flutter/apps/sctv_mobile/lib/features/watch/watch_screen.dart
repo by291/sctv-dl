@@ -401,14 +401,13 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
                     tasksById: tasksById,
                     historyMap: historyMap,
                   ),
-        // Placing the batch bar in bottomNavigationBar lets Material 3
-        // automatically float SnackBars above it instead of obscuring it.
-        bottomNavigationBar: !_isFullscreen && watchState.isBatchSelecting
-            ? _BatchDownloadBottomBar(
-                selectedCount: watchState.selectedBatchCount,
-                onEnqueue: () => unawaited(_handleEnqueueBatch()),
-              )
-            : null,
+        // Placing the animated batch bar in bottomNavigationBar lets Material 3
+        // automatically float SnackBars above it while gliding in/out smoothly.
+        bottomNavigationBar: _AnimatedBatchDownloadBottomBar(
+          visible: !_isFullscreen && watchState.isBatchSelecting,
+          selectedCount: watchState.selectedBatchCount,
+          onEnqueue: () => unawaited(_handleEnqueueBatch()),
+        ),
       ),
       ),
     );
@@ -1047,8 +1046,49 @@ class _NoticeBanner extends StatelessWidget {
   }
 }
 
+class _AnimatedBatchDownloadBottomBar extends StatelessWidget {
+  const _AnimatedBatchDownloadBottomBar({
+    required this.visible,
+    required this.selectedCount,
+    required this.onEnqueue,
+  });
+
+  final bool visible;
+  final int selectedCount;
+  final VoidCallback onEnqueue;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        return SizeTransition(
+          sizeFactor: animation,
+          axisAlignment: -1.0,
+          child: FadeTransition(
+            opacity: animation,
+            child: child,
+          ),
+        );
+      },
+      child: visible
+          ? _BatchDownloadBottomBar(
+              key: const ValueKey<String>('watch-batch-bottom-bar'),
+              selectedCount: selectedCount,
+              onEnqueue: onEnqueue,
+            )
+          : const SizedBox.shrink(
+              key: ValueKey<String>('watch-batch-bottom-bar-hidden'),
+            ),
+    );
+  }
+}
+
 class _BatchDownloadBottomBar extends StatelessWidget {
   const _BatchDownloadBottomBar({
+    super.key,
     required this.selectedCount,
     required this.onEnqueue,
   });

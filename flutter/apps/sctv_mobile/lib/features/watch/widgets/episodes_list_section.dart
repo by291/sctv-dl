@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sctv_domain/sctv_domain.dart';
@@ -75,6 +76,50 @@ class EpisodesListSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isCupertino = isCupertinoPlatform(context);
+
+    Widget buildCompactActionButton({
+      required String label,
+      required VoidCallback? onPressed,
+    }) {
+      if (isCupertino) {
+        return CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          minimumSize: const Size(36, 36),
+          onPressed: onPressed,
+          child: Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: onPressed != null
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+      }
+      return TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: colorScheme.primary,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          minimumSize: const Size(40, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: onPressed,
+        child: Text(
+          label,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: onPressed != null
+                ? colorScheme.primary
+                : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
     return Column(
       key: const ValueKey<String>('watch-episodes-section'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,26 +131,38 @@ class EpisodesListSection extends StatelessWidget {
           count: (!isBatchSelecting && contents.isNotEmpty)
               ? contents.length
               : null,
-          actionLabel:
-              (!isBatchSelecting && hasPlayableItems) ? '批量下载' : null,
-          onAction: (!isBatchSelecting && hasPlayableItems)
-              ? onEnterBatchSelect
-              : null,
-          trailing: isBatchSelecting
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    TextButton(
-                      onPressed: hasPlayableItems ? onToggleSelectAll : null,
-                      child: Text(allPlayableSelected ? '取消全选' : '全选'),
-                    ),
-                    TextButton(
-                      onPressed: onExitBatchSelect,
-                      child: const Text('取消'),
-                    ),
-                  ],
-                )
-              : null,
+          trailing: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: isBatchSelecting
+                ? Row(
+                    key: const ValueKey<String>('episodes-header-batch'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      buildCompactActionButton(
+                        label: allPlayableSelected ? '取消全选' : '全选',
+                        onPressed: hasPlayableItems ? onToggleSelectAll : null,
+                      ),
+                      buildCompactActionButton(
+                        label: '取消',
+                        onPressed: onExitBatchSelect,
+                      ),
+                    ],
+                  )
+                : hasPlayableItems
+                    ? KeyedSubtree(
+                        key: const ValueKey<String>('episodes-header-normal'),
+                        child: buildCompactActionButton(
+                          label: '批量下载',
+                          onPressed: onEnterBatchSelect,
+                        ),
+                      )
+                    : const SizedBox(
+                        key: ValueKey<String>('episodes-header-empty'),
+                        height: 36,
+                      ),
+          ),
         ),
         const SizedBox(height: 10),
         if (contents.isEmpty)
@@ -182,36 +239,69 @@ class _EpisodeRow extends StatelessWidget {
             ? colorScheme.primaryContainer.withValues(alpha: 0.35)
             : colorScheme.surfaceContainerLow;
 
-    return AdaptivePressCard(
-      borderRadius: BorderRadius.circular(12),
-      color: cardColor,
-      padding: const EdgeInsets.all(10),
-      onTap: onTap,
-      onLongPress: onLongPress,
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: cardColor),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      builder: (context, animatedColor, child) {
+        return AdaptivePressCard(
+          borderRadius: BorderRadius.circular(12),
+          color: animatedColor ?? cardColor,
+          padding: const EdgeInsets.all(10),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: child!,
+        );
+      },
       child: Opacity(
         opacity: content.playable ? 1.0 : 0.52,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            if (isBatchSelecting) ...<Widget>[
-              SizedBox(
-                width: 28,
-                child: Icon(
-                  !content.playable
-                      ? Icons.remove_circle_outline_rounded
-                      : isSelected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                  size: 20,
-                  color: !content.playable
-                      ? colorScheme.onSurfaceVariant.withValues(alpha: 0.45)
-                      : isSelected
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+            ClipRect(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                width: isBatchSelecting ? 34 : 0,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: isBatchSelecting ? 1.0 : 0.0,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SizedBox(
+                        width: 28,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 140),
+                          child: Icon(
+                            key: ValueKey<String>(
+                              !content.playable
+                                  ? 'disabled'
+                                  : isSelected
+                                      ? 'selected'
+                                      : 'unselected',
+                            ),
+                            !content.playable
+                                ? Icons.remove_circle_outline_rounded
+                                : isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                            size: 20,
+                            color: !content.playable
+                                ? colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.45)
+                                : isSelected
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 6),
-            ],
+            ),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: SizedBox(

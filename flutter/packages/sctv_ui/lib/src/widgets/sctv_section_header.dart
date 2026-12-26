@@ -40,7 +40,9 @@ class SctvSectionHeader extends StatelessWidget {
     final showAction =
         actionLabel != null && actionLabel!.trim().isNotEmpty && onAction != null;
 
-    return Row(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 36),
+      child: Row(
       children: <Widget>[
         Expanded(
           child: Row(
@@ -138,6 +140,7 @@ class SctvSectionHeader extends StatelessWidget {
           trailing!,
         ],
       ],
+      ),
     );
   }
 }
