@@ -12,6 +12,13 @@ import {
   createPreferencesStore,
   usePreferencesStore,
 } from '../src/services/storage/preferences-store.js';
+import {
+  MAX_SAVED_VIDEOS,
+  SAVED_VIDEOS_STORAGE_KEY,
+  createSavedVideosStore,
+  useSavedVideosStore,
+} from '../src/services/storage/saved-videos-store.js';
+import type { SavedVideoInput } from '../src/services/storage/saved-videos-store.js';
 import type { StorageLike } from '../src/services/storage/storage-utils.js';
 import {
   MAX_WATCH_HISTORY_ENTRIES,
@@ -374,5 +381,169 @@ describe('usePreferencesStore', () => {
     isolatedStore.getState().update({ theme: 'dark' });
     expect(isolatedStore.getState().theme).toBe('dark');
     expect(document.documentElement.dataset.theme).toBe('light');
+  });
+});
+
+function createSavedVideoInput(
+  overrides: Partial<SavedVideoInput> = {},
+): SavedVideoInput {
+  return {
+    programmeId: 'prog-1',
+    programmeName: '四川新闻联播',
+    dateId: 'date-1',
+    date: '2026-12-24',
+    contentId: 'content-1',
+    title: '2026年12月24日 完整版',
+    coverUrl: 'https://kscgc.scgchc.com/sctv/a.jpg',
+    ...overrides,
+  };
+}
+
+describe('useSavedVideosStore', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useSavedVideosStore.getState().hydrate();
+    vi.restoreAllMocks();
+  });
+
+  it('toggles saved videos, returns new state, sorts newest first, and persists under sctv.savedVideos.v1', () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+
+    expect(useSavedVideosStore.getState().entries).toEqual([]);
+    expect(useSavedVideosStore.getState().has('c1')).toBe(false);
+
+    nowSpy.mockReturnValueOnce(1000);
+    const addedFirst = useSavedVideosStore
+      .getState()
+      .toggle(createSavedVideoInput({ contentId: 'c1', title: '第一条' }));
+    expect(addedFirst).toBe(true);
+
+    nowSpy.mockReturnValueOnce(2000);
+    const addedSecond = useSavedVideosStore
+      .getState()
+      .toggle(createSavedVideoInput({ contentId: 'c2', title: '第二条' }));
+    expect(addedSecond).toBe(true);
+
+    expect(useSavedVideosStore.getState().has('c1')).toBe(true);
+    expect(useSavedVideosStore.getState().entries.map((item) => item.contentId)).toEqual([
+      'c2',
+      'c1',
+    ]);
+
+    const persisted = JSON.parse(
+      window.localStorage.getItem(SAVED_VIDEOS_STORAGE_KEY) ?? 'null',
+    );
+    expect(persisted).toEqual(useSavedVideosStore.getState().entries);
+
+    // Toggling an existing video removes it and returns false.
+    const removedFirst = useSavedVideosStore
+      .getState()
+      .toggle(createSavedVideoInput({ contentId: 'c1', title: '第一条' }));
+    expect(removedFirst).toBe(false);
+    expect(useSavedVideosStore.getState().has('c1')).toBe(false);
+    expect(useSavedVideosStore.getState().entries.map((item) => item.contentId)).toEqual([
+      'c2',
+    ]);
+  });
+
+  it('upserts on save, ignores incomplete keys, and caps entries at 500 keeping the newest', () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+
+    // Missing required routing IDs must be ignored rather than creating broken bookmarks.
+    useSavedVideosStore.getState().save(createSavedVideoInput({ contentId: '' }));
+    useSavedVideosStore.getState().save(createSavedVideoInput({ dateId: '' }));
+    useSavedVideosStore.getState().save(createSavedVideoInput({ programmeId: '' }));
+    expect(useSavedVideosStore.getState().entries).toEqual([]);
+
+    nowSpy.mockReturnValueOnce(1000);
+    useSavedVideosStore
+      .getState()
+      .save(createSavedVideoInput({ contentId: 'dup', title: '旧标题' }));
+    nowSpy.mockReturnValueOnce(2000);
+    useSavedVideosStore
+      .getState()
+      .save(createSavedVideoInput({ contentId: 'other', title: '其他' }));
+    nowSpy.mockReturnValueOnce(3000);
+    useSavedVideosStore
+      .getState()
+      .save(createSavedVideoInput({ contentId: 'dup', title: '新标题' }));
+
+    expect(useSavedVideosStore.getState().entries).toHaveLength(2);
+    expect(useSavedVideosStore.getState().entries[0]).toMatchObject({
+      contentId: 'dup',
+      title: '新标题',
+      savedAt: 3000,
+    });
+
+    useSavedVideosStore.getState().clear();
+    for (let i = 1; i <= MAX_SAVED_VIDEOS + 10; i += 1) {
+      nowSpy.mockReturnValueOnce(i * 100);
+      useSavedVideosStore
+        .getState()
+        .save(createSavedVideoInput({ contentId: `s-${i}`, title: `收藏 ${i}` }));
+    }
+
+    const entries = useSavedVideosStore.getState().entries;
+    expect(entries).toHaveLength(MAX_SAVED_VIDEOS);
+    expect(entries[0]?.contentId).toBe(`s-${MAX_SAVED_VIDEOS + 10}`);
+    expect(entries[MAX_SAVED_VIDEOS - 1]?.contentId).toBe('s-11');
+  });
+
+  it('supports remove, clear, React selector reactivity, corrupted data recovery, and throwing storage', () => {
+    const { result } = renderHook(() =>
+      useSavedVideosStore((state) => state.entries),
+    );
+    const nowSpy = vi.spyOn(Date, 'now');
+
+    act(() => {
+      nowSpy.mockReturnValueOnce(1000);
+      useSavedVideosStore
+        .getState()
+        .save(createSavedVideoInput({ contentId: 'c1' }));
+      nowSpy.mockReturnValueOnce(2000);
+      useSavedVideosStore
+        .getState()
+        .save(createSavedVideoInput({ contentId: 'c2' }));
+    });
+    expect(result.current.map((entry) => entry.contentId)).toEqual(['c2', 'c1']);
+
+    act(() => {
+      useSavedVideosStore.getState().remove('c1');
+    });
+    expect(result.current.map((entry) => entry.contentId)).toEqual(['c2']);
+
+    act(() => {
+      useSavedVideosStore.getState().clear();
+    });
+    expect(result.current).toEqual([]);
+
+    // Corrupted JSON falls back cleanly to an empty list.
+    window.localStorage.setItem(SAVED_VIDEOS_STORAGE_KEY, '{broken-json');
+    useSavedVideosStore.getState().hydrate();
+    expect(useSavedVideosStore.getState().entries).toEqual([]);
+
+    // Valid records are retained while malformed entries are discarded.
+    const validEntry = {
+      ...createSavedVideoInput({ contentId: 'valid-1' }),
+      savedAt: 5000,
+    };
+    window.localStorage.setItem(
+      SAVED_VIDEOS_STORAGE_KEY,
+      JSON.stringify([
+        validEntry,
+        { contentId: 'missing-date', programmeId: 'p1' },
+        { ...validEntry, savedAt: Number.NaN },
+        null,
+      ]),
+    );
+    useSavedVideosStore.getState().hydrate();
+    expect(useSavedVideosStore.getState().entries).toEqual([validEntry]);
+
+    const isolatedStore = createSavedVideosStore(createThrowingStorage());
+    expect(isolatedStore.getState().entries).toEqual([]);
+    expect(() =>
+      isolatedStore.getState().toggle(createSavedVideoInput({ contentId: 'mem-1' })),
+    ).not.toThrow();
+    expect(isolatedStore.getState().entries).toHaveLength(1);
   });
 });
