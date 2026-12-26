@@ -1,0 +1,434 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sctv_ui/sctv_ui.dart';
+
+Widget _wrapWithPlatform({
+  required TargetPlatform platform,
+  required Brightness brightness,
+  required Widget child,
+}) {
+  final theme = brightness == Brightness.dark
+      ? SctvTheme.dark()
+      : SctvTheme.light();
+  return MaterialApp(
+    key: ValueKey<String>('${platform.name}-${brightness.name}'),
+    theme: theme.copyWith(platform: platform),
+    home: Scaffold(body: child),
+  );
+}
+
+void main() {
+  group('SctvTheme & SctvExtraColors', () {
+    test('light and dark brand tokens match SCTV design system', () {
+      final light = SctvTheme.light();
+      final dark = SctvTheme.dark();
+
+      expect(light.colorScheme.primary, const Color(0xFFD92D3B));
+      expect(light.scaffoldBackgroundColor, const Color(0xFFF6F6F8));
+      expect(light.cardColor, const Color(0xFFFFFFFF));
+      expect(light.extension<SctvExtraColors>(), isNotNull);
+      expect(
+        light.extension<SctvExtraColors>()!.cinemaSurface,
+        const Color(0xFF050608),
+      );
+
+      expect(dark.colorScheme.primary, const Color(0xFFF04856));
+      expect(dark.scaffoldBackgroundColor, const Color(0xFF0D0F14));
+      expect(dark.cardColor, const Color(0xFF151821));
+      expect(dark.extension<SctvExtraColors>(), isNotNull);
+      expect(
+        dark.extension<SctvExtraColors>()!.subtleSurface,
+        const Color(0xFF1C202C),
+      );
+      expect(
+        dark.extension<SctvExtraColors>()!.cinemaSurface,
+        const Color(0xFF050608),
+      );
+    });
+
+    test('SctvExtraColors copyWith and lerp work cleanly', () {
+      const a = SctvExtraColors.light;
+      const b = SctvExtraColors.dark;
+
+      final copied = a.copyWith(cinemaSurface: const Color(0xFF112233));
+      expect(copied.cinemaSurface, const Color(0xFF112233));
+      expect(copied.subtleSurface, a.subtleSurface);
+
+      final lerped = a.lerp(b, 0.5);
+      expect(lerped.subtleSurface, Color.lerp(a.subtleSurface, b.subtleSurface, 0.5));
+      expect(a.lerp(null, 0.5), a);
+    });
+
+    test('dynamicScheme overrides primary when supplied', () {
+      final dynamicLight = ColorScheme.fromSeed(
+        seedColor: Colors.teal,
+        brightness: Brightness.light,
+      );
+      final theme = SctvTheme.light(dynamicScheme: dynamicLight);
+      expect(theme.colorScheme.primary, isNot(const Color(0xFFD92D3B)));
+      expect(theme.extension<SctvExtraColors>(), isNotNull);
+    });
+  });
+
+  group('Platform detection & adaptive dialogs', () {
+    testWidgets('showAdaptiveConfirmDialog renders CupertinoAlertDialog on iOS', (
+      tester,
+    ) async {
+      bool? confirmed;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                confirmed = await showAdaptiveConfirmDialog(
+                  context,
+                  title: '清空收藏',
+                  message: '确认清空所有收藏视频？',
+                  confirmLabel: '清空',
+                  destructive: true,
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tester.tap(find.text('清空'));
+      await tester.pumpAndSettle();
+
+      expect(confirmed, isTrue);
+    });
+
+    testWidgets('showAdaptiveConfirmDialog renders Material AlertDialog on Android', (
+      tester,
+    ) async {
+      bool? confirmed;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.dark,
+          child: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                confirmed = await showAdaptiveConfirmDialog(
+                  context,
+                  title: '删除下载',
+                  message: '确认删除该任务？',
+                  confirmLabel: '删除',
+                  destructive: true,
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(CupertinoAlertDialog), findsNothing);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      expect(confirmed, isFalse);
+    });
+
+    testWidgets('showAdaptiveModalSheet renders title and body on iOS and Android', (
+      tester,
+    ) async {
+      for (final platform in <TargetPlatform>[
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      ]) {
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: platform,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  showAdaptiveModalSheet<void>(
+                    context,
+                    title: '播放设置',
+                    builder: (_) => const Text('Sheet Body'),
+                  );
+                },
+                child: const Text('Show Sheet'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Show Sheet'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('播放设置'), findsOneWidget);
+        expect(find.text('Sheet Body'), findsOneWidget);
+
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
+  group('Adaptive scroll physics & refresh', () {
+    testWidgets('adaptiveScrollPhysics returns Bouncing on iOS and Clamping on Android', (
+      tester,
+    ) async {
+      ScrollPhysics? iosPhysics;
+      ScrollPhysics? androidPhysics;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) {
+              iosPhysics = adaptiveScrollPhysics(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(iosPhysics, isA<BouncingScrollPhysics>());
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) {
+              androidPhysics = adaptiveScrollPhysics(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(androidPhysics, isA<ClampingScrollPhysics>());
+    });
+
+    testWidgets('AdaptiveRefreshScrollView chooses platform refresh control', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: AdaptiveRefreshScrollView(
+            onRefresh: () async {},
+            slivers: const <Widget>[
+              SliverToBoxAdapter(child: Text('Item')),
+            ],
+          ),
+        ),
+      );
+      expect(
+        find.byType(CupertinoSliverRefreshControl, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.byType(RefreshIndicator), findsNothing);
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: AdaptiveRefreshScrollView(
+            onRefresh: () async {},
+            slivers: const <Widget>[
+              SliverToBoxAdapter(child: Text('Item')),
+            ],
+          ),
+        ),
+      );
+      expect(find.byType(RefreshIndicator), findsOneWidget);
+      expect(find.byType(CupertinoSliverRefreshControl), findsNothing);
+    });
+  });
+
+  group('AdaptivePressCard, AdaptiveSwitch, buildAdaptivePage & feedback', () {
+    testWidgets('AdaptivePressCard disables Material InkWell on iOS', (
+      tester,
+    ) async {
+      var tapped = false;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: AdaptivePressCard(
+            onTap: () => tapped = true,
+            child: const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Card'),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(InkWell), findsNothing);
+      await tester.tap(find.text('Card'));
+      await tester.pumpAndSettle();
+      expect(tapped, isTrue);
+    });
+
+    testWidgets('AdaptivePressCard uses Material InkWell on Android', (
+      tester,
+    ) async {
+      var tapped = false;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: AdaptivePressCard(
+            onTap: () => tapped = true,
+            child: const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Card'),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(InkWell), findsOneWidget);
+      await tester.tap(find.text('Card'));
+      await tester.pumpAndSettle();
+      expect(tapped, isTrue);
+    });
+
+    testWidgets('buildAdaptivePage returns CupertinoPage on iOS and MaterialPage on Android', (
+      tester,
+    ) async {
+      Page<void>? iosPage;
+      Page<void>? androidPage;
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) {
+              iosPage = buildAdaptivePage<void>(
+                context: context,
+                key: const ValueKey<String>('watch'),
+                child: const SizedBox.shrink(),
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(iosPage, isA<CupertinoPage<void>>());
+
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) {
+              androidPage = buildAdaptivePage<void>(
+                context: context,
+                key: const ValueKey<String>('watch'),
+                child: const SizedBox.shrink(),
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(androidPage, isA<MaterialPage<void>>());
+    });
+
+    testWidgets('AdaptiveSwitch toggles value across platforms', (tester) async {
+      var value = false;
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: StatefulBuilder(
+            builder: (context, setState) => AdaptiveSwitch(
+              value: value,
+              onChanged: (next) => setState(() => value = next),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(value, isTrue);
+    });
+
+    testWidgets('showAdaptiveFeedback shows SnackBar on Android and overlay pill on iOS', (
+      tester,
+    ) async {
+      var undoneAndroid = false;
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.android,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAdaptiveFeedback(
+                context,
+                message: '已取消收藏',
+                actionLabel: '撤销',
+                onAction: () => undoneAndroid = true,
+              ),
+              child: const Text('Trigger'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(undoneAndroid, isTrue);
+
+      var undoneIos = false;
+      await tester.pumpWidget(
+        _wrapWithPlatform(
+          platform: TargetPlatform.iOS,
+          brightness: Brightness.light,
+          child: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAdaptiveFeedback(
+                context,
+                message: '已取消收藏',
+                actionLabel: '撤销',
+                onAction: () => undoneIos = true,
+              ),
+              child: const Text('Trigger'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Trigger'));
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('已取消收藏'), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(undoneIos, isTrue);
+    });
+  });
+}
