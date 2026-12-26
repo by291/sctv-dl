@@ -14,18 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,13 +40,10 @@ import com.sctv.dl.core.designsystem.component.ShimmerBox
 import com.sctv.dl.feature.home.SpotlightItem
 
 /**
- * Horizontal spotlight carousel highlighting up to 4 latest broadcast editions
- * (pinned programmes first, filled with top catalogue programmes to match Web behavior).
- *
- * Uses a snapping [HorizontalPager] with a right-edge next-card peek when multiple slides
- * exist and full-width presentation for a single slide, preventing squished typography or
- * badge collisions while keeping slide 0 anchored to the highest-priority programme.
+ * Horizontal Material 3 multi-browse spotlight shelf highlighting up to 4 latest broadcast
+ * editions (pinned programmes first, filled with top catalogue programmes to match Web).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LatestSpotlightCarousel(
     items: List<SpotlightItem>,
@@ -76,65 +73,29 @@ fun LatestSpotlightCarousel(
                 onClick = { onPlayClip(single.programmeId, single.dateId, single.videoId) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(196.dp)
+                    .height(184.dp)
                     .clip(MaterialTheme.shapes.large),
             )
         } else {
-            val pagerState = rememberPagerState(initialPage = 0) { items.size }
-            val leadingId = items.firstOrNull()?.programmeId
+            val carouselState = rememberCarouselState { items.size }
 
-            // Snap back to slide 0 whenever the highest-priority (e.g. newly pinned) slide changes.
-            LaunchedEffect(leadingId) {
-                if (pagerState.currentPage != 0) {
-                    pagerState.scrollToPage(0)
-                }
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(end = 28.dp),
-                    pageSpacing = 12.dp,
+            HorizontalMultiBrowseCarousel(
+                state = carouselState,
+                preferredItemWidth = 312.dp,
+                itemSpacing = 12.dp,
+                contentPadding = PaddingValues(horizontal = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(184.dp),
+            ) { index ->
+                val item = items[index]
+                SpotlightCarouselCard(
+                    item = item,
+                    onClick = { onPlayClip(item.programmeId, item.dateId, item.videoId) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(196.dp),
-                ) { index ->
-                    val item = items[index]
-                    SpotlightCarouselCard(
-                        item = item,
-                        onClick = { onPlayClip(item.programmeId, item.dateId, item.videoId) },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(MaterialTheme.shapes.large),
-                    )
-                }
-
-                // Compact page indicator dots showing active spotlight position.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    repeat(items.size) { index ->
-                        val isSelected = index == pagerState.currentPage
-                        Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(if (isSelected) 18.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-                                    },
-                                ),
-                        )
-                    }
-                }
+                        .fillMaxSize()
+                        .maskClip(MaterialTheme.shapes.large),
+                )
             }
         }
     }
