@@ -7,17 +7,27 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>观察四川 · 节目点播</title>
     <script>
-      // Apply persisted theme before first paint to prevent a light/dark flash.
+      // Resolve and apply persisted theme preference (`system` | `light` | `dark`)
+      // before first paint so switching or reloading never flashes the wrong palette.
       try {
-        var raw = localStorage.getItem('sctv.preferences.v1');
+        var raw = localStorage.getItem('sctv.preferences.v2');
+        var pref = 'system';
         if (raw) {
           var parsed = JSON.parse(raw);
-          if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
-            document.documentElement.dataset.theme = parsed.theme;
+          var candidate = parsed && parsed.state && parsed.state.theme;
+          if (candidate === 'dark' || candidate === 'light' || candidate === 'system') {
+            pref = candidate;
           }
         }
+        var resolved =
+          pref === 'system'
+            ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+            : pref;
+        document.documentElement.dataset.theme = resolved;
       } catch (_err) {
-        // Ignore unavailable or corrupted localStorage and fall back to default light theme.
+        // Ignore unavailable or corrupted localStorage and fall back to CSS default light theme.
       }
     </script>
   </head>
