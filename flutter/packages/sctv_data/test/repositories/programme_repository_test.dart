@@ -312,5 +312,86 @@ void main() {
       await repository.getContents('p1', 'd1');
       expect(upstream.fetchContentsCalls, 2);
     });
+
+    test('stale pre-refresh getProgrammes and getDates do not regress cached clips metadata', () async {
+      final staleProgrammesCompleter = Completer<List<Programme>>();
+      final freshProgrammesCompleter = Completer<List<Programme>>();
+      final staleDatesCompleter = Completer<List<BroadcastDate>>();
+      final freshDatesCompleter = Completer<List<BroadcastDate>>();
+
+      var programmesCall = 0;
+      var datesCall = 0;
+
+      final upstream = _FakeUpstreamDataSource();
+      upstream.onFetchProgrammes = () {
+        programmesCall++;
+        return programmesCall == 1
+            ? staleProgrammesCompleter.future
+            : freshProgrammesCompleter.future;
+      };
+      upstream.onFetchDates = (_) {
+        datesCall++;
+        return datesCall == 1
+            ? staleDatesCompleter.future
+            : freshDatesCompleter.future;
+      };
+
+      final repository = ProgrammeRepository(upstream, nowMs: () => 0);
+      final emissions = <List<CachedEditionClip>>[];
+      final subscription = repository.watchCachedClips().listen(emissions.add);
+      await pumpEventQueue();
+
+      await repository.getContents('p1', 'd1');
+
+      final oldProgrammesFuture = repository.getProgrammes();
+      final freshProgrammesFuture = repository.getProgrammes(forceRefresh: true);
+      freshProgrammesCompleter.complete(const <Programme>[
+        Programme(id: 'p1', name: '新节目名', coverUrl: null),
+      ]);
+      await freshProgrammesFuture;
+      await pumpEventQueue();
+
+      expect(repository.currentCachedClips.single.programmeName, '新节目名');
+
+      staleProgrammesCompleter.complete(const <Programme>[
+        Programme(id: 'p1', name: '旧节目名', coverUrl: null),
+      ]);
+      await oldProgrammesFuture;
+      await pumpEventQueue();
+
+      expect(repository.currentCachedClips.single.programmeName, '新节目名');
+      expect(
+        emissions.any(
+          (list) => list.any((clip) => clip.programmeName == '旧节目名'),
+        ),
+        isFalse,
+      );
+
+      final oldDatesFuture = repository.getDates('p1');
+      final freshDatesFuture = repository.getDates('p1', forceRefresh: true);
+      freshDatesCompleter.complete(const <BroadcastDate>[
+        BroadcastDate(id: 'd1', date: '2026-12-26'),
+      ]);
+      await freshDatesFuture;
+      await pumpEventQueue();
+
+      expect(repository.currentCachedClips.single.broadcastDate, '2026-12-26');
+
+      staleDatesCompleter.complete(const <BroadcastDate>[
+        BroadcastDate(id: 'd1', date: '2026-12-20'),
+      ]);
+      await oldDatesFuture;
+      await pumpEventQueue();
+
+      expect(repository.currentCachedClips.single.broadcastDate, '2026-12-26');
+      expect(
+        emissions.any(
+          (list) => list.any((clip) => clip.broadcastDate == '2026-12-20'),
+        ),
+        isFalse,
+      );
+
+      await subscription.cancel();
+    });
   });
 }

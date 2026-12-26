@@ -79,6 +79,8 @@ final class _SingleflightTtlCache<K, V> {
     required Duration ttl,
     required bool forceRefresh,
     required Future<V> Function() loader,
+    void Function(V value)? onCommit,
+    void Function(V value)? onHit,
   }) {
     final currentTime = _nowMs();
 
@@ -89,6 +91,7 @@ final class _SingleflightTtlCache<K, V> {
           // Re-insert to promote hot entries to the MRU tail.
           _entries.remove(key);
           _entries[key] = cached;
+          onHit?.call(cached.value);
           return Future<V>.value(cached.value);
         }
         _entries.remove(key);
@@ -117,6 +120,7 @@ final class _SingleflightTtlCache<K, V> {
       version: version,
       epoch: epoch,
       loader: loader,
+      onCommit: onCommit,
       completer: completer,
     );
 
@@ -129,17 +133,21 @@ final class _SingleflightTtlCache<K, V> {
     required int version,
     required int epoch,
     required Future<V> Function() loader,
+    required void Function(V value)? onCommit,
     required Completer<V> completer,
   }) async {
     try {
       final value = await loader();
-      _commitIfLatest(
+      final committed = _commitIfLatest(
         key: key,
         value: value,
         ttlMs: ttlMs,
         version: version,
         epoch: epoch,
       );
+      if (committed) {
+        onCommit?.call(value);
+      }
       if (!completer.isCompleted) {
         completer.complete(value);
       }
@@ -181,7 +189,7 @@ final class _SingleflightTtlCache<K, V> {
     return snapshot;
   }
 
-  void _commitIfLatest({
+  bool _commitIfLatest({
     required K key,
     required V value,
     required int ttlMs,
@@ -189,17 +197,17 @@ final class _SingleflightTtlCache<K, V> {
     required int epoch,
   }) {
     if (ttlMs <= 0 || epoch != _clearEpoch) {
-      return;
+      return false;
     }
 
     final active = _inFlight[key];
     if (active != null && active.version > version) {
-      return;
+      return false;
     }
 
     final existing = _entries[key];
     if (existing != null && existing.version > version) {
-      return;
+      return false;
     }
 
     final currentTime = _nowMs();
@@ -211,6 +219,7 @@ final class _SingleflightTtlCache<K, V> {
     );
 
     _enforceCapacity(currentTime);
+    return true;
   }
 
   void _enforceCapacity(int currentTime) {
@@ -264,7 +273,6 @@ class ProgrammeRepository {
       StreamController<List<CachedEditionClip>>.broadcast();
 
   List<CachedEditionClip> _currentCachedClips = const <CachedEditionClip>[];
-  int _metadataEpoch = 0;
 
   /// Creates a [ProgrammeRepository] backed by [_upstreamDataSource].
   ///
@@ -308,48 +316,44 @@ class ProgrammeRepository {
   }
 
   /// Loads the programme catalogue (cached for [programmesTtl]).
-  Future<List<Programme>> getProgrammes({bool forceRefresh = false}) async {
-    final epoch = _metadataEpoch;
-    final programmes = await _programmesCache.getOrLoad(
+  Future<List<Programme>> getProgrammes({bool forceRefresh = false}) {
+    return _programmesCache.getOrLoad(
       key: _programmesCacheKey,
       ttl: programmesTtl,
       forceRefresh: forceRefresh,
       loader: _upstreamDataSource.fetchProgrammes,
+      // Only update enrichment metadata when this load wins cache commit so
+      // slower pre-refresh responses cannot regress clip labels.
+      onCommit: (programmes) {
+        for (final programme in programmes) {
+          _programmeNames[programme.id] = programme.name;
+        }
+        _rebuildCachedClips();
+      },
     );
-
-    if (epoch == _metadataEpoch) {
-      for (final programme in programmes) {
-        _programmeNames[programme.id] = programme.name;
-      }
-      _rebuildCachedClips();
-    }
-
-    return programmes;
   }
 
   /// Loads broadcast dates for [programmeId] (cached for [datesTtl], LRU cap 64).
   Future<List<BroadcastDate>> getDates(
     String programmeId, {
     bool forceRefresh = false,
-  }) async {
-    final epoch = _metadataEpoch;
-    final dates = await _datesCache.getOrLoad(
+  }) {
+    return _datesCache.getOrLoad(
       key: programmeId,
       ttl: datesTtl,
       forceRefresh: forceRefresh,
       loader: () => _upstreamDataSource.fetchDates(programmeId),
+      onCommit: (dates) {
+        for (final broadcastDate in dates) {
+          _broadcastDates[
+              _ContentsCacheKey(
+                programmeId: programmeId,
+                dateId: broadcastDate.id,
+              )] = broadcastDate.date;
+        }
+        _rebuildCachedClips();
+      },
     );
-
-    if (epoch == _metadataEpoch) {
-      for (final broadcastDate in dates) {
-        _broadcastDates[
-            _ContentsCacheKey(programmeId: programmeId, dateId: broadcastDate.id)] =
-            broadcastDate.date;
-      }
-      _rebuildCachedClips();
-    }
-
-    return dates;
   }
 
   /// Loads clips for [programmeId] and [dateId] (cached for [contentsTtl],
@@ -358,21 +362,16 @@ class ProgrammeRepository {
     String programmeId,
     String dateId, {
     bool forceRefresh = false,
-  }) async {
-    final epoch = _metadataEpoch;
+  }) {
     final key = _ContentsCacheKey(programmeId: programmeId, dateId: dateId);
-    final contents = await _contentsCache.getOrLoad(
+    return _contentsCache.getOrLoad(
       key: key,
       ttl: contentsTtl,
       forceRefresh: forceRefresh,
       loader: () => _upstreamDataSource.fetchContents(programmeId, dateId),
+      onCommit: (_) => _rebuildCachedClips(),
+      onHit: (_) => _rebuildCachedClips(),
     );
-
-    if (epoch == _metadataEpoch) {
-      _rebuildCachedClips();
-    }
-
-    return contents;
   }
 
   /// Clears all in-memory metadata caches and empties [currentCachedClips].
@@ -380,7 +379,6 @@ class ProgrammeRepository {
   /// Any in-flight pre-clear requests are prevented from repopulating caches or
   /// metadata maps upon completion.
   void clearCache() {
-    _metadataEpoch++;
     _programmesCache.clear();
     _datesCache.clear();
     _contentsCache.clear();
