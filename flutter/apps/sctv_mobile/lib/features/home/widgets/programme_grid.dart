@@ -162,30 +162,6 @@ class _ProgrammeCard extends StatelessWidget {
                     fallbackLabel: programme.name,
                     fit: BoxFit.cover,
                   ),
-                  if (isPinned)
-                    Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          '置顶',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            height: 1.15,
-                          ),
-                        ),
-                      ),
-                    ),
                   Positioned(
                     top: 0,
                     right: 0,
