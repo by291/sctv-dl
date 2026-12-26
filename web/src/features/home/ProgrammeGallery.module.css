@@ -7,7 +7,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-7) var(--space-6);
+  gap: var(--space-8) var(--space-6);
 }
 
 /* Frameless 16:9 posters sitting directly on the canvas without bulky box frames */
