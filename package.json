@@ -4,10 +4,17 @@
   "type": "module",
   "packageManager": "pnpm@11.28.0",
   "scripts": {
-    "dev": "pnpm --parallel --filter @sctv/server --filter @sctv/web dev",
+    "dev": "pnpm --filter @sctv/core build && pnpm --parallel --filter @sctv/core --filter @sctv/server --filter @sctv/web dev",
     "build": "pnpm --filter @sctv/core build && pnpm --filter @sctv/server --filter @sctv/web build",
     "start": "PORT=${PORT:-3000} node packages/server/dist/index.js",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0"
   }
 }
