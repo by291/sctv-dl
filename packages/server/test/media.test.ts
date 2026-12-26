@@ -1,13 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
 
 import type { ApiErrorPayload } from '@sctv/core';
 import { MEDIA_REFERER } from '@sctv/core';
 
 import { createApp } from '../src/app.js';
+import { createMediaRoutes } from '../src/routes/media.js';
 
 const TRUSTED_MEDIA_URL = 'https://fscgc.scgchc.com/a.mp4';
 const tempDirs: string[] = [];
@@ -15,8 +17,13 @@ const tempDirs: string[] = [];
 function createTempStaticDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'sctv-server-static-'));
   tempDirs.push(dir);
+  mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>SCTV</title>');
   writeFileSync(join(dir, 'app.js'), 'console.log("ok");');
+  writeFileSync(
+    join(dir, 'assets', 'bundle-hash123.js'),
+    `console.log("${'x'.repeat(2048)}");`,
+  );
   return dir;
 }
 
@@ -349,23 +356,140 @@ describe('GET/HEAD /media/video', () => {
     const body = (await res.json()) as ApiErrorPayload;
     expect(body.error.kind).toBe('network');
   });
+
+  it('aborts with 504 when upstream headers stall past headersTimeoutMs, but never times out active streams', async () => {
+    let stalledReason: unknown;
+    const stalledFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            stalledReason = init.signal?.reason;
+            reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+          },
+          { once: true },
+        );
+      });
+    });
+
+    const timeoutApp = new Hono();
+    timeoutApp.route(
+      '/media',
+      createMediaRoutes({ fetchImpl: stalledFetch, headersTimeoutMs: 25 }),
+    );
+
+    const timeoutRes = await timeoutApp.request(
+      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
+    );
+    expect(timeoutRes.status).toBe(504);
+    expect((stalledReason as Error | undefined)?.name).toBe('TimeoutError');
+    expect(((await timeoutRes.json()) as ApiErrorPayload).error.kind).toBe('timeout');
+
+    // Once headers arrive, slow body streaming must continue past `headersTimeoutMs`.
+    const slowBodyFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          expect(init?.signal?.aborted).toBe(false);
+          controller.enqueue(new Uint8Array([3, 4]));
+          controller.close();
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'video/mp4' },
+      });
+    });
+
+    const streamApp = new Hono();
+    streamApp.route(
+      '/media',
+      createMediaRoutes({ fetchImpl: slowBodyFetch, headersTimeoutMs: 25 }),
+    );
+
+    const streamRes = await streamApp.request(
+      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
+    );
+    expect(streamRes.status).toBe(200);
+    expect(Array.from(new Uint8Array(await streamRes.arrayBuffer()))).toEqual([
+      1, 2, 3, 4,
+    ]);
+  });
 });
 
 describe('createApp static SPA serving', () => {
-  it('serves static assets and falls back non-API/media GET routes to index.html', async () => {
+  it('serves static assets with Cache-Control, compresses API & static assets, and leaves /media uncompressed', async () => {
     const staticDir = createTempStaticDir();
-    const app = createApp({ fetchImpl: vi.fn<typeof fetch>(), staticDir });
+    const largeProgrammes = Array.from({ length: 40 }, (_, i) => ({
+      id: String(i + 1),
+      name: `四川卫视测试节目名称第${i + 1}档`,
+      cover: `/sctv/${i + 1}/cover.jpg`,
+    }));
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/app/v1/programs')) {
+        return new Response(
+          JSON.stringify({ rs: 200, data: { records: largeProgrammes } }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
+      return new Response(new Uint8Array(2048).fill(0x41), {
+        status: 200,
+        headers: {
+          'content-type': 'video/mp4',
+          'content-length': '2048',
+        },
+      });
+    });
+
+    const app = createApp({ fetchImpl, staticDir });
 
     const healthRes = await app.request('/api/health');
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ status: 'ok' });
 
+    // Large JSON API responses are gzip-compressed when client accepts gzip.
+    const apiRes = await app.request('/api/v1/programmes', {
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.headers.get('content-encoding')).toBe('gzip');
+
+    // `/media/*` video streams must never be touched by compression middleware.
+    const mediaRes = await app.request(
+      `/media/video?url=${encodeURIComponent(TRUSTED_MEDIA_URL)}`,
+      { headers: { 'Accept-Encoding': 'gzip' } },
+    );
+    expect(mediaRes.status).toBe(200);
+    expect(mediaRes.headers.get('content-encoding')).toBeNull();
+    expect(mediaRes.headers.get('content-length')).toBe('2048');
+
     const assetRes = await app.request('/app.js');
     expect(assetRes.status).toBe(200);
     expect(await assetRes.text()).toBe('console.log("ok");');
 
+    // Hashed Vite assets under `/assets/*` get immutable caching and gzip compression.
+    const hashedAssetRes = await app.request('/assets/bundle-hash123.js', {
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    expect(hashedAssetRes.status).toBe(200);
+    expect(hashedAssetRes.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    expect(hashedAssetRes.headers.get('content-encoding')).toBe('gzip');
+
+    // `index.html` (direct and SPA fallback) gets `no-cache`.
+    const rootHtmlRes = await app.request('/');
+    expect(rootHtmlRes.status).toBe(200);
+    expect(rootHtmlRes.headers.get('cache-control')).toBe('no-cache');
+
     const spaRes = await app.request('/programmes/123');
     expect(spaRes.status).toBe(200);
+    expect(spaRes.headers.get('cache-control')).toBe('no-cache');
     expect(await spaRes.text()).toContain('<title>SCTV</title>');
 
     const missingApiRes = await app.request('/api/does-not-exist');

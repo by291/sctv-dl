@@ -212,6 +212,7 @@ describe('/api/v1 metadata routes', () => {
 
     const first = await app.request('/api/v1/programmes');
     expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('public, max-age=60');
     expect(await first.json()).toEqual({
       data: [
         {
@@ -225,11 +226,65 @@ describe('/api/v1 metadata routes', () => {
 
     const cached = await app.request('/api/v1/programmes');
     expect(cached.status).toBe(200);
+    expect(cached.headers.get('cache-control')).toBe('public, max-age=60');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const refreshed = await app.request('/api/v1/programmes?refresh=1');
     expect(refreshed.status).toBe(200);
+    expect(refreshed.headers.get('cache-control')).toBe('no-store');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports ?limit=N projection on /dates using the shared full-archive cache and rejects invalid limits', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      createJsonResponse({
+        rs: 200,
+        data: [
+          { id: 'old-1', date: '2021-06-01' },
+          { id: 'new-1', date: '2026-12-24' },
+          { id: 'new-2', date: '2026-12-24' },
+          { id: 'mid-1', date: '2025-01-10' },
+        ],
+      }),
+    );
+
+    const { app } = createTestApp({ fetchImpl: fetchMock });
+
+    // `?limit=1` returns the first edition of the newest ISO date and warms the shared cache.
+    const latestRes = await app.request('/api/v1/programmes/1/dates?limit=1');
+    expect(latestRes.status).toBe(200);
+    expect(latestRes.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(await latestRes.json()).toEqual({
+      data: [{ id: 'new-1', date: '2026-12-24' }],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // `?limit=2` returns newest two editions in stable newest-first order without refetching upstream.
+    const topTwoRes = await app.request('/api/v1/programmes/1/dates?limit=2');
+    expect(topTwoRes.status).toBe(200);
+    expect(await topTwoRes.json()).toEqual({
+      data: [
+        { id: 'new-1', date: '2026-12-24' },
+        { id: 'new-2', date: '2026-12-24' },
+      ],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent full `/dates` request hits the exact same cache entry with 0 extra upstream calls.
+    const fullRes = await app.request('/api/v1/programmes/1/dates');
+    expect(fullRes.status).toBe(200);
+    expect(((await fullRes.json()) as { data: unknown[] }).data).toHaveLength(4);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Invalid `?limit=` values return 400 without touching upstream.
+    for (const badLimit of ['0', '-1', 'abc', '1.5', '']) {
+      const badRes = await app.request(
+        `/api/v1/programmes/1/dates?limit=${encodeURIComponent(badLimit)}`,
+      );
+      expect(badRes.status, `limit=${badLimit}`).toBe(400);
+      expect(((await badRes.json()) as ApiErrorPayload).error.kind).toBe('malformed');
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('coalesces two concurrent GET /api/v1/programmes calls into a single upstream fetch', async () => {

@@ -28,6 +28,7 @@ const ALLOWED_RESPONSE_HEADERS = [
 
 const MP4_EXTENSION_PATTERN = /\.mp4$/i;
 const LEADING_ASCII_DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})_(.*)\.mp4$/s;
+const DEFAULT_HEADERS_TIMEOUT_MS = 15_000;
 
 /**
  * Dependencies injected into {@link createMediaRoutes}.
@@ -35,6 +36,12 @@ const LEADING_ASCII_DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})_(.*)\.mp4$/s;
 export interface MediaRoutesDependencies {
   /** Custom `fetch` implementation used for upstream media requests (primarily for tests). */
   fetchImpl?: typeof fetch;
+  /**
+   * Maximum milliseconds to wait for upstream connect + response headers before
+   * aborting with `504`. Cleared immediately once headers arrive so active
+   * streaming bodies are never timed out. Defaults to `15_000`.
+   */
+  headersTimeoutMs?: number;
 }
 
 /**
@@ -264,6 +271,7 @@ function wrapUpstreamBody(
 export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
   const app = new Hono();
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const headersTimeoutMs = deps.headersTimeoutMs ?? DEFAULT_HEADERS_TIMEOUT_MS;
 
   const handleMediaRequest = async (c: Context): Promise<Response> => {
     const rawUrl = c.req.query('url');
@@ -293,8 +301,19 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
     }
 
     let upstream: Response;
+    let headersTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
+      // Bound only the upstream connect + response-headers handshake so hung
+      // CDN edges fail fast with 504 without interrupting active MP4 streaming.
+      if (!upstreamController.signal.aborted && headersTimeoutMs > 0) {
+        headersTimeoutId = setTimeout(() => {
+          upstreamController.abort(
+            new DOMException('Upstream media headers timed out', 'TimeoutError'),
+          );
+        }, headersTimeoutMs);
+      }
+
       // Call through a detached reference so `this` is not bound to any container object.
       const fetchFn = fetchImpl;
       upstream = await fetchFn(rawUrl, {
@@ -306,7 +325,10 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
     } catch (error) {
       cleanupAbortListener();
 
-      if (isTimeoutError(error)) {
+      if (
+        isTimeoutError(error) ||
+        isTimeoutError(upstreamController.signal.reason)
+      ) {
         return c.json(
           toApiErrorPayload(
             new ProgrammeFailure('timeout', '上游媒体请求超时', { cause: error }),
@@ -320,6 +342,10 @@ export function createMediaRoutes(deps: MediaRoutesDependencies = {}): Hono {
         toApiErrorPayload(new ProgrammeFailure('network', message, { cause: error })),
         502,
       );
+    } finally {
+      if (headersTimeoutId !== undefined) {
+        clearTimeout(headersTimeoutId);
+      }
     }
 
     if (
