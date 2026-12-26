@@ -26,6 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,10 +43,20 @@ import com.sctv.dl.core.designsystem.component.PosterImage
 import com.sctv.dl.core.designsystem.component.SectionHeader
 import com.sctv.dl.core.designsystem.component.ShimmerBox
 import com.sctv.dl.feature.home.SpotlightItem
+import kotlinx.coroutines.delay
+
+/** Number of virtual cycles enabling bidirectional infinite scrolling in M3 Carousel. */
+private const val INFINITE_LOOP_CYCLES = 1_000
+
+/** Autoplay interval matching Web's `LatestSpotlightCarousel` (`6.5s`). */
+private const val AUTOPLAY_INTERVAL_MS = 6_500L
 
 /**
  * Horizontal Material 3 multi-browse spotlight shelf highlighting up to 4 latest broadcast
  * editions (pinned programmes first, filled with top catalogue programmes to match Web).
+ *
+ * Supports bidirectional infinite looping and gentle 6.5-second auto-advance (pausing cleanly
+ * whenever the user is dragging) while preserving Material 3 Expressive keyline morphing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,25 +92,61 @@ fun LatestSpotlightCarousel(
                     .clip(MaterialTheme.shapes.large),
             )
         } else {
-            val carouselState = rememberCarouselState { items.size }
+            val realCount = items.size
+            val virtualCount = realCount * INFINITE_LOOP_CYCLES
+            val middleStartIndex = realCount * (INFINITE_LOOP_CYCLES / 2)
+            val leadingId = items.firstOrNull()?.programmeId
 
-            HorizontalMultiBrowseCarousel(
-                state = carouselState,
-                preferredItemWidth = 312.dp,
-                itemSpacing = 12.dp,
-                contentPadding = PaddingValues(horizontal = 0.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(184.dp),
-            ) { index ->
-                val item = items[index]
-                SpotlightCarouselCard(
-                    item = item,
-                    onClick = { onPlayClip(item.programmeId, item.dateId, item.videoId) },
+            key(realCount) {
+                val carouselState = rememberCarouselState(
+                    initialItem = middleStartIndex,
+                ) { virtualCount }
+
+                // Bring slide 0 back to front whenever a newly pinned programme takes the lead.
+                LaunchedEffect(leadingId) {
+                    if (carouselState.currentItem % realCount != 0) {
+                        carouselState.scrollToItem(middleStartIndex)
+                    }
+                }
+
+                // Auto-advance every 6.5s when idle; cancels immediately while user drags/flings.
+                val isScrollInProgress by remember(carouselState) {
+                    derivedStateOf { carouselState.isScrollInProgress }
+                }
+                LaunchedEffect(carouselState, isScrollInProgress, realCount) {
+                    if (isScrollInProgress) {
+                        return@LaunchedEffect
+                    }
+
+                    while (true) {
+                        delay(AUTOPLAY_INTERVAL_MS)
+                        val nextItem = carouselState.currentItem + 1
+                        if (nextItem >= virtualCount - realCount) {
+                            carouselState.scrollToItem(middleStartIndex)
+                        } else {
+                            carouselState.animateScrollToItem(nextItem)
+                        }
+                    }
+                }
+
+                HorizontalMultiBrowseCarousel(
+                    state = carouselState,
+                    preferredItemWidth = 312.dp,
+                    itemSpacing = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 0.dp),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .maskClip(MaterialTheme.shapes.large),
-                )
+                        .fillMaxWidth()
+                        .height(184.dp),
+                ) { virtualIndex ->
+                    val item = items[virtualIndex % realCount]
+                    SpotlightCarouselCard(
+                        item = item,
+                        onClick = { onPlayClip(item.programmeId, item.dateId, item.videoId) },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .maskClip(MaterialTheme.shapes.large),
+                    )
+                }
             }
         }
     }
