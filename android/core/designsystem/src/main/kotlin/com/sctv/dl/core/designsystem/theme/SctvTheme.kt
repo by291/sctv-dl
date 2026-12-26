@@ -293,7 +293,7 @@ fun SctvTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = MotionScheme.standard(),
             shapes = SctvShapes,
             typography = SctvTypography,
             content = content,

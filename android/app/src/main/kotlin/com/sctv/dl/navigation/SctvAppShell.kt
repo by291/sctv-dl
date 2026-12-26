@@ -4,9 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,11 +43,16 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
@@ -54,6 +61,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.player.PlaybackQueueItem
 import com.sctv.dl.feature.downloads.DownloadsScreen
 import com.sctv.dl.feature.history.HistoryScreen
@@ -333,43 +341,65 @@ fun SctvAppShell(
             }
 
             entry<WatchKey> { watchKey ->
-                WatchScreen(
-                    args = WatchRouteArgs(
-                        programmeId = watchKey.programmeId,
-                        dateId = watchKey.dateId,
-                        dateFallback = watchKey.dateFallback,
-                        videoId = watchKey.videoId,
-                        offlineContentId = watchKey.offlineContentId,
-                    ),
-                    isInPipMode = latestIsInPipMode,
-                    onBack = handleBack,
-                    onSwitchToOnlineProgramme = { programmeId, dateId, videoId ->
-                        navigateByUser(
-                            controller.replaceTop(
-                                WatchKey(
-                                    programmeId = programmeId,
-                                    dateId = dateId,
-                                    videoId = videoId,
-                                    offlineContentId = null,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
+                ) {
+                    WatchScreen(
+                        args = WatchRouteArgs(
+                            programmeId = watchKey.programmeId,
+                            dateId = watchKey.dateId,
+                            dateFallback = watchKey.dateFallback,
+                            videoId = watchKey.videoId,
+                            offlineContentId = watchKey.offlineContentId,
+                        ),
+                        isInPipMode = latestIsInPipMode,
+                        onBack = handleBack,
+                        onSwitchToOnlineProgramme = { programmeId, dateId, videoId ->
+                            navigateByUser(
+                                controller.replaceTop(
+                                    WatchKey(
+                                        programmeId = programmeId,
+                                        dateId = dateId,
+                                        videoId = videoId,
+                                        offlineContentId = null,
+                                    ),
                                 ),
-                            ),
-                        )
-                    },
-                    onRequestFullscreen = onRequestFullscreen,
-                    onUpdatePipState = onUpdatePipState,
-                    onEnterPip = onEnterPip,
-                    onEnsureNotificationPermission = onEnsureNotificationPermission,
-                )
+                            )
+                        },
+                        onRequestFullscreen = onRequestFullscreen,
+                        onUpdatePipState = onUpdatePipState,
+                        onEnterPip = onEnterPip,
+                        onEnsureNotificationPermission = onEnsureNotificationPermission,
+                    )
+                }
             }
 
             entry<SettingsKey> {
-                SettingsScreen(onBack = handleBack)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
+                ) {
+                    SettingsScreen(onBack = handleBack)
+                }
             }
         }
     }
 
     val detailBackStack = savedState.toDetailOverlayStack()
     val hasDetailOverlay = detailBackStack.size > 1
+    // Animate underlying tab shell parallax (-14%) and subtle dim scrim (12%) purely on the GPU
+    // draw phase in lockstep with the opaque full-screen detail sheet push/pop transition.
+    val detailRevealProgress by animateFloatAsState(
+        targetValue = if (hasDetailOverlay) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (hasDetailOverlay) 360 else 340,
+            easing = SctvMotion.EmphasizedDecelerate,
+        ),
+        label = "sctv_base_shell_parallax",
+    )
 
     val detailSaveableDecorator = rememberSaveableStateHolderNavEntryDecorator<SctvNavKey>()
     val detailViewModelDecorator = rememberViewModelStoreNavEntryDecorator<SctvNavKey>()
@@ -393,6 +423,14 @@ fun SctvAppShell(
             .fillMaxSize()
             .graphicsLayer {
                 alpha = if (isInPipMode) 0f else 1f
+                translationX = -size.width * 0.14f * detailRevealProgress
+            }
+            .drawWithContent {
+                drawContent()
+                val scrimAlpha = 0.12f * detailRevealProgress
+                if (scrimAlpha > 0.001f && !isInPipMode) {
+                    drawRect(color = Color.Black.copy(alpha = scrimAlpha))
+                }
             }
             .then(
                 if (hasDetailOverlay || isInPipMode) {
@@ -448,12 +486,12 @@ fun SctvAppShell(
                 }
             },
         ) {
-            // Peer top-level tabs switch with a clean Material 3 crossfade while keeping
-            // the bottom bar / navigation rail completely stationary.
+            // Peer top-level tabs switch using Material 3 Fade Through (quick exit followed by
+            // clean delayed enter) so text never double-exposes while keeping the nav bar still.
             AnimatedContent(
                 targetState = savedState.currentTab,
-                transitionSpec = { sctvTopLevelCrossfade() },
-                label = "sctv_top_level_tab_crossfade",
+                transitionSpec = { sctvTopLevelFadeThrough() },
+                label = "sctv_top_level_tab_fade_through",
             ) { tab ->
                 latestDecoratedTabEntries.getValue(tab).Content()
             }
@@ -473,67 +511,88 @@ fun SctvAppShell(
 }
 
 /**
- * Symmetric, zero-direction Material 3 crossfade used for all top-level tab switches.
+ * Material 3 Fade Through transition for peer top-level tabs: outgoing content clears swiftly
+ * (`80ms`) before incoming content blooms (`210ms`), avoiding muddy overlapping text.
  */
-private fun sctvTopLevelCrossfade(): ContentTransform =
-    fadeIn(animationSpec = tween(durationMillis = 150)) togetherWith
-        fadeOut(animationSpec = tween(durationMillis = 120))
+private fun sctvTopLevelFadeThrough(): ContentTransform =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = 210,
+            delayMillis = 70,
+            easing = LinearOutSlowInEasing,
+        ),
+    ) togetherWith fadeOut(
+        animationSpec = tween(
+            durationMillis = 80,
+            easing = FastOutLinearInEasing,
+        ),
+    )
 
 /**
- * Crisp native detail push transition: the incoming detail screen (`WatchKey`, `SettingsKey`)
- * glides in cleanly on top (`zIndex = stackDepth`) over the persistent top-level shell.
+ * Native Android solid-sheet push transition: the opaque detail screen (`WatchKey`, `SettingsKey`)
+ * enters from the full right edge with Material 3 Emphasized Decelerate (`0.05, 0.7, 0.1, 1.0`),
+ * zero semi-transparent ghosting, paired with GPU parallax + subtle scrim on the persistent shell.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
-    val slideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
+    val slideSpec = tween<IntOffset>(
+        durationMillis = 360,
+        easing = SctvMotion.EmphasizedDecelerate,
+    )
     return ContentTransform(
-        targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth ->
-            (fullWidth * 0.24f).toInt()
-        } + fadeIn(animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)),
-        initialContentExit = fadeOut(
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        ),
+        targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
+        initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
         targetContentZIndex = targetState.entries.size.toFloat(),
     )
 }
 
 /**
- * Crisp reverse detail pop transition: keeps the exiting detail screen drawn ON TOP
- * (`initial zIndex > target zIndex`) as it glides cleanly to the right, revealing the already-laid
- * out top-level shell and bottom bar instantaneously with zero double-exposure ghosting.
+ * Native Android solid-sheet pop transition: keeps the opaque detail screen drawn ON TOP
+ * (`initial zIndex > target zIndex`) as it glides cleanly off the right edge with Emphasized
+ * Decelerate while the underlying tab shell glides back from parallax and lifts its scrim.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
-    val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+    val slideSpec = tween<IntOffset>(
+        durationMillis = 340,
+        easing = SctvMotion.EmphasizedDecelerate,
+    )
     return ContentTransform(
-        targetContentEnter = fadeIn(
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        ),
-        initialContentExit = slideOutHorizontally(animationSpec = slideSpec) { fullWidth ->
-            (fullWidth * 0.28f).toInt()
-        } + fadeOut(animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing)),
+        targetContentEnter = EnterTransition.None,
+        initialContentExit = slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
         targetContentZIndex = targetState.entries.size.toFloat(),
     )
 }
 
 /**
- * Finger-tracking Predictive Back transition keeping the exiting detail screen on top
- * (`initial zIndex > target zIndex`) as it scales and slides away to reveal the underlying tab.
+ * Android 14–16 Predictive Back transition: keeps the exiting detail surface crisp and solid
+ * during the drag preview (scaling toward `90%` and shifting gently off the gesture edge with the
+ * SystemUI curve), fading out only past the commit threshold to reveal the persistent shell below.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopTransition(
     swipeEdge: Int,
 ): ContentTransform {
     val directionSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
+    val gestureSpec = tween<IntOffset>(
+        durationMillis = 300,
+        easing = SctvMotion.SystemTransitionEasing,
+    )
+    val scaleSpec = tween<Float>(
+        durationMillis = 300,
+        easing = SctvMotion.SystemTransitionEasing,
+    )
     return ContentTransform(
-        targetContentEnter = fadeIn(
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        ),
-        initialContentExit = slideOutHorizontally(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ) { fullWidth ->
-            directionSign * (fullWidth * 0.14f).toInt()
+        targetContentEnter = EnterTransition.None,
+        initialContentExit = slideOutHorizontally(animationSpec = gestureSpec) { fullWidth ->
+            directionSign * (fullWidth * 0.16f).toInt()
         } + scaleOut(
-            targetScale = 0.92f,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ) + fadeOut(animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing)),
+            targetScale = 0.89f,
+            animationSpec = scaleSpec,
+        ) + fadeOut(
+            animationSpec = tween(
+                durationMillis = 180,
+                delayMillis = 120,
+                easing = FastOutLinearInEasing,
+            ),
+        ),
         targetContentZIndex = targetState.entries.size.toFloat(),
     )
 }

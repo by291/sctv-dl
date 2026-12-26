@@ -10,6 +10,9 @@ import android.graphics.Rect
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -86,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sctv.dl.core.designsystem.component.SectionHeader
 import com.sctv.dl.core.designsystem.component.ShimmerBox
 import com.sctv.dl.core.designsystem.component.StateMessageView
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatBytes
 import com.sctv.dl.core.designsystem.util.formatDurationMs
@@ -102,7 +106,7 @@ import com.sctv.dl.feature.watch.components.PlaybackSettingsSheet
 import com.sctv.dl.feature.watch.components.downloadProgressPercent
 
 private val EXPANDED_LAYOUT_MIN_WIDTH = 840.dp
-private const val ENTRY_TRANSITION_SETTLE_MS = 280L
+private const val ENTRY_TRANSITION_SETTLE_MS = 340L
 private const val PIP_BOUNDS_DEBOUNCE_MS = 250L
 
 /**
@@ -1103,7 +1107,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
                 ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(78.dp),
+                        .height(78.dp)
+                        .animateItem(
+                            fadeInSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing),
+                            fadeOutSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+                            placementSpec = SctvMotion.spatialSpring(),
+                        ),
                     cornerRadius = 12.dp,
                 )
             }
@@ -1144,6 +1153,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineEpisodeListItem
                     onPlay = { viewModel.selectEpisode(content) },
                     onLongPressBatch = { viewModel.enterBatchMode(content.id) },
                     onToggleSelect = { viewModel.toggleBatchSelection(content.id) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(durationMillis = 220, easing = LinearOutSlowInEasing),
+                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                        placementSpec = SctvMotion.spatialSpring(),
+                    ),
                 )
             }
         }

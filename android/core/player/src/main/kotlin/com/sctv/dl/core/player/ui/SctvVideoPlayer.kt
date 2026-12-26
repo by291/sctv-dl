@@ -1,6 +1,10 @@
 package com.sctv.dl.core.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -69,6 +73,7 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
+import com.sctv.dl.core.designsystem.motion.SctvMotion
 import com.sctv.dl.core.designsystem.theme.SctvTheme
 import com.sctv.dl.core.designsystem.util.formatDurationMs
 import com.sctv.dl.core.model.DownloadQuality
@@ -312,7 +317,18 @@ private fun VideoSurfaceLayer(
                     sourceSizeDp = presentationState.videoSizeDp,
                 ),
             )
-            if (presentationState.coverSurface) {
+            // Dissolve the dark cinema veil smoothly as the first video frame renders instead of
+            // snapping abruptly from solid black to live video.
+            AnimatedVisibility(
+                visible = presentationState.coverSurface,
+                enter = EnterTransition.None,
+                exit = fadeOut(
+                    animationSpec = tween(
+                        durationMillis = 180,
+                        easing = LinearOutSlowInEasing,
+                    ),
+                ),
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -338,8 +354,18 @@ private fun PortraitControlsOverlay(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(
+            animationSpec = tween(
+                durationMillis = 200,
+                easing = SctvMotion.EmphasizedDecelerate,
+            ),
+        ),
+        exit = fadeOut(
+            animationSpec = tween(
+                durationMillis = 160,
+                easing = FastOutLinearInEasing,
+            ),
+        ),
         modifier = modifier,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -440,8 +466,18 @@ private fun LandscapeControlsOverlay(
     if (isLocked) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(
+                animationSpec = tween(
+                    durationMillis = 200,
+                    easing = SctvMotion.EmphasizedDecelerate,
+                ),
+            ),
+            exit = fadeOut(
+                animationSpec = tween(
+                    durationMillis = 160,
+                    easing = FastOutLinearInEasing,
+                ),
+            ),
             modifier = safeModifier,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -470,8 +506,18 @@ private fun LandscapeControlsOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(
+            animationSpec = tween(
+                durationMillis = 200,
+                easing = SctvMotion.EmphasizedDecelerate,
+            ),
+        ),
+        exit = fadeOut(
+            animationSpec = tween(
+                durationMillis = 160,
+                easing = FastOutLinearInEasing,
+            ),
+        ),
         modifier = safeModifier,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
