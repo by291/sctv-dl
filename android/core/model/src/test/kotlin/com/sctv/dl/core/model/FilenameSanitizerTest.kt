@@ -32,9 +32,11 @@ class FilenameSanitizerTest {
 
     @Test
     fun `strips OS-illegal characters and ASCII control characters`() {
+        val rawTitle = """新闻/\:*?"<>|联播""" + "\u0000\n\r\u001F\u007F直播"
+
         assertEquals(
             "2026-12-25_新闻联播直播.mp4",
-            sanitizeVideoFilename("新闻/\\:*?\"<>|联播\u0000\n\r\u001F\u007F直播", "2026-12-25"),
+            sanitizeVideoFilename(rawTitle, "2026-12-25"),
         )
     }
 

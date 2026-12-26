@@ -3,7 +3,7 @@ package com.sctv.dl.core.model
 import java.time.DateTimeException
 import java.time.LocalDate
 
-private val ISO_DATE_PATTERN = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+private val ISO_DATE_PATTERN = Regex("""^(\d{4})-(\d{2})-(\d{2})$""")
 
 /**
  * Precomputed immutable O(1) lookup structure for a programme's full broadcast archive.
@@ -111,18 +111,14 @@ class BroadcastDateIndex private constructor(
             val mutableByDate = LinkedHashMap<String, MutableList<BroadcastDate>>()
 
             for (entry in dates) {
-                if (entry.id.isBlank() || byId.containsKey(entry.id)) {
-                    continue
+                if (entry.id.isNotBlank() && !byId.containsKey(entry.id)) {
+                    entries += entry
+                    byId[entry.id] = entry
+
+                    if (parseStrictIsoDate(entry.date) != null) {
+                        mutableByDate.getOrPut(entry.date) { mutableListOf() }.add(entry)
+                    }
                 }
-
-                entries += entry
-                byId[entry.id] = entry
-
-                if (parseStrictIsoDate(entry.date) == null) {
-                    continue
-                }
-
-                mutableByDate.getOrPut(entry.date) { mutableListOf() }.add(entry)
             }
 
             // Sort descending so index 0 is always the newest broadcast regardless of input order.
@@ -161,16 +157,9 @@ class BroadcastDateIndex private constructor(
 
             var best: BroadcastDate? = null
             for (entry in dates) {
-                if (entry.id.isBlank()) {
-                    continue
-                }
-
-                // Short-circuit regex + LocalDate parsing for rows older than or equal to current best.
-                if (best != null && entry.date <= best.date) {
-                    continue
-                }
-
-                if (parseStrictIsoDate(entry.date) != null) {
+                // Short-circuit regex + LocalDate parsing for blank IDs or rows older than current best.
+                val canBeatBest = entry.id.isNotBlank() && (best == null || entry.date > best.date)
+                if (canBeatBest && parseStrictIsoDate(entry.date) != null) {
                     best = entry
                 }
             }

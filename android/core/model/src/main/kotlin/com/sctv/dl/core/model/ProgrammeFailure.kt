@@ -19,9 +19,6 @@ enum class ProgrammeFailureKind {
 
     /** Transport-level error prevented receiving a valid HTTP response. */
     NETWORK,
-
-    /** Local persistence or MediaStore storage error prevented saving or reading data. */
-    STORAGE,
 }
 
 /**

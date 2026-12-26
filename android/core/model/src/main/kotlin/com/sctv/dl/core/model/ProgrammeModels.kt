@@ -1,14 +1,11 @@
 package com.sctv.dl.core.model
 
-import kotlinx.serialization.Serializable
-
 /**
  * Normalized SCTV programme entry returned by the catalogue endpoint.
  *
  * All identifiers stay [String] because upstream serializes 19-digit Snowflake IDs as strings
  * that exceed safe integer precision on some runtimes.
  */
-@Serializable
 data class Programme(
     val id: String,
     val name: String,
@@ -21,7 +18,6 @@ data class Programme(
  * Multiple distinct [id] values may legitimately share the same calendar [date]
  * (for example, morning and evening editions aired on the same day).
  */
-@Serializable
 data class BroadcastDate(
     val id: String,
     val date: String,
@@ -30,10 +26,9 @@ data class BroadcastDate(
 /**
  * Normalized clip or full-episode entry within a broadcast edition.
  *
- * When a historical row carries a missing or untrusted video URL, only that row degrades to
- * `videoUrl = null` and `playable = false` so sibling items in the same edition remain usable.
+ * When a historical row carries missing or untrusted video URLs for both original and standard
+ * qualities, only that row degrades to `playable = false` so sibling items remain usable.
  */
-@Serializable
 data class ProgrammeContent(
     val id: String,
     val title: String,
@@ -48,7 +43,6 @@ data class ProgrammeContent(
  * Persisted playback history record used to power the Home "Continue Watching" row
  * and resume episodes from their last watched position.
  */
-@Serializable
 data class WatchHistoryEntry(
     val contentId: String,
     val programmeId: String,
@@ -63,9 +57,8 @@ data class WatchHistoryEntry(
 )
 
 /**
- * Stream quality variant selectable for offline MP4 downloads.
+ * Stream quality variant selectable for offline MP4 downloads and playback.
  */
-@Serializable
 enum class DownloadQuality {
     /** Highest-quality original upstream MP4 stream (`videoUrl`). */
     ORIGINAL,
@@ -77,7 +70,6 @@ enum class DownloadQuality {
 /**
  * Lifecycle state of an offline MP4 download task managed by the download engine.
  */
-@Serializable
 enum class DownloadStatus {
     QUEUED,
     DOWNLOADING,
@@ -92,7 +84,6 @@ enum class DownloadStatus {
  *
  * [totalBytes] uses `-1L` when the upstream server has not yet reported a known `Content-Length`.
  */
-@Serializable
 data class DownloadTask(
     val contentId: String,
     val programmeId: String,
@@ -120,7 +111,6 @@ data class DownloadTask(
 /**
  * User-selected appearance mode for Material 3 theming.
  */
-@Serializable
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
@@ -130,7 +120,6 @@ enum class ThemeMode {
 /**
  * Persisted user preferences shared across Home, Watch, Downloads, and Settings.
  */
-@Serializable
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,

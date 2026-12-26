@@ -5,11 +5,18 @@ private const val VIDEO_EXTENSION = ".mp4"
 private const val HIGH_SURROGATE_MIN = 0xD800
 private const val LOW_SURROGATE_MAX = 0xDFFF
 
-private val CONTROL_CHARACTERS_PATTERN = Regex("[\\u0000-\\u001F\\u007F]")
-private val OS_ILLEGAL_CHARACTERS_PATTERN = Regex("[\\\\/:*?\"<>|]")
-private val REPEATED_SPACES_PATTERN = Regex("[\\u3000 ]+")
-private val EDGE_DOTS_AND_SPACES_PATTERN = Regex("^[. ]+|[. ]+$")
-private val TRAILING_DOTS_AND_SPACES_PATTERN = Regex("[. ]+$")
+/**
+ * Conservative UTF-8 byte ceiling for generated `.mp4` filenames so downloads fit comfortably
+ * inside common filesystem limits (255 bytes on APFS/ext4/FAT/MediaStore), leaving headroom for
+ * temporary suffixes such as `.part` and path prefixes.
+ */
+const val MAXIMUM_FILENAME_UTF8_BYTES = 180
+
+private val CONTROL_CHARACTERS_PATTERN = Regex("""[\u0000-\u001F\u007F]""")
+private val OS_ILLEGAL_CHARACTERS_PATTERN = Regex("""[\\/:*?"<>|]""")
+private val REPEATED_SPACES_PATTERN = Regex("""[\u3000 ]+""")
+private val EDGE_DOTS_AND_SPACES_PATTERN = Regex("""^[. ]+|[. ]+$""")
+private val TRAILING_DOTS_AND_SPACES_PATTERN = Regex("""[. ]+$""")
 
 private val EXTENSION_UTF8_BYTES = VIDEO_EXTENSION.toByteArray(Charsets.UTF_8).size
 private val FALLBACK_STEM_UTF8_BYTES = DEFAULT_FILENAME_STEM.toByteArray(Charsets.UTF_8).size
@@ -71,7 +78,7 @@ private fun stripUnpairedSurrogates(raw: String): String = buildString(raw.lengt
  * Clamps [text] to at most [maxBytes] UTF-8 bytes by iterating Unicode code points so multi-byte
  * characters and UTF-16 surrogate pairs are never cut in half.
  */
-private fun clampToUtf8Bytes(text: String, maxBytes: Int): String {
+fun clampToUtf8Bytes(text: String, maxBytes: Int): String {
     if (maxBytes <= 0 || text.isEmpty()) {
         return ""
     }
@@ -79,24 +86,22 @@ private fun clampToUtf8Bytes(text: String, maxBytes: Int): String {
     var usedBytes = 0
     val clamped = buildString(text.length.coerceAtMost(maxBytes)) {
         var index = 0
+        var budgetExceeded = false
 
-        while (index < text.length) {
+        while (index < text.length && !budgetExceeded) {
             val codePoint = text.codePointAt(index)
-            val charCount = Character.charCount(codePoint)
-            index += charCount
+            index += Character.charCount(codePoint)
 
             // Guard against unpaired surrogates so UTF-8 byte counting never accounts for U+FFFD.
-            if (codePoint in HIGH_SURROGATE_MIN..LOW_SURROGATE_MAX) {
-                continue
+            if (codePoint !in HIGH_SURROGATE_MIN..LOW_SURROGATE_MAX) {
+                val codePointBytes = utf8ByteLength(codePoint)
+                if (usedBytes + codePointBytes > maxBytes) {
+                    budgetExceeded = true
+                } else {
+                    appendCodePoint(codePoint)
+                    usedBytes += codePointBytes
+                }
             }
-
-            val codePointBytes = utf8ByteLength(codePoint)
-            if (usedBytes + codePointBytes > maxBytes) {
-                break
-            }
-
-            appendCodePoint(codePoint)
-            usedBytes += codePointBytes
         }
     }
 

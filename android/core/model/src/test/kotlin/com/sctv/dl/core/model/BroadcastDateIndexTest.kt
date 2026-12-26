@@ -87,7 +87,7 @@ class BroadcastDateIndexTest {
     }
 
     @Test
-    fun `findClosestBroadcastDate returns exact match first, snaps mid-range earlier, and snaps pre-archive to earliest`() {
+    fun `findClosestBroadcastDate resolves exact, mid-range earlier, and pre-archive earliest`() {
         val index = BroadcastDateIndex.from(sampleDates)
 
         // Exact match returns first edition in upstream order
