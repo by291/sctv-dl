@@ -1,17 +1,45 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/features/search/pinyin_matcher.dart';
 import 'package:sctv_mobile/features/search/quick_jump_engine.dart';
-import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   const programmes = <Programme>[
-    Programme(id: 'p1', name: '四川新闻联播', coverUrl: 'https://kscgc.scgchc.com/p1.jpg'),
-    Programme(id: 'p2', name: '早安四川', coverUrl: 'https://kscgc.scgchc.com/p2.jpg'),
-    Programme(id: 'p3', name: '超安逸', coverUrl: 'https://kscgc.scgchc.com/p3.jpg'),
-    Programme(id: 'p4', name: '四川观察', coverUrl: 'https://kscgc.scgchc.com/p4.jpg'),
-    Programme(id: 'p5', name: '今日视点', coverUrl: 'https://kscgc.scgchc.com/p5.jpg'),
-    Programme(id: 'p6', name: '阳光政务', coverUrl: 'https://kscgc.scgchc.com/p6.jpg'),
-    Programme(id: 'p7', name: '法治视野', coverUrl: 'https://kscgc.scgchc.com/p7.jpg'),
+    Programme(
+      id: 'p1',
+      name: '四川新闻联播',
+      coverUrl: 'https://kscgc.scgchc.com/p1.jpg',
+    ),
+    Programme(
+      id: 'p2',
+      name: '早安四川',
+      coverUrl: 'https://kscgc.scgchc.com/p2.jpg',
+    ),
+    Programme(
+      id: 'p3',
+      name: '超安逸',
+      coverUrl: 'https://kscgc.scgchc.com/p3.jpg',
+    ),
+    Programme(
+      id: 'p4',
+      name: '四川观察',
+      coverUrl: 'https://kscgc.scgchc.com/p4.jpg',
+    ),
+    Programme(
+      id: 'p5',
+      name: '今日视点',
+      coverUrl: 'https://kscgc.scgchc.com/p5.jpg',
+    ),
+    Programme(
+      id: 'p6',
+      name: '阳光政务',
+      coverUrl: 'https://kscgc.scgchc.com/p6.jpg',
+    ),
+    Programme(
+      id: 'p7',
+      name: '法治视野',
+      coverUrl: 'https://kscgc.scgchc.com/p7.jpg',
+    ),
   ];
 
   final savedVideos = <SavedVideoEntry>[
@@ -194,23 +222,26 @@ void main() {
   ];
 
   final referenceNow = DateTime(2026, 1, 10, 14, 30);
-  const matcher = PinyinMatcher();
-  const engine = QuickJumpEngine();
+  final matcher = PinyinMatcher();
+  final engine = QuickJumpEngine();
 
   group('PinyinMatcher', () {
-    test('scores literal, pinyin initials, full pinyin, and multi-token matches in priority order', () {
-      expect(matcher.scoreMatch('四川新闻联播', '四川新闻联播'), 100);
-      expect(matcher.scoreMatch('四川新闻联播', '四川新闻'), 90);
-      expect(matcher.scoreMatch('四川新闻联播', '新闻联播'), 80);
-      expect(matcher.scoreMatch('四川新闻联播', 'scxwlb'), 70);
-      expect(matcher.scoreMatch('四川新闻联播', 'xwlb'), 60);
-      expect(matcher.scoreMatch('四川新闻联播', 'sichuanxinwen'), 50);
-      expect(matcher.scoreMatch('四川新闻联播', 'xinwenlianbo'), 40);
-      expect(matcher.scoreMatch('四川新闻联播', 'sc 联播'), 30);
-      expect(matcher.scoreMatch('四川新闻联播', '不存在'), isNull);
-      expect(matcher.scoreMatch('四川新闻联播', '   '), isNull);
-      expect(matcher.scoreMatch('', 'sc'), isNull);
-    });
+    test(
+      'scores literal, pinyin initials, full pinyin, and multi-token matches in priority order',
+      () {
+        expect(matcher.scoreMatch('四川新闻联播', '四川新闻联播'), 100);
+        expect(matcher.scoreMatch('四川新闻联播', '四川新闻'), 90);
+        expect(matcher.scoreMatch('四川新闻联播', '新闻联播'), 80);
+        expect(matcher.scoreMatch('四川新闻联播', 'scxwlb'), 70);
+        expect(matcher.scoreMatch('四川新闻联播', 'xwlb'), 60);
+        expect(matcher.scoreMatch('四川新闻联播', 'sichuanxinwen'), 50);
+        expect(matcher.scoreMatch('四川新闻联播', 'xinwenlianbo'), 40);
+        expect(matcher.scoreMatch('四川新闻联播', 'sc 联播'), 30);
+        expect(matcher.scoreMatch('四川新闻联播', '不存在'), isNull);
+        expect(matcher.scoreMatch('四川新闻联播', '   '), isNull);
+        expect(matcher.scoreMatch('', 'sc'), isNull);
+      },
+    );
 
     test('applies Sichuan polyphone overrides for 重庆, 都江堰, 乐山, and 阆中', () {
       expect(matcher.scoreMatch('重庆要闻', 'cq'), 70);
@@ -226,6 +257,14 @@ void main() {
       expect(matcher.scoreMatch('阆中古城', 'lz'), 70);
       expect(matcher.scoreMatch('阆中古城', 'langzhong'), 50);
     });
+
+    test(
+      'handles non-BMP emoji and CJK Extension B without surrogate errors',
+      () {
+        expect(matcher.scoreMatch('📺四川新闻𠀀联播', 'scxwlb'), 70);
+        expect(matcher.scoreMatch('📺四川新闻𠀀联播', '新闻'), 80);
+      },
+    );
   });
 
   group('parseQuickJumpQuery', () {
@@ -253,91 +292,112 @@ void main() {
         '20251001',
       ]) {
         final parsed = parseQuickJumpQuery(raw, now: referenceNow);
-        expect(parsed.dateIntent?.isoDate, '2025-10-01', reason: 'failed for $raw');
+        expect(
+          parsed.dateIntent?.isoDate,
+          '2025-10-01',
+          reason: 'failed for $raw',
+        );
         expect(parsed.keyword, isEmpty, reason: 'unexpected keyword for $raw');
       }
     });
 
-    test('parses month-day tokens and rolls future month-days back one year', () {
-      final futureDash = parseQuickJumpQuery('10-1', now: referenceNow);
-      expect(futureDash.dateIntent?.isoDate, '2025-10-01');
+    test(
+      'parses month-day tokens and rolls future month-days back one year',
+      () {
+        final futureDash = parseQuickJumpQuery('10-1', now: referenceNow);
+        expect(futureDash.dateIntent?.isoDate, '2025-10-01');
 
-      final futureChinese = parseQuickJumpQuery('10月1日', now: referenceNow);
-      expect(futureChinese.dateIntent?.isoDate, '2025-10-01');
+        final futureChinese = parseQuickJumpQuery('10月1日', now: referenceNow);
+        expect(futureChinese.dateIntent?.isoDate, '2025-10-01');
 
-      final currentMonthPast = parseQuickJumpQuery('1-5', now: referenceNow);
-      expect(currentMonthPast.dateIntent?.isoDate, '2026-01-05');
+        final currentMonthPast = parseQuickJumpQuery('1-5', now: referenceNow);
+        expect(currentMonthPast.dateIntent?.isoDate, '2026-01-05');
 
-      final leapFallback = parseQuickJumpQuery('2月29日', now: referenceNow);
-      expect(leapFallback.dateIntent?.isoDate, '2024-02-29');
-    });
+        final leapFallback = parseQuickJumpQuery('2月29日', now: referenceNow);
+        expect(leapFallback.dateIntent?.isoDate, '2024-02-29');
+      },
+    );
 
-    test('rejects impossible dates, mixed delimiters, and long numeric IDs', () {
-      for (final raw in <String>[
-        '2025-02-30',
-        '2025-02-29',
-        '2025-10/01',
-        '20250230',
-        '1999-12-31',
-        '1916834567890123456',
-      ]) {
-        final parsed = parseQuickJumpQuery(raw, now: referenceNow);
-        expect(parsed.dateIntent, isNull, reason: 'should reject $raw');
-        expect(parsed.keyword, raw);
-      }
-    });
+    test(
+      'rejects impossible dates, mixed delimiters, and long numeric IDs',
+      () {
+        for (final raw in <String>[
+          '2025-02-30',
+          '2025-02-29',
+          '2025-10/01',
+          '20250230',
+          '1999-12-31',
+          '1916834567890123456',
+        ]) {
+          final parsed = parseQuickJumpQuery(raw, now: referenceNow);
+          expect(parsed.dateIntent, isNull, reason: 'should reject $raw');
+          expect(parsed.keyword, raw);
+        }
+      },
+    );
 
-    test('extracts date intent while preserving combined programme keyword', () {
-      final parsed = parseQuickJumpQuery('xwlb 20251001', now: referenceNow);
-      expect(parsed.dateIntent?.isoDate, '2025-10-01');
-      expect(parsed.keyword, 'xwlb');
-    });
+    test(
+      'extracts date intent while preserving combined programme keyword',
+      () {
+        final parsed = parseQuickJumpQuery('xwlb 20251001', now: referenceNow);
+        expect(parsed.dateIntent?.isoDate, '2025-10-01');
+        expect(parsed.keyword, 'xwlb');
+      },
+    );
   });
 
   group('QuickJumpEngine', () {
-    test('zero-query returns programmes (max 6, pinned first), saved (max 3), and deduped history (max 3)', () {
-      final result = engine.search(
-        rawQuery: '   ',
-        programmes: programmes,
-        pinnedProgrammeIds: const ['p4', 'p2'],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+    test(
+      'zero-query returns programmes (max 6, pinned first), saved (max 3), and deduped history (max 3)',
+      () {
+        final result = engine.search(
+          rawQuery: '   ',
+          programmes: programmes,
+          pinnedProgrammeIds: const ['p4', 'p2'],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
 
-      expect(
-        result.groups.map((g) => g.kind),
-        [
+        expect(result.groups.map((g) => g.kind), [
           QuickJumpGroupKind.programme,
           QuickJumpGroupKind.saved,
           QuickJumpGroupKind.history,
-        ],
-      );
+        ]);
 
-      final programmeGroup = result.groups[0];
-      expect(programmeGroup.title, '节目');
-      expect(programmeGroup.items, hasLength(6));
-      // Pinned programmes come first while preserving catalogue relative order.
-      expect(programmeGroup.items[0].title, '早安四川');
-      expect(programmeGroup.items[0].badge, '置顶');
-      expect(programmeGroup.items[1].title, '四川观察');
-      expect(programmeGroup.items[1].badge, '置顶');
-      expect(programmeGroup.items[2].title, '四川新闻联播');
-      expect(programmeGroup.items[2].badge, isNull);
+        final programmeGroup = result.groups[0];
+        expect(programmeGroup.title, '节目');
+        expect(programmeGroup.items, hasLength(6));
+        // Pinned programmes come first in exact pin order (`['p4', 'p2']`).
+        expect(programmeGroup.items[0].title, '四川观察');
+        expect(programmeGroup.items[0].badge, '置顶');
+        expect(programmeGroup.items[1].title, '早安四川');
+        expect(programmeGroup.items[1].badge, '置顶');
+        expect(programmeGroup.items[2].title, '四川新闻联播');
+        expect(programmeGroup.items[2].badge, isNull);
 
-      final savedGroup = result.groups[1];
-      expect(savedGroup.title, '我的收藏');
-      expect(savedGroup.items.map((item) => item.id), ['saved:c1', 'saved:c2', 'saved:c3']);
+        final savedGroup = result.groups[1];
+        expect(savedGroup.title, '我的收藏');
+        expect(savedGroup.items.map((item) => item.id), [
+          'saved:c1',
+          'saved:c2',
+          'saved:c3',
+        ]);
 
-      final historyGroup = result.groups[2];
-      expect(historyGroup.title, '最近观看');
-      // `c1` is already present in 我的收藏, so history skips `c1` and caps at 3.
-      expect(historyGroup.items.map((item) => item.id), ['history:h2', 'history:h3', 'history:h4']);
-      expect(historyGroup.items[0].badge, '已看完');
-      expect(historyGroup.items[1].badge, isNull);
-      expect(historyGroup.items[2].badge, '剩 01:00');
-    });
+        final historyGroup = result.groups[2];
+        expect(historyGroup.title, '最近观看');
+        // `c1` is already present in 我的收藏, so history skips `c1` and caps at 3.
+        expect(historyGroup.items.map((item) => item.id), [
+          'history:h2',
+          'history:h3',
+          'history:h4',
+        ]);
+        expect(historyGroup.items[0].badge, '已看完');
+        expect(historyGroup.items[1].badge, isNull);
+        expect(historyGroup.items[2].badge, '剩 01:00');
+      },
+    );
 
     test('combined keyword and date query returns 日期直达 followed by 节目', () {
       final result = engine.search(
@@ -350,10 +410,10 @@ void main() {
         now: referenceNow,
       );
 
-      expect(
-        result.groups.map((g) => g.kind),
-        [QuickJumpGroupKind.dateJump, QuickJumpGroupKind.programme],
-      );
+      expect(result.groups.map((g) => g.kind), [
+        QuickJumpGroupKind.dateJump,
+        QuickJumpGroupKind.programme,
+      ]);
       expect(result.groups[0].title, '日期直达');
       expect(result.groups[0].items.first.title, '四川新闻联播 · 2025-10-01');
       expect(
@@ -368,111 +428,176 @@ void main() {
       expect(result.groups[1].items.first.title, '四川新闻联播');
     });
 
-    test('pure date query returns up to 4 日期直达 items ordered with pins first', () {
-      final result = engine.search(
-        rawQuery: '昨天',
-        programmes: programmes,
-        pinnedProgrammeIds: const ['p4', 'p2'],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+    test(
+      'pure date query returns up to 4 日期直达 items preserving exact pin order',
+      () {
+        final result = engine.search(
+          rawQuery: '昨天',
+          programmes: programmes,
+          pinnedProgrammeIds: const ['p4', 'p2'],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
 
-      expect(result.groups.single.kind, QuickJumpGroupKind.dateJump);
-      expect(result.groups.single.items, hasLength(4));
-      expect(result.groups.single.items[0].title, '早安四川 · 2026-01-09');
-      expect(result.groups.single.items[0].subtitle, '昨天');
-      expect(result.groups.single.items[1].title, '四川观察 · 2026-01-09');
-      expect(result.groups.single.items[2].title, '四川新闻联播 · 2026-01-09');
-      expect(result.groups.single.items[3].title, '超安逸 · 2026-01-09');
-    });
+        expect(result.groups.single.kind, QuickJumpGroupKind.dateJump);
+        expect(result.groups.single.items, hasLength(4));
+        expect(result.groups.single.items[0].title, '四川观察 · 2026-01-09');
+        expect(result.groups.single.items[0].subtitle, '昨天');
+        expect(result.groups.single.items[1].title, '早安四川 · 2026-01-09');
+        expect(result.groups.single.items[2].title, '四川新闻联播 · 2026-01-09');
+        expect(result.groups.single.items[3].title, '超安逸 · 2026-01-09');
+      },
+    );
 
-    test('keyword query ranks 节目 -> 我的收藏 (max 4) -> 观看历史 -> 最新播出 and deduplicates by contentId', () {
-      final result = engine.search(
-        rawQuery: '四川',
-        programmes: programmes,
-        pinnedProgrammeIds: const [],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+    test(
+      'scans past out-of-range date token and resolves trailing relative date',
+      () {
+        final parsed = parseQuickJumpQuery('1999-01-01 昨天', now: referenceNow);
+        expect(parsed.dateIntent?.isoDate, '2026-01-09');
+        expect(parsed.dateIntent?.label, '昨天');
+        expect(parsed.keyword, '1999-01-01');
+      },
+    );
 
-      expect(
-        result.groups.map((g) => g.kind),
-        [
+    test(
+      'marks near-finished history items as 已看完 and never emits 剩 00:00',
+      () {
+        final result = engine.search(
+          rawQuery: '尾声测试',
+          programmes: programmes,
+          pinnedProgrammeIds: const [],
+          savedVideos: const [],
+          watchHistory: const <WatchHistoryEntry>[
+            WatchHistoryEntry(
+              programmeId: 'p1',
+              programmeName: '四川新闻联播',
+              dateId: 'd1',
+              broadcastDate: '2026-01-10',
+              contentId: 'near-end-96',
+              title: '尾声测试九十六',
+              coverUrl: null,
+              positionMs: 96000,
+              durationMs: 100000,
+              updatedAtEpochMs: 2000,
+            ),
+            WatchHistoryEntry(
+              programmeId: 'p1',
+              programmeName: '四川新闻联播',
+              dateId: 'd1',
+              broadcastDate: '2026-01-10',
+              contentId: 'sub-second-left',
+              title: '尾声测试不足一秒',
+              coverUrl: null,
+              positionMs: 99500,
+              durationMs: 100000,
+              updatedAtEpochMs: 1000,
+            ),
+          ],
+          cachedClips: const [],
+          now: referenceNow,
+        );
+
+        final badges = result.groups.single.items.map((i) => i.badge).toList();
+        expect(badges, equals(<String>['已看完', '已看完']));
+      },
+    );
+
+    test(
+      'keyword query ranks 节目 -> 我的收藏 (max 4) -> 观看历史 -> 最新播出 and deduplicates by contentId',
+      () {
+        final result = engine.search(
+          rawQuery: '四川',
+          programmes: programmes,
+          pinnedProgrammeIds: const [],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
+
+        expect(result.groups.map((g) => g.kind), [
           QuickJumpGroupKind.programme,
           QuickJumpGroupKind.saved,
           QuickJumpGroupKind.history,
           QuickJumpGroupKind.latestClip,
-        ],
-      );
+        ]);
 
-      final savedGroup = result.groups[1];
-      expect(savedGroup.title, '我的收藏');
-      expect(savedGroup.items.length, 4);
+        final savedGroup = result.groups[1];
+        expect(savedGroup.title, '我的收藏');
+        expect(savedGroup.items.length, 4);
 
-      final historyGroup = result.groups[2];
-      expect(historyGroup.title, '观看历史');
-      // `c1` matched in 我的收藏 so it must not reappear in 观看历史.
-      expect(historyGroup.items.map((item) => item.id), isNot(contains('history:c1')));
-      expect(historyGroup.items.map((item) => item.id), containsAll(['history:h2', 'history:h3', 'history:h4']));
+        final historyGroup = result.groups[2];
+        expect(historyGroup.title, '观看历史');
+        // `c1` matched in 我的收藏 so it must not reappear in 观看历史.
+        expect(
+          historyGroup.items.map((item) => item.id),
+          isNot(contains('history:c1')),
+        );
+        expect(
+          historyGroup.items.map((item) => item.id),
+          containsAll(['history:h2', 'history:h3', 'history:h4']),
+        );
 
-      final latestGroup = result.groups[3];
-      expect(latestGroup.title, '最新播出');
-      // `c1` and `h2` already appeared in higher-priority groups; playable clip ranks ahead of unplayable.
-      expect(
-        latestGroup.items.map((item) => item.id),
-        [
+        final latestGroup = result.groups[3];
+        expect(latestGroup.title, '最新播出');
+        // `c1` and `h2` already appeared in higher-priority groups; playable clip ranks ahead of unplayable.
+        expect(latestGroup.items.map((item) => item.id), [
           'cached-clip:p1:d1:clip-playable',
           'cached-clip:p1:d1:clip-unplayable',
-        ],
-      );
-      expect(latestGroup.items[0].playable, isTrue);
-      expect(latestGroup.items[1].playable, isFalse);
-      expect(latestGroup.items[1].badge, '暂无视频');
-    });
+        ]);
+        expect(latestGroup.items[0].playable, isTrue);
+        expect(latestGroup.items[1].playable, isFalse);
+        expect(latestGroup.items[1].badge, '暂无视频');
+      },
+    );
 
-    test('polyphone keyword finds 重庆 headline in saved videos and programmes via pinyin', () {
-      final cqResult = engine.search(
-        rawQuery: 'cq',
-        programmes: programmes,
-        pinnedProgrammeIds: const [],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+    test(
+      'polyphone keyword finds 重庆 headline in saved videos and programmes via pinyin',
+      () {
+        final cqResult = engine.search(
+          rawQuery: 'cq',
+          programmes: programmes,
+          pinnedProgrammeIds: const [],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
 
-      expect(cqResult.groups.single.kind, QuickJumpGroupKind.saved);
-      expect(cqResult.groups.single.items.single.title, '重庆与四川协同发展新进展');
+        expect(cqResult.groups.single.kind, QuickJumpGroupKind.saved);
+        expect(cqResult.groups.single.items.single.title, '重庆与四川协同发展新进展');
 
-      final chongqingResult = engine.search(
-        rawQuery: 'chongqing',
-        programmes: programmes,
-        pinnedProgrammeIds: const [],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+        final chongqingResult = engine.search(
+          rawQuery: 'chongqing',
+          programmes: programmes,
+          pinnedProgrammeIds: const [],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
 
-      expect(chongqingResult.groups.single.kind, QuickJumpGroupKind.saved);
-      expect(chongqingResult.groups.single.items.single.title, '重庆与四川协同发展新进展');
+        expect(chongqingResult.groups.single.kind, QuickJumpGroupKind.saved);
+        expect(
+          chongqingResult.groups.single.items.single.title,
+          '重庆与四川协同发展新进展',
+        );
 
-      final scxwlbResult = engine.search(
-        rawQuery: 'scxwlb',
-        programmes: programmes,
-        pinnedProgrammeIds: const [],
-        savedVideos: savedVideos,
-        watchHistory: watchHistory,
-        cachedClips: cachedClips,
-        now: referenceNow,
-      );
+        final scxwlbResult = engine.search(
+          rawQuery: 'scxwlb',
+          programmes: programmes,
+          pinnedProgrammeIds: const [],
+          savedVideos: savedVideos,
+          watchHistory: watchHistory,
+          cachedClips: cachedClips,
+          now: referenceNow,
+        );
 
-      expect(scxwlbResult.groups.first.kind, QuickJumpGroupKind.programme);
-      expect(scxwlbResult.groups.first.items.single.title, '四川新闻联播');
-    });
+        expect(scxwlbResult.groups.first.kind, QuickJumpGroupKind.programme);
+        expect(scxwlbResult.groups.first.items.single.title, '四川新闻联播');
+      },
+    );
   });
 }

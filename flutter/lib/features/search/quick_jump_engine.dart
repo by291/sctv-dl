@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:sctv_mobile/core/model/library_models.dart';
-import 'package:sctv_mobile/core/model/programme_models.dart';
+import 'package:collection/collection.dart';
+import 'package:sctv_mobile/core/model/model.dart';
+
 import 'pinyin_matcher.dart';
 
 const int _minArchiveYear = 2000;
@@ -50,10 +51,10 @@ final RegExp _monthDayDatePattern = RegExp(
 
 const List<({String token, int offsetDays})> _relativeOffsets =
     <({String token, int offsetDays})>[
-  (token: '今天', offsetDays: 0),
-  (token: '昨天', offsetDays: -1),
-  (token: '前天', offsetDays: -2),
-];
+      (token: '今天', offsetDays: 0),
+      (token: '昨天', offsetDays: -1),
+      (token: '前天', offsetDays: -2),
+    ];
 
 /// Section category used to group and render Quick Jump search results.
 enum QuickJumpGroupKind {
@@ -82,10 +83,7 @@ final class ParsedDateIntent {
   final String label;
 
   /// Creates an immutable [ParsedDateIntent].
-  const ParsedDateIntent({
-    required this.isoDate,
-    required this.label,
-  });
+  const ParsedDateIntent({required this.isoDate, required this.label});
 
   @override
   bool operator ==(Object other) =>
@@ -299,16 +297,8 @@ final class QuickJumpItem {
           other.action == action;
 
   @override
-  int get hashCode => Object.hash(
-        id,
-        kind,
-        title,
-        subtitle,
-        coverUrl,
-        badge,
-        playable,
-        action,
-      );
+  int get hashCode =>
+      Object.hash(id, kind, title, subtitle, coverUrl, badge, playable, action);
 
   @override
   String toString() => 'QuickJumpItem(id: $id, kind: $kind, title: $title)';
@@ -316,6 +306,9 @@ final class QuickJumpItem {
 
 /// Named section of Quick Jump search results.
 final class QuickJumpGroup {
+  static const ListEquality<QuickJumpItem> _itemsEquality =
+      ListEquality<QuickJumpItem>();
+
   /// Category identifying this section.
   final QuickJumpGroupKind kind;
 
@@ -338,10 +331,10 @@ final class QuickJumpGroup {
       other is QuickJumpGroup &&
           other.kind == kind &&
           other.title == title &&
-          _listEquals(other.items, items);
+          _itemsEquality.equals(other.items, items);
 
   @override
-  int get hashCode => Object.hash(kind, title, Object.hashAll(items));
+  int get hashCode => Object.hash(kind, title, _itemsEquality.hash(items));
 
   @override
   String toString() =>
@@ -350,6 +343,9 @@ final class QuickJumpGroup {
 
 /// Output produced by [QuickJumpEngine.search].
 final class QuickJumpResult {
+  static const ListEquality<QuickJumpGroup> _groupsEquality =
+      ListEquality<QuickJumpGroup>();
+
   /// Parsed query intent extracted from the user's raw input.
   final ParsedSearchQuery parsedQuery;
 
@@ -357,10 +353,7 @@ final class QuickJumpResult {
   final List<QuickJumpGroup> groups;
 
   /// Creates an immutable [QuickJumpResult].
-  const QuickJumpResult({
-    required this.parsedQuery,
-    required this.groups,
-  });
+  const QuickJumpResult({required this.parsedQuery, required this.groups});
 
   /// Whether no result groups matched.
   bool get isEmpty => groups.isEmpty;
@@ -368,24 +361,15 @@ final class QuickJumpResult {
   /// Whether at least one result group matched.
   bool get isNotEmpty => groups.isNotEmpty;
 
-  /// Total number of rows across all [groups].
-  int get totalItemCount =>
-      groups.fold<int>(0, (sum, group) => sum + group.items.length);
-
-  /// Flattened display-order list of all rows across [groups].
-  List<QuickJumpItem> get flatItems => <QuickJumpItem>[
-        for (final group in groups) ...group.items,
-      ];
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is QuickJumpResult &&
           other.parsedQuery == parsedQuery &&
-          _listEquals(other.groups, groups);
+          _groupsEquality.equals(other.groups, groups);
 
   @override
-  int get hashCode => Object.hash(parsedQuery, Object.hashAll(groups));
+  int get hashCode => Object.hash(parsedQuery, _groupsEquality.hash(groups));
 
   @override
   String toString() =>
@@ -402,8 +386,8 @@ final class QuickJumpResult {
 /// - Month-day dates: `M-D`, `M/D`, `M.D`, `M月D日/号`. Future month-days relative
 ///   to [now] roll back one year; `2月29日` in non-leap years rolls back to the
 ///   most recent leap year.
-/// - Impossible Gregorian dates, mixed delimiters (such as `2025-10/01`), years
-///   outside `2000..2099`, and longer numeric Snowflake IDs remain plain keywords.
+/// - Invalid or out-of-range date tokens are skipped so later valid tokens (for
+///   example, `'1999-01-01 昨天'`) still resolve cleanly.
 ParsedSearchQuery parseQuickJumpQuery(String rawQuery, {DateTime? now}) {
   final raw = rawQuery.trim();
   if (raw.isEmpty) {
@@ -443,8 +427,8 @@ class QuickJumpEngine {
   final PinyinMatcher _pinyinMatcher;
 
   /// Creates a [QuickJumpEngine] using [pinyinMatcher] for relevance scoring.
-  const QuickJumpEngine({PinyinMatcher pinyinMatcher = const PinyinMatcher()})
-      : _pinyinMatcher = pinyinMatcher;
+  QuickJumpEngine({PinyinMatcher? pinyinMatcher})
+    : _pinyinMatcher = pinyinMatcher ?? PinyinMatcher();
 
   /// Evaluates [rawQuery] over in-memory client datasets and returns ordered
   /// non-empty result groups strictly deduplicated by `contentId` across clip
@@ -460,7 +444,10 @@ class QuickJumpEngine {
   }) {
     final parsed = parseQuickJumpQuery(rawQuery, now: now);
     final pinnedSet = pinnedProgrammeIds.toSet();
-    final orderedProgrammes = _orderProgrammesWithPins(programmes, pinnedSet);
+    final orderedProgrammes = _orderProgrammesWithPins(
+      programmes,
+      pinnedProgrammeIds,
+    );
 
     if (parsed.raw.isEmpty) {
       return QuickJumpResult(
@@ -587,8 +574,6 @@ class QuickJumpEngine {
   }) {
     final groups = <QuickJumpGroup>[];
 
-    // Score and rank matching programmes once and reuse the ranked slice for
-    // both the `日期直达` and `节目` sections instead of scoring twice.
     final rankedMatches = keyword.isNotEmpty
         ? _scoreAndRankProgrammes(
             keyword: keyword,
@@ -602,8 +587,9 @@ class QuickJumpEngine {
         : orderedProgrammes.take(_maxDateJumpItems).toList(growable: false);
 
     if (targetProgrammes.isNotEmpty) {
-      final subtitle =
-          dateIntent.label != dateIntent.isoDate ? dateIntent.label : null;
+      final subtitle = dateIntent.label != dateIntent.isoDate
+          ? dateIntent.label
+          : null;
       groups.add(
         QuickJumpGroup(
           kind: QuickJumpGroupKind.dateJump,
@@ -636,8 +622,9 @@ class QuickJumpEngine {
           kind: QuickJumpGroupKind.programme,
           title: '节目',
           items: List<QuickJumpItem>.unmodifiable(
-            matchedProgrammes
-                .map((programme) => _toProgrammeItem(programme, pinnedSet)),
+            matchedProgrammes.map(
+              (programme) => _toProgrammeItem(programme, pinnedSet),
+            ),
           ),
         ),
       );
@@ -657,9 +644,6 @@ class QuickJumpEngine {
     final groups = <QuickJumpGroup>[];
     final seenContentIds = <String>{};
 
-    // Memoize `programmeName -> score` across programmes, saved bookmarks, and
-    // watch history within this search pass so fallback scoring does not
-    // repeatedly re-score the same programme name hundreds of times per keystroke.
     final programmeScoreCache = <String, int?>{};
 
     final matchedProgrammes = _scoreAndRankProgrammes(
@@ -675,15 +659,14 @@ class QuickJumpEngine {
           kind: QuickJumpGroupKind.programme,
           title: '节目',
           items: List<QuickJumpItem>.unmodifiable(
-            matchedProgrammes
-                .map((programme) => _toProgrammeItem(programme, pinnedSet)),
+            matchedProgrammes.map(
+              (programme) => _toProgrammeItem(programme, pinnedSet),
+            ),
           ),
         ),
       );
     }
 
-    // Prioritize intentional bookmarks over passive watch history and cached
-    // clips, recording matched `contentId`s so downstream groups deduplicate.
     final scoredSaved = _scoreSavedEntries(
       keyword,
       savedVideos,
@@ -830,7 +813,8 @@ class QuickJumpEngine {
     // crowd out actionable results.
     scored.sort((a, b) {
       final playableCompare =
-          (b.value.content.playable ? 1 : 0) - (a.value.content.playable ? 1 : 0);
+          (b.value.content.playable ? 1 : 0) -
+          (a.value.content.playable ? 1 : 0);
       if (playableCompare != 0) {
         return playableCompare;
       }
@@ -848,8 +832,10 @@ class QuickJumpEngine {
     final titleScore = _pinyinMatcher.scoreMatch(title, keyword);
     final rawProgrammeScore = programmeScoreCache.containsKey(programmeName)
         ? programmeScoreCache[programmeName]
-        : (programmeScoreCache[programmeName] =
-            _pinyinMatcher.scoreMatch(programmeName, keyword));
+        : (programmeScoreCache[programmeName] = _pinyinMatcher.scoreMatch(
+            programmeName,
+            keyword,
+          ));
     final programmeScore = rawProgrammeScore == null
         ? null
         : rawProgrammeScore - _programmeFallbackScorePenalty;
@@ -901,26 +887,38 @@ class QuickJumpEngine {
     );
   }
 
+  /// Preserves exact [pinnedProgrammeIds] ordering ahead of remaining catalogue
+  /// entries so Search matches Home's pinned programme sequence.
   static List<Programme> _orderProgrammesWithPins(
     List<Programme> programmes,
-    Set<String> pinnedSet,
+    List<String> pinnedProgrammeIds,
   ) {
-    final seenIds = <String>{};
-    final pinned = <Programme>[];
-    final regular = <Programme>[];
+    if (programmes.isEmpty) {
+      return const <Programme>[];
+    }
 
+    final byId = <String, Programme>{};
     for (final programme in programmes) {
-      if (!seenIds.add(programme.id)) {
-        continue;
-      }
-      if (pinnedSet.contains(programme.id)) {
-        pinned.add(programme);
-      } else {
-        regular.add(programme);
+      byId.putIfAbsent(programme.id, () => programme);
+    }
+
+    final placedIds = <String>{};
+    final ordered = <Programme>[];
+
+    for (final pinnedId in pinnedProgrammeIds) {
+      final programme = byId[pinnedId];
+      if (programme != null && placedIds.add(programme.id)) {
+        ordered.add(programme);
       }
     }
 
-    return <Programme>[...pinned, ...regular];
+    for (final programme in programmes) {
+      if (placedIds.add(programme.id)) {
+        ordered.add(programme);
+      }
+    }
+
+    return ordered;
   }
 
   static QuickJumpItem _toProgrammeItem(
@@ -996,29 +994,15 @@ class QuickJumpEngine {
     }
 
     final safePositionMs = positionMs < 0 ? 0 : positionMs;
-    if (safePositionMs >= durationMs) {
+    if (isWatchCompleted(positionMs: safePositionMs, durationMs: durationMs) ||
+        durationMs - safePositionMs < 1000) {
       return '已看完';
     }
     if (safePositionMs == 0) {
       return null;
     }
 
-    final remainingSeconds = (durationMs - safePositionMs) ~/ 1000;
-    return '剩 ${_formatDuration(remainingSeconds)}';
-  }
-
-  static String _formatDuration(int totalSeconds) {
-    final safeSeconds = totalSeconds < 0 ? 0 : totalSeconds;
-    final hours = safeSeconds ~/ 3600;
-    final minutes = (safeSeconds % 3600) ~/ 60;
-    final seconds = safeSeconds % 60;
-
-    final mm = minutes.toString().padLeft(2, '0');
-    final ss = seconds.toString().padLeft(2, '0');
-    if (hours > 0) {
-      return '$hours:$mm:$ss';
-    }
-    return '$mm:$ss';
+    return '剩 ${formatDurationMs(durationMs - safePositionMs)}';
   }
 
   static int _compareScored<T>(_ScoredItem<T> a, _ScoredItem<T> b) {
@@ -1069,49 +1053,62 @@ final class _MatchedDateSpan {
 }
 
 _MatchedDateSpan? _extractDateSpan(String raw, DateTime referenceDate) {
-  final fullMatch = _fullDelimitedDatePattern.firstMatch(raw);
-  if (fullMatch != null) {
+  // Record all spans covered by 3-part full/mixed date tokens so invalid full
+  // tokens (e.g. `1999-01-01` or `2025-10/01`) cannot be partially re-matched
+  // as month-day tokens like `01-01` or `10/01`.
+  final blockedMonthDayRanges = <(int start, int end)>[];
+
+  for (final fullMatch in _fullDelimitedDatePattern.allMatches(raw)) {
+    blockedMonthDayRanges.add((fullMatch.start, fullMatch.end));
     final year = int.parse(fullMatch.group(1)!);
     final month = int.parse(fullMatch.group(3) ?? fullMatch.group(5)!);
     final day = int.parse(fullMatch.group(4) ?? fullMatch.group(6)!);
     final resolved = _parseArchiveDate(year, month, day);
-    if (resolved == null) {
-      return null;
+    if (resolved != null) {
+      final isoDate = formatIsoDate(
+        resolved.year,
+        resolved.month,
+        resolved.day,
+      );
+      return _MatchedDateSpan(
+        start: fullMatch.start,
+        end: fullMatch.end,
+        intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
+      );
     }
-
-    final isoDate = _formatIsoDate(resolved);
-    return _MatchedDateSpan(
-      start: fullMatch.start,
-      end: fullMatch.end,
-      intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
-    );
   }
 
-  // Reject malformed 3-part dates like `2025-10/01` before trying month-day.
-  if (_mixedFullDatePattern.hasMatch(raw)) {
-    return null;
+  for (final mixedMatch in _mixedFullDatePattern.allMatches(raw)) {
+    blockedMonthDayRanges.add((mixedMatch.start, mixedMatch.end));
   }
 
-  final compactMatch = _compactDatePattern.firstMatch(raw);
-  if (compactMatch != null) {
+  for (final compactMatch in _compactDatePattern.allMatches(raw)) {
     final year = int.parse(compactMatch.group(1)!);
     final month = int.parse(compactMatch.group(2)!);
     final day = int.parse(compactMatch.group(3)!);
     final resolved = _parseArchiveDate(year, month, day);
-    if (resolved == null) {
-      return null;
+    if (resolved != null) {
+      final isoDate = formatIsoDate(
+        resolved.year,
+        resolved.month,
+        resolved.day,
+      );
+      return _MatchedDateSpan(
+        start: compactMatch.start,
+        end: compactMatch.end,
+        intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
+      );
     }
-
-    final isoDate = _formatIsoDate(resolved);
-    return _MatchedDateSpan(
-      start: compactMatch.start,
-      end: compactMatch.end,
-      intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
-    );
   }
 
-  final monthDayMatch = _monthDayDatePattern.firstMatch(raw);
-  if (monthDayMatch != null) {
+  for (final monthDayMatch in _monthDayDatePattern.allMatches(raw)) {
+    final overlapsFullDate = blockedMonthDayRanges.any(
+      (range) => monthDayMatch.start < range.$2 && monthDayMatch.end > range.$1,
+    );
+    if (overlapsFullDate) {
+      continue;
+    }
+
     final month = int.parse(monthDayMatch.group(1)!);
     final day = int.parse(monthDayMatch.group(3) ?? monthDayMatch.group(4)!);
     final resolved = _resolveMonthDay(
@@ -1119,16 +1116,18 @@ _MatchedDateSpan? _extractDateSpan(String raw, DateTime referenceDate) {
       day: day,
       referenceDate: referenceDate,
     );
-    if (resolved == null) {
-      return null;
+    if (resolved != null) {
+      final isoDate = formatIsoDate(
+        resolved.year,
+        resolved.month,
+        resolved.day,
+      );
+      return _MatchedDateSpan(
+        start: monthDayMatch.start,
+        end: monthDayMatch.end,
+        intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
+      );
     }
-
-    final isoDate = _formatIsoDate(resolved);
-    return _MatchedDateSpan(
-      start: monthDayMatch.start,
-      end: monthDayMatch.end,
-      intent: ParsedDateIntent(isoDate: isoDate, label: isoDate),
-    );
   }
 
   for (final relative in _relativeOffsets) {
@@ -1143,7 +1142,7 @@ _MatchedDateSpan? _extractDateSpan(String raw, DateTime referenceDate) {
         start: index,
         end: index + relative.token.length,
         intent: ParsedDateIntent(
-          isoDate: _formatIsoDate(shifted),
+          isoDate: formatIsoDate(shifted.year, shifted.month, shifted.day),
           label: relative.token,
         ),
       );
@@ -1191,7 +1190,11 @@ DateTime? _resolveMonthDay({
 
   // Allow searching Feb 29 in non-leap years by rolling to the previous leap year.
   if (month == 2 && day == 29) {
-    for (var probeYear = refYear - 1; probeYear >= _minArchiveYear; probeYear--) {
+    for (
+      var probeYear = refYear - 1;
+      probeYear >= _minArchiveYear;
+      probeYear--
+    ) {
       final leapCandidate = _parseArchiveDate(probeYear, 2, 29);
       if (leapCandidate != null) {
         return leapCandidate;
@@ -1200,26 +1203,4 @@ DateTime? _resolveMonthDay({
   }
 
   return null;
-}
-
-String _formatIsoDate(DateTime date) {
-  final year = date.year.toString().padLeft(4, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  final day = date.day.toString().padLeft(2, '0');
-  return '$year-$month-$day';
-}
-
-bool _listEquals<T>(List<T> a, List<T> b) {
-  if (identical(a, b)) {
-    return true;
-  }
-  if (a.length != b.length) {
-    return false;
-  }
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
-    }
-  }
-  return true;
 }

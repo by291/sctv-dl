@@ -124,7 +124,7 @@ class PreferencesRepository {
 
   final PreferencesStore _store;
   final ReplayValueStream<UserPreferences> _stream;
-  Future<void> _writeChain = Future<void>.value();
+  Future<void>? _writeChain;
 
   /// Creates a [PreferencesRepository] synchronously hydrated from [_store].
   PreferencesRepository(this._store)
@@ -255,8 +255,19 @@ class PreferencesRepository {
   }
 
   Future<void> _enqueue(Future<void> Function() action) {
-    final next = _writeChain.then((_) => action());
-    _writeChain = next.catchError((Object _) {});
+    final previous = _writeChain;
+    final next = previous == null
+        ? Future<void>.sync(action)
+        : previous.then((_) => action());
+    final tracked = next.catchError((Object _) {});
+    _writeChain = tracked;
+    unawaited(
+      tracked.whenComplete(() {
+        if (identical(_writeChain, tracked)) {
+          _writeChain = null;
+        }
+      }),
+    );
     return next;
   }
 

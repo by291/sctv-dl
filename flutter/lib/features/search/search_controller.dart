@@ -1,16 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/core/model/model.dart';
-import 'package:sctv_mobile/features/search/pinyin_matcher.dart';
 import 'package:sctv_mobile/features/search/quick_jump_engine.dart';
 
-import '../../app/providers.dart';
-
-/// Pure-Dart Quick Jump ranking engine provider.
+/// Pure-Dart Quick Jump ranking engine provider (owns one instance-scoped
+/// [PinyinMatcher] LRU cache per container).
 final searchEngineProvider = Provider<QuickJumpEngine>((ref) {
-  return const QuickJumpEngine();
+  return QuickJumpEngine();
 });
 
 /// Clock provider allowing deterministic relative-date (`今天`/`昨天`/`前天`) tests.
@@ -18,23 +15,54 @@ final searchClockProvider = Provider<DateTime Function()>((ref) {
   return DateTime.now;
 });
 
-/// Reactive watch history stream consumed exclusively by Search.
-final searchWatchHistoryProvider =
-    StreamProvider.autoDispose<List<WatchHistoryEntry>>((ref) {
-  return ref.watch(watchHistoryRepositoryProvider).watchAll();
-});
-
-/// Reactive bookmarks stream consumed exclusively by Search.
-final searchSavedVideosProvider =
-    StreamProvider.autoDispose<List<SavedVideoEntry>>((ref) {
-  return ref.watch(savedVideoRepositoryProvider).watchAll();
-});
-
 /// Reactive snapshot stream of already-cached broadcast clips (`最新播出`).
 final searchCachedClipsProvider =
     StreamProvider.autoDispose<List<CachedEditionClip>>((ref) {
-  return ref.watch(programmeRepositoryProvider).watchCachedClips();
+      return ref.watch(programmeRepositoryProvider).watchCachedClips();
+    });
+
+/// One-shot cached programme catalogue lookup for Search.
+///
+/// Reads `ProgrammeRepository.cachedProgrammes` synchronously when already warm,
+/// or performs a single cache-backed fetch on screen entry so typing keystrokes
+/// never trigger network requests.
+final searchProgrammesProvider = FutureProvider.autoDispose<List<Programme>>((
+  ref,
+) async {
+  final repo = ref.watch(programmeRepositoryProvider);
+  final cached = repo.cachedProgrammes;
+  if (cached != null) {
+    return cached;
+  }
+  try {
+    return await repo.getProgrammes();
+  } catch (_) {
+    // Keep bookmarks, history, and cached clips searchable even if offline.
+    return const <Programme>[];
+  }
 });
+
+/// Holds the active Quick Jump query string entered on `SearchScreen`.
+class SearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  /// Updates the active query string.
+  void setQuery(String query) {
+    if (state != query) {
+      state = query;
+    }
+  }
+
+  /// Clears the active query back to the zero-query state.
+  void clear() => setQuery('');
+}
+
+/// Provider holding the current raw Quick Jump search query.
+final searchQueryProvider =
+    NotifierProvider.autoDispose<SearchQueryNotifier, String>(
+      SearchQueryNotifier.new,
+    );
 
 /// Immutable state rendered by `SearchScreen`.
 @immutable
@@ -55,163 +83,68 @@ final class SearchState {
     required this.result,
   });
 
-  /// Returns a copy with specified fields updated.
-  SearchState copyWith({
-    String? query,
-    bool? isLoadingProgrammes,
-    QuickJumpResult? result,
-  }) {
-    return SearchState(
-      query: query ?? this.query,
-      isLoadingProgrammes: isLoadingProgrammes ?? this.isLoadingProgrammes,
-      result: result ?? this.result,
-    );
-  }
-}
-
-/// Provider exposing the auto-disposed Quick Jump search controller.
-final searchControllerProvider =
-    NotifierProvider.autoDispose<QuickJumpSearchController, SearchState>(
-  QuickJumpSearchController.new,
-);
-
-/// Performs zero-network local Quick Jump filtering across date intents,
-/// programmes, bookmarks, watch history, and already-cached broadcast clips.
-class QuickJumpSearchController extends Notifier<SearchState> {
-  /// Quick relative-date suggestion chips shown in the zero-query state.
-  static const List<String> quickDateChips = <String>['今天', '昨天', '前天'];
-
-  List<Programme> _programmes = const <Programme>[];
-  List<String> _pinnedProgrammeIds = const <String>[];
-  List<SavedVideoEntry> _savedVideos = const <SavedVideoEntry>[];
-  List<WatchHistoryEntry> _watchHistory = const <WatchHistoryEntry>[];
-  List<CachedEditionClip> _cachedClips = const <CachedEditionClip>[];
-  String _query = '';
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchState &&
+          other.query == query &&
+          other.isLoadingProgrammes == isLoadingProgrammes &&
+          other.result == result;
 
   @override
-  SearchState build() {
-    _pinnedProgrammeIds =
-        ref.read(userPreferencesProvider).value?.pinnedProgrammeIds ??
-            const <String>[];
-    _savedVideos =
-        ref.read(searchSavedVideosProvider).value ?? const <SavedVideoEntry>[];
-    _watchHistory = ref.read(searchWatchHistoryProvider).value ??
-        const <WatchHistoryEntry>[];
-    _cachedClips = ref.read(programmeRepositoryProvider).currentCachedClips;
-
-    ref.listen<AsyncValue<UserPreferences>>(
-      userPreferencesProvider,
-      (_, next) {
-        final nextPinned = next.value?.pinnedProgrammeIds;
-        if (nextPinned != null && !listEquals(_pinnedProgrammeIds, nextPinned)) {
-          _pinnedProgrammeIds = nextPinned;
-          _recompute();
-        }
-      },
-    );
-
-    ref.listen<AsyncValue<List<SavedVideoEntry>>>(
-      searchSavedVideosProvider,
-      (_, next) {
-        final nextSaved = next.value;
-        if (nextSaved != null && !listEquals(_savedVideos, nextSaved)) {
-          _savedVideos = nextSaved;
-          _recompute();
-        }
-      },
-    );
-
-    ref.listen<AsyncValue<List<WatchHistoryEntry>>>(
-      searchWatchHistoryProvider,
-      (_, next) {
-        final nextHistory = next.value;
-        if (nextHistory != null && !listEquals(_watchHistory, nextHistory)) {
-          _watchHistory = nextHistory;
-          _recompute();
-        }
-      },
-    );
-
-    ref.listen<AsyncValue<List<CachedEditionClip>>>(
-      searchCachedClipsProvider,
-      (_, next) {
-        final nextClips = next.value;
-        if (nextClips != null && !listEquals(_cachedClips, nextClips)) {
-          _cachedClips = nextClips;
-          _recompute();
-        }
-      },
-    );
-
-    // Hydrate programmes once on screen entry from ProgrammeRepository's TTL
-    // cache; keystrokes and quick-date taps never touch the repository or network.
-    Future.microtask(() => unawaited(_loadProgrammesFromCache()));
-
-    return SearchState(
-      query: _query,
-      isLoadingProgrammes: true,
-      result: _runEngine(),
-    );
-  }
-
-  /// Updates the active query and filters local datasets immediately.
-  void setQuery(String query) {
-    if (_query == query) {
-      return;
-    }
-    _query = query;
-    _recompute();
-  }
-
-  /// Clears the active query and restores the zero-query suggestions.
-  void clearQuery() => setQuery('');
-
-  Future<void> _loadProgrammesFromCache() async {
-    if (!ref.mounted) {
-      return;
-    }
-
-    try {
-      final programmes = await ref.read(programmeRepositoryProvider).getProgrammes();
-      if (!ref.mounted) {
-        return;
-      }
-      _programmes = programmes;
-      state = state.copyWith(
-        isLoadingProgrammes: false,
-        result: _runEngine(),
-      );
-    } catch (_) {
-      if (!ref.mounted) {
-        return;
-      }
-      // Keep local bookmarks, watch history, and cached clips searchable even
-      // when the programme catalogue is temporarily unavailable.
-      state = state.copyWith(isLoadingProgrammes: false);
-    }
-  }
-
-  void _recompute() {
-    if (!ref.mounted) {
-      return;
-    }
-    state = state.copyWith(
-      query: _query,
-      result: _runEngine(),
-    );
-  }
-
-  QuickJumpResult _runEngine() {
-    final engine = ref.read(searchEngineProvider);
-    final clock = ref.read(searchClockProvider);
-    return engine.search(
-      rawQuery: _query,
-      programmes: _programmes,
-      pinnedProgrammeIds: _pinnedProgrammeIds,
-      savedVideos: _savedVideos,
-      watchHistory: _watchHistory,
-      cachedClips: _cachedClips,
-      now: clock(),
-    );
-  }
+  int get hashCode => Object.hash(query, isLoadingProgrammes, result);
 }
+
+/// Declarative Quick Jump search state derived purely from canonical local
+/// providers (`userPreferencesProvider`, `savedVideosListProvider`,
+/// `watchHistoryListProvider`, `searchCachedClipsProvider`, and
+/// `searchProgrammesProvider`).
+final searchStateProvider = Provider.autoDispose<SearchState>((ref) {
+  final query = ref.watch(searchQueryProvider);
+  final engine = ref.watch(searchEngineProvider);
+  final clock = ref.watch(searchClockProvider);
+
+  final programmesAsync = ref.watch(searchProgrammesProvider);
+  final syncCachedProgrammes = ref
+      .read(programmeRepositoryProvider)
+      .cachedProgrammes;
+  final programmes =
+      programmesAsync.value ?? syncCachedProgrammes ?? const <Programme>[];
+  final isLoadingProgrammes =
+      programmesAsync.isLoading && syncCachedProgrammes == null;
+
+  final pinnedProgrammeIds =
+      ref.watch(
+        userPreferencesProvider.select(
+          (async) => async.value?.pinnedProgrammeIds,
+        ),
+      ) ??
+      ref.read(preferencesRepositoryProvider).current.pinnedProgrammeIds;
+
+  final savedVideos =
+      ref.watch(savedVideosListProvider).value ?? const <SavedVideoEntry>[];
+  final watchHistory =
+      ref.watch(watchHistoryListProvider).value ?? const <WatchHistoryEntry>[];
+  final cachedClips =
+      ref.watch(searchCachedClipsProvider).value ??
+      ref.read(programmeRepositoryProvider).currentCachedClips;
+
+  final result = engine.search(
+    rawQuery: query,
+    programmes: programmes,
+    pinnedProgrammeIds: pinnedProgrammeIds,
+    savedVideos: savedVideos,
+    watchHistory: watchHistory,
+    cachedClips: cachedClips,
+    now: clock(),
+  );
+
+  return SearchState(
+    query: query,
+    isLoadingProgrammes: isLoadingProgrammes,
+    result: result,
+  );
+});
+
+/// Quick relative-date suggestion chips shown in Search's zero-query state.
+const List<String> sctvQuickDateChips = <String>['今天', '昨天', '前天'];

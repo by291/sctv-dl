@@ -96,6 +96,7 @@ class FakeSavedVideoRepository implements SavedVideoRepository {
       );
 
   final ReplayValueStream<List<SavedVideoEntry>> _entries;
+  final List<SavedVideoEntry> savedEntries = <SavedVideoEntry>[];
   final List<String> removedIds = <String>[];
   int clearAllCount = 0;
 
@@ -128,6 +129,7 @@ class FakeSavedVideoRepository implements SavedVideoRepository {
 
   @override
   Future<void> save(SavedVideoEntry entry) async {
+    savedEntries.add(entry);
     final updated = _entries.current
         .where((e) => e.contentId != entry.contentId)
         .toList();
@@ -172,6 +174,7 @@ class FakeDownloadRepository implements DownloadRepository {
   int pauseAllCalls = 0;
   int resumeAllCalls = 0;
   int verifyCalls = 0;
+  final Map<String, int> verifyCallsById = <String, int>{};
   Object? enqueueError;
   Future<bool> Function(DownloadTaskRecord task)? onVerifyLocalFileExists;
 
@@ -223,6 +226,8 @@ class FakeDownloadRepository implements DownloadRepository {
   @override
   Future<bool> verifyLocalFileExists(DownloadTaskRecord task) async {
     verifyCalls++;
+    verifyCallsById[task.contentId] =
+        (verifyCallsById[task.contentId] ?? 0) + 1;
     if (onVerifyLocalFileExists != null) {
       return onVerifyLocalFileExists!(task);
     }
@@ -304,10 +309,12 @@ class FakeProgrammeRepository implements ProgrammeRepository {
   final ReplayValueStream<List<CachedEditionClip>> _cachedClipsStream;
 
   int getProgrammesCalls = 0;
+  int forceRefreshCount = 0;
   int getDatesCalls = 0;
   int getContentsCalls = 0;
   int clearCacheCalls = 0;
   Object? programmesError;
+  Object? failNextProgrammesError;
   Object? datesError;
   Object? contentsError;
   bool exposeCachedProgrammes = true;
@@ -337,6 +344,14 @@ class FakeProgrammeRepository implements ProgrammeRepository {
   @override
   Future<List<Programme>> getProgrammes({bool forceRefresh = false}) async {
     getProgrammesCalls++;
+    if (forceRefresh) {
+      forceRefreshCount++;
+    }
+    final nextError = failNextProgrammesError;
+    if (nextError != null) {
+      failNextProgrammesError = null;
+      throw nextError;
+    }
     if (programmesError != null) {
       throw programmesError!;
     }

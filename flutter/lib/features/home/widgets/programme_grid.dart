@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,10 +57,7 @@ class ProgrammeGrid extends StatelessWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
-            child: SctvSectionHeader(
-              title: '节目广场',
-              count: programmes.length,
-            ),
+            child: SctvSectionHeader(title: '节目广场', count: programmes.length),
           ),
         ),
         SliverLayoutBuilder(
@@ -75,12 +74,15 @@ class ProgrammeGrid extends StatelessWidget {
               devicePixelRatio: dpr,
               maxWidth: 480,
             );
-            final textScale =
-                MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5);
+            final textScale = MediaQuery.textScalerOf(
+              context,
+            ).scale(1.0).clamp(1.0, 1.5);
             final mainAxisExtent = posterHeight + (32.0 * textScale);
 
             return SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: horizontalPadding),
+              padding: const EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+              ),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,
@@ -88,22 +90,19 @@ class ProgrammeGrid extends StatelessWidget {
                   crossAxisSpacing: crossAxisSpacing,
                   mainAxisExtent: mainAxisExtent,
                 ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final programme = programmes[index];
-                    final isPinned = pinnedSet.contains(programme.id);
-                    return _ProgrammeCard(
-                      key: ValueKey<String>('programme-card-${programme.id}'),
-                      programme: programme,
-                      posterHeight: posterHeight,
-                      posterCacheWidth: posterCacheWidth,
-                      isPinned: isPinned,
-                      onTap: () => onTapProgramme(programme),
-                      onTogglePin: () => onTogglePin(programme),
-                    );
-                  },
-                  childCount: programmes.length,
-                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final programme = programmes[index];
+                  final isPinned = pinnedSet.contains(programme.id);
+                  return _ProgrammeCard(
+                    key: ValueKey<String>('programme-card-${programme.id}'),
+                    programme: programme,
+                    posterHeight: posterHeight,
+                    posterCacheWidth: posterCacheWidth,
+                    isPinned: isPinned,
+                    onTap: () => onTapProgramme(programme),
+                    onTogglePin: () => onTogglePin(programme),
+                  );
+                }, childCount: programmes.length),
               ),
             );
           },
@@ -173,7 +172,7 @@ class _ProgrammeCard extends StatelessWidget {
                         key: ValueKey<String>('programme-pin-${programme.id}'),
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
-                          HapticFeedback.selectionClick();
+                          unawaited(HapticFeedback.selectionClick());
                           onTogglePin();
                         },
                         // Expand the tap area to 40x40 while keeping the visual pill compact.
@@ -190,18 +189,20 @@ class _ProgrammeCard extends StatelessWidget {
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: isPinned
-                                      ? colorScheme.primary.withValues(alpha: 0.92)
+                                      ? colorScheme.primary.withValues(
+                                          alpha: 0.92,
+                                        )
                                       : const Color(0x6B000000),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
                                   isCupertino
                                       ? (isPinned
-                                          ? CupertinoIcons.pin_fill
-                                          : CupertinoIcons.pin)
+                                            ? CupertinoIcons.pin_fill
+                                            : CupertinoIcons.pin)
                                       : (isPinned
-                                          ? Icons.push_pin_rounded
-                                          : Icons.push_pin_outlined),
+                                            ? Icons.push_pin_rounded
+                                            : Icons.push_pin_outlined),
                                   size: 15,
                                   color: Colors.white,
                                 ),

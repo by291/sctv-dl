@@ -2,139 +2,108 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/core/data/data.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 
-import '../../app/providers.dart';
-
-/// Reactive watch history stream feeding Home's `继续观看` shelf.
-final homeWatchHistoryProvider =
-    StreamProvider<List<WatchHistoryEntry>>((ref) {
-  return ref.watch(watchHistoryRepositoryProvider).watchAll();
-});
+part 'home_controller.freezed.dart';
 
 /// Display-ready spotlight item rendered in Home's `最新播出` carousel.
-@immutable
-final class SpotlightEntry {
-  /// Parent programme identifier (preserved as String for Snowflake IDs).
-  final String programmeId;
-
-  /// Parent programme display name.
-  final String programmeName;
-
-  /// Validated cover image URL (prefers latest clip artwork over programme cover).
-  final String? coverUrl;
-
-  /// Latest broadcast edition identifier, when hydrated.
-  final String? dateId;
-
-  /// Latest broadcast calendar date (`YYYY-MM-DD`), when hydrated.
-  final String? broadcastDate;
-
-  /// Latest playable clip identifier, when hydrated.
-  final String? videoId;
-
-  /// Headline shown on the spotlight card (latest clip title or programme name).
-  final String headline;
-
-  /// Whether the parent programme is currently pinned by the user.
-  final bool isPinned;
-
+@freezed
+abstract class SpotlightEntry with _$SpotlightEntry {
   /// Creates an immutable [SpotlightEntry].
-  const SpotlightEntry({
-    required this.programmeId,
-    required this.programmeName,
-    required this.coverUrl,
-    required this.dateId,
-    required this.broadcastDate,
-    required this.videoId,
-    required this.headline,
-    required this.isPinned,
-  });
+  const factory SpotlightEntry({
+    /// Parent programme identifier (preserved as String for Snowflake IDs).
+    required String programmeId,
 
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SpotlightEntry &&
-          other.programmeId == programmeId &&
-          other.programmeName == programmeName &&
-          other.coverUrl == coverUrl &&
-          other.dateId == dateId &&
-          other.broadcastDate == broadcastDate &&
-          other.videoId == videoId &&
-          other.headline == headline &&
-          other.isPinned == isPinned;
+    /// Parent programme display name.
+    required String programmeName,
 
-  @override
-  int get hashCode => Object.hash(
-        programmeId,
-        programmeName,
-        coverUrl,
-        dateId,
-        broadcastDate,
-        videoId,
-        headline,
-        isPinned,
-      );
+    /// Validated cover image URL (prefers latest clip artwork over programme cover).
+    required String? coverUrl,
+
+    /// Latest broadcast edition identifier, when hydrated.
+    required String? dateId,
+
+    /// Latest broadcast calendar date (`YYYY-MM-DD`), when hydrated.
+    required String? broadcastDate,
+
+    /// Latest playable clip identifier, when hydrated.
+    required String? videoId,
+
+    /// Headline shown on the spotlight card (latest clip title or programme name).
+    required String headline,
+
+    /// Whether the parent programme is currently pinned by the user.
+    required bool isPinned,
+  }) = _SpotlightEntry;
 }
 
 /// Immutable UI state managed by [HomeController].
-@immutable
-final class HomeState {
-  /// True while the initial catalogue request has not yet completed.
-  final bool isLoading;
-
-  /// True while a pull-to-refresh or retry is executing over existing content.
-  final bool isRefreshing;
-
-  /// Localized failure message shown only when no cached programmes are available.
-  final String? errorMessage;
-
-  /// Raw programme catalogue returned by upstream.
-  final List<Programme> programmes;
-
-  /// Ordered list of pinned programme identifiers from user preferences.
-  final List<String> pinnedProgrammeIds;
-
-  /// Spotlight entries ordered pinned-first and supplemented up to 5 items.
-  final List<SpotlightEntry> spotlightEntries;
-
-  /// Programmes sorted with pinned entries first (preserving pin order),
-  /// followed by remaining catalogue entries in upstream order.
-  final List<Programme> sortedProgrammes;
+@freezed
+abstract class HomeState with _$HomeState {
+  const HomeState._();
 
   /// Creates an immutable [HomeState].
-  const HomeState({
-    this.isLoading = true,
-    this.isRefreshing = false,
-    this.errorMessage,
-    this.programmes = const <Programme>[],
-    this.pinnedProgrammeIds = const <String>[],
-    this.spotlightEntries = const <SpotlightEntry>[],
-    this.sortedProgrammes = const <Programme>[],
-  });
+  const factory HomeState({
+    /// True while the initial catalogue request has not yet completed.
+    @Default(true) bool isLoading,
 
-  /// Returns a copy with specified fields updated.
-  HomeState copyWith({
-    bool? isLoading,
-    bool? isRefreshing,
+    /// True while a pull-to-refresh or retry is executing over existing content.
+    @Default(false) bool isRefreshing,
+
+    /// Localized failure message shown only when no cached programmes exist.
     String? errorMessage,
-    bool clearError = false,
-    List<Programme>? programmes,
-    List<String>? pinnedProgrammeIds,
-    List<SpotlightEntry>? spotlightEntries,
-    List<Programme>? sortedProgrammes,
-  }) {
-    return HomeState(
-      isLoading: isLoading ?? this.isLoading,
-      isRefreshing: isRefreshing ?? this.isRefreshing,
-      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      programmes: programmes ?? this.programmes,
-      pinnedProgrammeIds: pinnedProgrammeIds ?? this.pinnedProgrammeIds,
-      spotlightEntries: spotlightEntries ?? this.spotlightEntries,
-      sortedProgrammes: sortedProgrammes ?? this.sortedProgrammes,
-    );
+
+    /// Raw programme catalogue returned by upstream.
+    @Default(<Programme>[]) List<Programme> programmes,
+
+    /// Ordered list of pinned programme identifiers from user preferences.
+    @Default(<String>[]) List<String> pinnedProgrammeIds,
+
+    /// Spotlight entries ordered pinned-first and supplemented up to 5 items.
+    @Default(<SpotlightEntry>[]) List<SpotlightEntry> spotlightEntries,
+  }) = _HomeState;
+
+  /// Programmes sorted with pinned entries first (preserving exact pin order),
+  /// followed by remaining catalogue entries in upstream order.
+  List<Programme> get sortedProgrammes =>
+      orderProgrammesWithPins(programmes, pinnedProgrammeIds);
+}
+
+/// Orders [programmes] with entries listed in [pinnedIds] placed first in their
+/// exact pinned order, followed by remaining unique programmes in upstream order.
+List<Programme> orderProgrammesWithPins(
+  List<Programme> programmes,
+  List<String> pinnedIds,
+) {
+  if (programmes.isEmpty) {
+    return const <Programme>[];
   }
+
+  final byId = <String, Programme>{};
+  for (final programme in programmes) {
+    byId.putIfAbsent(programme.id, () => programme);
+  }
+
+  final placedIds = <String>{};
+  final ordered = <Programme>[];
+
+  for (final pinnedId in pinnedIds) {
+    final programme = byId[pinnedId];
+    if (programme != null && placedIds.add(programme.id)) {
+      ordered.add(programme);
+    }
+  }
+
+  for (final programme in programmes) {
+    if (placedIds.add(programme.id)) {
+      ordered.add(programme);
+    }
+  }
+
+  return List<Programme>.unmodifiable(ordered);
 }
 
 final class _SpotlightDetail {
@@ -154,16 +123,17 @@ final class _SpotlightDetail {
 }
 
 /// Provider exposing the Home discovery state and actions.
-final homeControllerProvider =
-    NotifierProvider<HomeController, HomeState>(HomeController.new);
+final homeControllerProvider = NotifierProvider<HomeController, HomeState>(
+  HomeController.new,
+);
 
 /// Orchestrates programme catalogue loading, spotlight edition hydration,
 /// pull-to-refresh error isolation, and reactive pin ordering for Home.
 class HomeController extends Notifier<HomeState> {
   /// Target number of cards shown in the `最新播出` spotlight carousel.
   ///
-  /// Pinning a single programme always supplements with flagship/catalogue
-  /// programmes up to this limit so the carousel never collapses to 1 card.
+  /// Pinning a single programme always supplements with catalogue programmes up
+  /// to this limit so the carousel never collapses to 1 card.
   static const int spotlightLimit = 5;
 
   final Map<String, _SpotlightDetail> _latestDetailsByProgrammeId =
@@ -172,23 +142,23 @@ class HomeController extends Notifier<HomeState> {
 
   @override
   HomeState build() {
-    ref.listen<AsyncValue<UserPreferences>>(
-      userPreferencesProvider,
-      (previous, next) {
-        final nextPinned = next.value?.pinnedProgrammeIds;
-        if (nextPinned == null) {
-          return;
-        }
-        _applyPinnedIds(nextPinned);
-      },
-    );
+    ref.listen<AsyncValue<UserPreferences>>(userPreferencesProvider, (
+      previous,
+      next,
+    ) {
+      final nextPinned = next.value?.pinnedProgrammeIds;
+      if (nextPinned == null) {
+        return;
+      }
+      _applyPinnedIds(nextPinned);
+    });
 
     final initialPinned = _readPinnedIds();
-    Future.microtask(() => _load(forceRefresh: false));
+    unawaited(Future<void>.microtask(() => _load(forceRefresh: false)));
 
     return HomeState(
       isLoading: true,
-      pinnedProgrammeIds: initialPinned,
+      pinnedProgrammeIds: List<String>.unmodifiable(initialPinned),
     );
   }
 
@@ -215,7 +185,7 @@ class HomeController extends Notifier<HomeState> {
     if (prefsAsync.hasValue) {
       return prefsAsync.requireValue.pinnedProgrammeIds;
     }
-    return const <String>[];
+    return ref.read(preferencesRepositoryProvider).current.pinnedProgrammeIds;
   }
 
   void _applyPinnedIds(List<String> nextPinned) {
@@ -223,8 +193,10 @@ class HomeController extends Notifier<HomeState> {
       return;
     }
 
-    final sorted = _orderProgrammesWithPins(state.programmes, nextPinned);
-    final spotlightTargets = sorted.take(spotlightLimit).toList(growable: false);
+    final sorted = orderProgrammesWithPins(state.programmes, nextPinned);
+    final spotlightTargets = sorted
+        .take(spotlightLimit)
+        .toList(growable: false);
     final spotlightEntries = _buildSpotlightEntries(
       targets: spotlightTargets,
       pinnedSet: nextPinned.toSet(),
@@ -232,7 +204,6 @@ class HomeController extends Notifier<HomeState> {
 
     state = state.copyWith(
       pinnedProgrammeIds: List<String>.unmodifiable(nextPinned),
-      sortedProgrammes: sorted,
       spotlightEntries: spotlightEntries,
     );
 
@@ -260,7 +231,7 @@ class HomeController extends Notifier<HomeState> {
     state = state.copyWith(
       isLoading: !hasExisting,
       isRefreshing: hasExisting && forceRefresh,
-      clearError: true,
+      errorMessage: null,
     );
 
     try {
@@ -280,7 +251,7 @@ class HomeController extends Notifier<HomeState> {
       final pinnedIds = prefsAsync.hasValue
           ? prefsAsync.requireValue.pinnedProgrammeIds
           : state.pinnedProgrammeIds;
-      final sorted = _orderProgrammesWithPins(programmes, pinnedIds);
+      final sorted = orderProgrammesWithPins(programmes, pinnedIds);
       final targets = sorted.take(spotlightLimit).toList(growable: false);
       final initialSpotlights = _buildSpotlightEntries(
         targets: targets,
@@ -292,7 +263,6 @@ class HomeController extends Notifier<HomeState> {
         isRefreshing: forceRefresh,
         programmes: List<Programme>.unmodifiable(programmes),
         pinnedProgrammeIds: List<String>.unmodifiable(pinnedIds),
-        sortedProgrammes: sorted,
         spotlightEntries: initialSpotlights,
       );
 
@@ -319,10 +289,7 @@ class HomeController extends Notifier<HomeState> {
           errorMessage: message,
         );
       } else {
-        state = state.copyWith(
-          isLoading: false,
-          isRefreshing: false,
-        );
+        state = state.copyWith(isLoading: false, isRefreshing: false);
       }
       return message;
     }
@@ -365,9 +332,13 @@ class HomeController extends Notifier<HomeState> {
     }
 
     final activePinned = state.pinnedProgrammeIds;
-    final activeSorted = _orderProgrammesWithPins(state.programmes, activePinned);
-    final activeTargets =
-        activeSorted.take(spotlightLimit).toList(growable: false);
+    final activeSorted = orderProgrammesWithPins(
+      state.programmes,
+      activePinned,
+    );
+    final activeTargets = activeSorted
+        .take(spotlightLimit)
+        .toList(growable: false);
 
     state = state.copyWith(
       spotlightEntries: _buildSpotlightEntries(
@@ -415,8 +386,9 @@ class HomeController extends Notifier<HomeState> {
           broadcastDate: latestDate.date,
           videoId: leadClip?.id,
           coverUrl: leadClip?.coverUrl,
-          headline:
-              (trimmedTitle != null && trimmedTitle.isNotEmpty) ? trimmedTitle : null,
+          headline: (trimmedTitle != null && trimmedTitle.isNotEmpty)
+              ? trimmedTitle
+              : null,
         ),
       );
     } catch (_) {
@@ -445,38 +417,6 @@ class HomeController extends Notifier<HomeState> {
         );
       }),
     );
-  }
-
-  static List<Programme> _orderProgrammesWithPins(
-    List<Programme> programmes,
-    List<String> pinnedIds,
-  ) {
-    if (programmes.isEmpty) {
-      return const <Programme>[];
-    }
-
-    final byId = <String, Programme>{};
-    for (final programme in programmes) {
-      byId.putIfAbsent(programme.id, () => programme);
-    }
-
-    final placedIds = <String>{};
-    final ordered = <Programme>[];
-
-    for (final pinnedId in pinnedIds) {
-      final programme = byId[pinnedId];
-      if (programme != null && placedIds.add(programme.id)) {
-        ordered.add(programme);
-      }
-    }
-
-    for (final programme in programmes) {
-      if (placedIds.add(programme.id)) {
-        ordered.add(programme);
-      }
-    }
-
-    return List<Programme>.unmodifiable(ordered);
   }
 
   static String _describeError(Object error) {

@@ -1,13 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sctv_mobile/core/model/model.dart';
-import 'package:sctv_mobile/features/search/pinyin_matcher.dart';
-import 'package:sctv_mobile/features/search/quick_jump_engine.dart';
+import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
+import 'package:sctv_mobile/features/search/quick_jump_engine.dart';
 
-import '../../app/routes.dart';
 import 'search_controller.dart';
 
 /// Full-screen zero-network Quick Jump search supporting Chinese titles,
@@ -37,7 +37,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       text: nextQuery,
       selection: TextSelection.collapsed(offset: nextQuery.length),
     );
-    ref.read(searchControllerProvider.notifier).setQuery(nextQuery);
+    ref.read(searchQueryProvider.notifier).setQuery(nextQuery);
   }
 
   void _handleItemTap(QuickJumpItem item) {
@@ -48,28 +48,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     switch (item.action) {
       case OpenProgrammeAction(:final programme):
-        context.push(SctvRoutes.watch(programmeId: programme.id));
+        unawaited(context.push(SctvRoutes.watch(programmeId: programme.id)));
       case OpenDateAction(:final programmeId, :final isoDate):
-        context.push(
-          SctvRoutes.watch(
-            programmeId: programmeId,
-            dateFallback: isoDate,
+        unawaited(
+          context.push(
+            SctvRoutes.watch(programmeId: programmeId, dateFallback: isoDate),
           ),
         );
       case PlayClipAction(:final programmeId, :final dateId, :final videoId):
-        context.push(
-          SctvRoutes.watch(
-            programmeId: programmeId,
-            dateId: dateId,
-            videoId: videoId,
+        unawaited(
+          context.push(
+            SctvRoutes.watch(
+              programmeId: programmeId,
+              dateId: dateId,
+              videoId: videoId,
+            ),
           ),
         );
       case ResumeHistoryAction(:final entry):
-        context.push(
-          SctvRoutes.watch(
-            programmeId: entry.programmeId,
-            dateId: entry.dateId,
-            videoId: entry.contentId,
+        unawaited(
+          context.push(
+            SctvRoutes.watch(
+              programmeId: entry.programmeId,
+              dateId: entry.dateId,
+              videoId: entry.contentId,
+            ),
           ),
         );
     }
@@ -77,10 +80,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(searchControllerProvider);
+    final state = ref.watch(searchStateProvider);
     final isZeroQuery = state.query.trim().isEmpty;
-    final hasDateJumpGroup = state.result.groups
-        .any((group) => group.kind == QuickJumpGroupKind.dateJump);
+    final hasDateJumpGroup = state.result.groups.any(
+      (group) => group.kind == QuickJumpGroupKind.dateJump,
+    );
     final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
 
     return Scaffold(
@@ -96,7 +100,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               }
             },
             onChanged: (value) =>
-                ref.read(searchControllerProvider.notifier).setQuery(value),
+                ref.read(searchQueryProvider.notifier).setQuery(value),
             onClear: () {
               _applyQueryText('');
               _focusNode.requestFocus();
@@ -110,7 +114,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               children: <Widget>[
                 if (isZeroQuery) ...<Widget>[
                   _QuickDateChipStrip(
-                    chips: QuickJumpSearchController.quickDateChips,
+                    chips: sctvQuickDateChips,
                     onTapChip: _applyQueryText,
                   ),
                   const SizedBox(height: 16),
@@ -118,7 +122,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (!isZeroQuery &&
                     state.result.parsedQuery.dateIntent != null &&
                     hasDateJumpGroup) ...<Widget>[
-                  const _DateFallbackNotice(),
+                  NoticeBanner(
+                    icon: isCupertinoPlatform(context)
+                        ? CupertinoIcons.info
+                        : Icons.info_outline_rounded,
+                    message: '若当日无播出，将自动跳转至最近一期节目',
+                  ),
                   const SizedBox(height: 12),
                 ],
                 if (state.result.isEmpty && !state.isLoadingProgrammes)
@@ -182,29 +191,7 @@ class _SearchTopBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
         child: Row(
           children: <Widget>[
-            if (isCupertino)
-              Semantics(
-                button: true,
-                label: '返回',
-                child: CupertinoButton(
-                  padding: const EdgeInsets.all(8),
-                  minimumSize: const Size(40, 40),
-                  onPressed: onBack,
-                  child: Icon(
-                    CupertinoIcons.back,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              )
-            else
-              IconButton(
-                tooltip: '返回',
-                onPressed: onBack,
-                icon: Icon(
-                  Icons.arrow_back_rounded,
-                  color: colorScheme.onSurface,
-                ),
-              ),
+            AdaptiveBackButton(onPressed: onBack),
             Expanded(
               child: Container(
                 height: 42,
@@ -229,41 +216,43 @@ class _SearchTopBar extends StatelessWidget {
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 11),
                     prefixIcon: Icon(
-                      isCupertino ? CupertinoIcons.search : Icons.search_rounded,
+                      isCupertino
+                          ? CupertinoIcons.search
+                          : Icons.search_rounded,
                       size: 18,
                       color: colorScheme.onSurfaceVariant,
                     ),
                     suffixIcon: showClear
                         ? (isCupertino
-                            ? Semantics(
-                                button: true,
-                                label: '清空',
-                                child: CupertinoButton(
+                              ? Semantics(
+                                  button: true,
+                                  label: '清空',
+                                  child: CupertinoButton(
+                                    key: const ValueKey<String>(
+                                      'search-clear-button',
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: const Size(36, 36),
+                                    onPressed: onClear,
+                                    child: Icon(
+                                      CupertinoIcons.clear_circled_solid,
+                                      size: 18,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                )
+                              : IconButton(
                                   key: const ValueKey<String>(
                                     'search-clear-button',
                                   ),
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: const Size(36, 36),
+                                  tooltip: '清空',
                                   onPressed: onClear,
-                                  child: Icon(
-                                    CupertinoIcons.clear_circled_solid,
+                                  icon: Icon(
+                                    Icons.close_rounded,
                                     size: 18,
                                     color: colorScheme.onSurfaceVariant,
                                   ),
-                                ),
-                              )
-                            : IconButton(
-                                key: const ValueKey<String>(
-                                  'search-clear-button',
-                                ),
-                                tooltip: '清空',
-                                onPressed: onClear,
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  size: 18,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ))
+                                ))
                         : null,
                   ),
                 ),
@@ -277,10 +266,7 @@ class _SearchTopBar extends StatelessWidget {
 }
 
 class _QuickDateChipStrip extends StatelessWidget {
-  const _QuickDateChipStrip({
-    required this.chips,
-    required this.onTapChip,
-  });
+  const _QuickDateChipStrip({required this.chips, required this.onTapChip});
 
   final List<String> chips;
   final ValueChanged<String> onTapChip;
@@ -349,51 +335,8 @@ class _QuickDateChipStrip extends StatelessWidget {
   }
 }
 
-class _DateFallbackNotice extends StatelessWidget {
-  const _DateFallbackNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: isDark ? 0.16 : 0.08),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(
-            isCupertinoPlatform(context)
-                ? CupertinoIcons.info
-                : Icons.info_outline_rounded,
-            size: 16,
-            color: colorScheme.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '若当日无播出，将自动跳转至最近一期节目',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface,
-                height: 1.3,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ResultGroupSection extends StatelessWidget {
-  const _ResultGroupSection({
-    required this.group,
-    required this.onTapItem,
-  });
+  const _ResultGroupSection({required this.group, required this.onTapItem});
 
   final QuickJumpGroup group;
   final ValueChanged<QuickJumpItem> onTapItem;
@@ -444,10 +387,7 @@ class _ResultGroupSection extends StatelessWidget {
 }
 
 class _QuickJumpRow extends StatelessWidget {
-  const _QuickJumpRow({
-    required this.item,
-    required this.onTap,
-  });
+  const _QuickJumpRow({required this.item, required this.onTap});
 
   final QuickJumpItem item;
   final VoidCallback onTap;
@@ -461,6 +401,7 @@ class _QuickJumpRow extends StatelessWidget {
     final isDateJump = item.kind == QuickJumpGroupKind.dateJump;
     final isDark = theme.brightness == Brightness.dark;
     final muted = !item.playable;
+    final isAccentBadge = item.badge == '置顶' || item.badge == '已收藏';
 
     return AdaptivePressCard(
       onTap: onTap,
@@ -481,7 +422,7 @@ class _QuickJumpRow extends StatelessWidget {
                   color: colorScheme.primary.withValues(
                     alpha: isDark ? 0.22 : 0.12,
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(SctvMotion.radiusSm),
                 ),
                 child: Icon(
                   isCupertino
@@ -535,29 +476,17 @@ class _QuickJumpRow extends StatelessWidget {
             ),
             if (item.badge != null && item.badge!.isNotEmpty) ...<Widget>[
               const SizedBox(width: 8),
-              Container(
+              StatusPill(
+                label: item.badge!,
+                foregroundColor: isAccentBadge
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+                backgroundColor: isAccentBadge
+                    ? colorScheme.primary.withValues(
+                        alpha: isDark ? 0.24 : 0.12,
+                      )
+                    : extraColors.subtleSurface,
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: item.badge == '置顶' || item.badge == '已收藏'
-                      ? colorScheme.primary.withValues(
-                          alpha: isDark ? 0.24 : 0.12,
-                        )
-                      : extraColors.subtleSurface,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  item.badge!,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: item.badge == '置顶' || item.badge == '已收藏'
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
-                  ),
-                ),
               ),
             ],
             const SizedBox(width: 4),

@@ -1,40 +1,53 @@
-import 'dart:async';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/app/sctv_app.dart';
+import 'package:sctv_mobile/core/model/model.dart';
+import 'package:sctv_mobile/core/ui/ui.dart';
 import 'package:sctv_mobile/features/home/home_controller.dart';
 import 'package:sctv_mobile/features/home/home_screen.dart';
+import 'package:sctv_mobile/features/home/widgets/continue_watching_shelf.dart';
 import 'package:sctv_mobile/features/home/widgets/programme_grid.dart';
 import 'package:sctv_mobile/features/home/widgets/spotlight_carousel.dart';
-import 'package:sctv_mobile/core/ui/ui.dart';
+
+import '../../fakes/fake_repositories.dart';
 
 void main() {
+  group('ContinueWatchingShelf completion parity', () {
+    test('marks 96% watch progress as 已看完 matching Bookmarks and History', () {
+      expect(ContinueWatchingShelf.formatProgressBadge(96000, 100000), '已看完');
+      expect(ContinueWatchingShelf.formatProgressBadge(95000, 100000), '已看完');
+      expect(
+        ContinueWatchingShelf.formatProgressBadge(50000, 100000),
+        '剩 00:50',
+      );
+      expect(ContinueWatchingShelf.formatProgressBadge(0, 100000), isNull);
+    });
+  });
+
   group('HomeScreen', () {
-    late _FakeProgrammeRepository programmeRepo;
-    late _FakeWatchHistoryRepository historyRepo;
-    late _FakePreferencesRepository prefsRepo;
+    late FakeProgrammeRepository programmeRepo;
+    late FakeWatchHistoryRepository historyRepo;
+    late FakePreferencesRepository prefsRepo;
 
     setUp(() {
-      programmeRepo = _FakeProgrammeRepository(
+      programmeRepo = FakeProgrammeRepository(
         programmes: _sampleProgrammes(),
         datesByProgramme: _sampleDates(),
-        contentsByEdition: _sampleContents(),
+        contentsByKey: _sampleContents(),
       );
-      historyRepo = _FakeWatchHistoryRepository();
-      prefsRepo = _FakePreferencesRepository(
+      historyRepo = FakeWatchHistoryRepository();
+      prefsRepo = FakePreferencesRepository(
         const UserPreferences(pinnedProgrammeIds: <String>['1003']),
       );
     });
 
-    tearDown(() {
-      historyRepo.dispose();
+    tearDown(() async {
+      await historyRepo.dispose();
+      programmeRepo.dispose();
       prefsRepo.dispose();
     });
 
@@ -74,9 +87,7 @@ void main() {
           programmeRepositoryProvider.overrideWithValue(programmeRepo),
           watchHistoryRepositoryProvider.overrideWithValue(historyRepo),
           preferencesRepositoryProvider.overrideWithValue(prefsRepo),
-          activeDownloadCountProvider.overrideWith(
-            (ref) => Stream<int>.value(0),
-          ),
+          activeDownloadCountProvider.overrideWithValue(0),
         ],
         child: platform == null
             ? SctvApp(router: router)
@@ -107,8 +118,6 @@ void main() {
           findsOneWidget,
         );
 
-        // Even with only 1 pinned programme, SpotlightCarousel must supplement
-        // with flagship/catalogue programmes up to 5 cards (never collapsing to 1).
         final carousel = tester.widget<SpotlightCarousel>(
           find.byType(SpotlightCarousel),
         );
@@ -120,8 +129,6 @@ void main() {
         expect(carousel.entries[1].programmeId, equals('1001'));
         expect(carousel.entries[1].isPinned, isFalse);
 
-        // Tapping the active spotlight card navigates directly to /watch with
-        // programmeId, dateId, and videoId preserved as strings.
         await tester.tap(
           find.byKey(const ValueKey<String>('spotlight-card-1003')),
         );
@@ -161,8 +168,6 @@ void main() {
           of: find.byType(CustomScrollView),
           matching: find.byType(ListView),
         );
-        // Scroll horizontally to the end and verify card 6 (h-5) renders while
-        // items beyond the 6-card cap (h-6, h-7) are excluded.
         await tester.drag(shelfListFinder, const Offset(-900, 0));
         await tester.pumpAndSettle();
         expect(
@@ -176,7 +181,6 @@ void main() {
         await tester.drag(shelfListFinder, const Offset(900, 0));
         await tester.pumpAndSettle();
 
-        // Tap the first history card -> opens /watch with exact IDs.
         await tester.tap(
           find.byKey(const ValueKey<String>('continue-card-h-0')),
         );
@@ -192,11 +196,12 @@ void main() {
           ),
         );
 
-        // Pop back to Home and tap 全部 › -> opens /history.
         GoRouterHelper.pop(tester);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('continue-all-button')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('continue-all-button')),
+        );
         await tester.pumpAndSettle();
         expect(pushedRoutes.last, equals(SctvRoutes.history));
       },
@@ -213,7 +218,6 @@ void main() {
         await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
         await tester.pumpAndSettle();
 
-        // Initially programme 1003 is pinned so it renders before 1001.
         final card1003Top = tester.getTopLeft(
           find.byKey(const ValueKey<String>('programme-card-1003')),
         );
@@ -223,11 +227,9 @@ void main() {
         expect(card1003Top.dy <= card1001Top.dy, isTrue);
         expect(card1003Top.dx < card1001Top.dx, isTrue);
 
-        // Scroll slightly so grid pin button is comfortably below the top bar.
         await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
         await tester.pumpAndSettle();
 
-        // Pin 1001 via its discreet corner pin button.
         await tester.tap(
           find.byKey(const ValueKey<String>('programme-pin-1001')),
         );
@@ -239,7 +241,6 @@ void main() {
         );
         expect(find.textContaining('已置顶'), findsOneWidget);
 
-        // Card itself exposes no long-press action menu (pinning lives on the corner button).
         final card1003 = tester.widget<AdaptivePressCard>(
           find.descendant(
             of: find.byKey(const ValueKey<String>('programme-card-1003')),
@@ -248,7 +249,6 @@ void main() {
         );
         expect(card1003.onLongPress, isNull);
 
-        // Unpin 1003 via its corner pin button.
         await tester.tap(
           find.byKey(const ValueKey<String>('programme-pin-1003')),
         );
@@ -270,7 +270,9 @@ void main() {
         await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('home-search-pill')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('home-search-pill')),
+        );
         await tester.pumpAndSettle();
         expect(pushedRoutes.last, equals(SctvRoutes.search));
 
@@ -326,7 +328,7 @@ void main() {
         _setViewport(tester, const Size(412, 915));
         addTearDown(() => _resetViewport(tester));
 
-        programmeRepo.failNextProgrammes = const NetworkFailure();
+        programmeRepo.failNextProgrammesError = const NetworkFailure();
         final pushedRoutes = <String>[];
 
         await tester.pumpWidget(buildTestApp(pushedRoutes: pushedRoutes));
@@ -355,7 +357,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('四川新闻联播'), findsWidgets);
-        programmeRepo.failNextProgrammes = const TimeoutFailure();
+        programmeRepo.failNextProgrammesError = const TimeoutFailure();
 
         final indicator = tester.widget<RefreshIndicator>(
           find.byType(RefreshIndicator),
@@ -391,9 +393,9 @@ void main() {
         ]);
         await tester.pumpAndSettle();
 
-        // Both awaiting calls read the committed repository state after toggling
-        // twice (`['1003']`), rather than stale pre-await `!wasPinned` guesses.
-        expect(results, equals(<bool>[false, false]));
+        // Serialized PreferencesRepository commits first tap (pinned = true),
+        // then second tap (unpinned = false), leaving final state ['1003'].
+        expect(results, equals(<bool>[true, false]));
         expect(prefsRepo.current.pinnedProgrammeIds, equals(<String>['1003']));
       },
     );
@@ -421,10 +423,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: SpotlightCarousel(
-                entries: entries,
-                onTapEntry: (_) {},
-              ),
+              body: SpotlightCarousel(entries: entries, onTapEntry: (_) {}),
             ),
           ),
         );
@@ -486,11 +485,9 @@ void main() {
         final pageView = tester.widget<PageView>(find.byType(PageView));
         final initialPage = pageView.controller!.page!.round();
 
-        // Advance well past autoAdvanceInterval while offscreen -> page stays still.
         await tester.pump(const Duration(seconds: 2));
         expect(pageView.controller!.page!.round(), equals(initialPage));
 
-        // Re-enabling TickerMode resumes automatic advancement.
         tickerEnabled.value = true;
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
@@ -518,35 +515,47 @@ abstract final class GoRouterHelper {
 }
 
 List<Programme> _sampleProgrammes() => const <Programme>[
-      Programme(id: '1001', name: '四川新闻联播', coverUrl: null),
-      Programme(id: '1002', name: '新闻现场', coverUrl: null),
-      Programme(id: '1003', name: '今日视点', coverUrl: null),
-      Programme(id: '1004', name: '阳光政务', coverUrl: null),
-      Programme(id: '1005', name: '天下财经', coverUrl: null),
-      Programme(id: '1006', name: '魅力四川', coverUrl: null),
-    ];
+  Programme(id: '1001', name: '四川新闻联播', coverUrl: null),
+  Programme(id: '1002', name: '新闻现场', coverUrl: null),
+  Programme(id: '1003', name: '今日视点', coverUrl: null),
+  Programme(id: '1004', name: '阳光政务', coverUrl: null),
+  Programme(id: '1005', name: '早安四川', coverUrl: null),
+  Programme(id: '1006', name: '超安逸', coverUrl: null),
+];
 
-Map<String, List<BroadcastDate>> _sampleDates() => <String, List<BroadcastDate>>{
-      for (final p in _sampleProgrammes())
-        p.id: <BroadcastDate>[
-          BroadcastDate(id: 'd-${p.id}', date: '2026-12-26'),
-        ],
+Map<String, List<BroadcastDate>> _sampleDates() =>
+    const <String, List<BroadcastDate>>{
+      '1001': <BroadcastDate>[BroadcastDate(id: 'd-1001', date: '2026-12-26')],
+      '1002': <BroadcastDate>[BroadcastDate(id: 'd-1002', date: '2026-12-26')],
+      '1003': <BroadcastDate>[BroadcastDate(id: 'd-1003', date: '2026-12-26')],
+      '1004': <BroadcastDate>[BroadcastDate(id: 'd-1004', date: '2026-12-26')],
+      '1005': <BroadcastDate>[BroadcastDate(id: 'd-1005', date: '2026-12-26')],
     };
 
 Map<String, List<ProgrammeContent>> _sampleContents() =>
-    <String, List<ProgrammeContent>>{
-      for (final p in _sampleProgrammes())
-        '${p.id}:d-${p.id}': <ProgrammeContent>[
-          ProgrammeContent(
-            id: 'v-${p.id}-1',
-            title: '${p.name} 2026年12月26日 完整版',
-            coverUrl: null,
-            videoUrl: 'https://fscgc.scgchc.com/${p.id}.mp4',
-            standardVideoUrl: null,
-            pubTime: '2026-12-26 19:00:00',
-            playable: true,
-          ),
-        ],
+    const <String, List<ProgrammeContent>>{
+      'd-1003': <ProgrammeContent>[
+        ProgrammeContent(
+          id: 'v-1003-1',
+          title: '今日视点头条报道',
+          coverUrl: null,
+          videoUrl: 'https://fscgc.scgchc.com/v1003.mp4',
+          standardVideoUrl: null,
+          pubTime: '2026-12-26 20:00:00',
+          playable: true,
+        ),
+      ],
+      'd-1001': <ProgrammeContent>[
+        ProgrammeContent(
+          id: 'v-1001-1',
+          title: '四川新闻联播头条',
+          coverUrl: null,
+          videoUrl: 'https://fscgc.scgchc.com/v1001.mp4',
+          standardVideoUrl: null,
+          pubTime: '2026-12-26 19:00:00',
+          playable: true,
+        ),
+      ],
     };
 
 List<WatchHistoryEntry> _sampleHistory(int count) {
@@ -558,213 +567,11 @@ List<WatchHistoryEntry> _sampleHistory(int count) {
       dateId: 'd-h-$index',
       broadcastDate: '2026-12-${(26 - index).toString().padLeft(2, '0')}',
       contentId: 'h-$index',
-      title: '历史节目 #$index',
+      title: '历史视频 $index',
       coverUrl: null,
-      positionMs: 60000,
-      durationMs: 300000,
-      updatedAtEpochMs: 100000 - index,
+      positionMs: 300000,
+      durationMs: 900000,
+      updatedAtEpochMs: 1700000000000 - index * 1000,
     ),
   );
-}
-
-class _FakeProgrammeRepository implements ProgrammeRepository {
-  _FakeProgrammeRepository({
-    required this.programmes,
-    required this.datesByProgramme,
-    required this.contentsByEdition,
-  });
-
-  final List<Programme> programmes;
-  final Map<String, List<BroadcastDate>> datesByProgramme;
-  final Map<String, List<ProgrammeContent>> contentsByEdition;
-
-  ProgrammeFailure? failNextProgrammes;
-  int forceRefreshCount = 0;
-
-  @override
-  List<CachedEditionClip> get currentCachedClips => const <CachedEditionClip>[];
-
-  @override
-  void clearCache() {}
-
-  @override
-  Future<List<ProgrammeContent>> getContents(
-    String programmeId,
-    String dateId, {
-    bool forceRefresh = false,
-  }) async {
-    return contentsByEdition['$programmeId:$dateId'] ??
-        const <ProgrammeContent>[];
-  }
-
-  @override
-  Future<List<BroadcastDate>> getDates(
-    String programmeId, {
-    bool forceRefresh = false,
-  }) async {
-    return datesByProgramme[programmeId] ?? const <BroadcastDate>[];
-  }
-
-  @override
-  Future<List<Programme>> getProgrammes({bool forceRefresh = false}) async {
-    if (forceRefresh) {
-      forceRefreshCount++;
-    }
-    final failure = failNextProgrammes;
-    if (failure != null) {
-      failNextProgrammes = null;
-      throw failure;
-    }
-    return programmes;
-  }
-
-  @override
-  Stream<List<CachedEditionClip>> watchCachedClips() =>
-      Stream<List<CachedEditionClip>>.value(const <CachedEditionClip>[]);
-}
-
-class _FakeWatchHistoryRepository implements WatchHistoryRepository {
-  final StreamController<List<WatchHistoryEntry>> _controller =
-      StreamController<List<WatchHistoryEntry>>.broadcast();
-  List<WatchHistoryEntry> _entries = const <WatchHistoryEntry>[];
-
-  void seed(List<WatchHistoryEntry> entries) {
-    _entries = entries;
-  }
-
-  void dispose() {
-    unawaited(_controller.close());
-  }
-
-  @override
-  Future<void> clearAll() async {
-    _entries = const <WatchHistoryEntry>[];
-    _controller.add(_entries);
-  }
-
-  @override
-  Future<WatchHistoryEntry?> getByContentId(String contentId) async {
-    for (final entry in _entries) {
-      if (entry.contentId == contentId) {
-        return entry;
-      }
-    }
-    return null;
-  }
-
-  @override
-  Future<void> remove(String contentId) async {
-    _entries = _entries.where((e) => e.contentId != contentId).toList();
-    _controller.add(_entries);
-  }
-
-  @override
-  Future<void> upsert(WatchHistoryEntry entry) async {
-    _entries = <WatchHistoryEntry>[
-      entry,
-      ..._entries.where((e) => e.contentId != entry.contentId),
-    ];
-    _controller.add(_entries);
-  }
-
-  @override
-  Stream<List<WatchHistoryEntry>> watchAll() {
-    return Stream<List<WatchHistoryEntry>>.multi(
-      (controller) {
-        controller.add(_entries);
-        final sub = _controller.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = sub.cancel;
-      },
-      isBroadcast: true,
-    );
-  }
-}
-
-class _FakePreferencesRepository implements PreferencesRepository {
-  _FakePreferencesRepository(this._current);
-
-  final StreamController<UserPreferences> _controller =
-      StreamController<UserPreferences>.broadcast();
-  UserPreferences _current;
-
-  @override
-  UserPreferences get current => _current;
-
-  @override
-  void dispose() {
-    unawaited(_controller.close());
-  }
-
-  @override
-  Future<void> setAutoPlay(bool enabled) async {
-    _emit(_current.copyWith(autoPlay: enabled));
-  }
-
-  @override
-  Future<void> setAutoPlayNext(bool enabled) async {
-    _emit(_current.copyWith(autoPlayNext: enabled));
-  }
-
-  @override
-  Future<void> setDefaultDownloadQuality(DownloadQuality quality) async {
-    _emit(_current.copyWith(defaultDownloadQuality: quality));
-  }
-
-  @override
-  Future<void> setDefaultPlaybackSpeed(double speed) async {
-    _emit(_current.copyWith(defaultPlaybackSpeed: speed));
-  }
-
-  @override
-  Future<void> setThemeMode(ThemePreference mode) async {
-    _emit(_current.copyWith(themeMode: mode));
-  }
-
-  @override
-  Future<void> setUseDynamicColor(bool enabled) async {
-    _emit(_current.copyWith(useDynamicColor: enabled));
-  }
-
-  @override
-  Future<void> setWifiOnlyDownloads(bool enabled) async {
-    _emit(_current.copyWith(wifiOnlyDownloads: enabled));
-  }
-
-  @override
-  Future<void> togglePin(String programmeId) async {
-    final next = List<String>.of(_current.pinnedProgrammeIds);
-    if (next.contains(programmeId)) {
-      next.remove(programmeId);
-    } else {
-      next.add(programmeId);
-    }
-    _emit(_current.copyWith(pinnedProgrammeIds: next));
-  }
-
-  @override
-  Stream<UserPreferences> watch() {
-    return Stream<UserPreferences>.multi(
-      (controller) {
-        controller.add(_current);
-        final sub = _controller.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = sub.cancel;
-      },
-      isBroadcast: true,
-    );
-  }
-
-  void _emit(UserPreferences next) {
-    _current = next;
-    if (!_controller.isClosed) {
-      _controller.add(next);
-    }
-  }
 }

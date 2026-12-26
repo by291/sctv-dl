@@ -3,7 +3,8 @@ import 'dart:collection';
 import 'package:lpinyin/lpinyin.dart';
 
 /// Pure-Dart Chinese and pinyin relevance scorer backed by `lpinyin` with
-/// explicit Sichuan place-name polyphone overrides and a bounded LRU cache.
+/// explicit Sichuan place-name polyphone overrides, UTF-16 surrogate-safe
+/// Unicode scalar iteration, and an instance-scoped bounded LRU cache.
 class PinyinMatcher {
   // Sized to hold bookmarks (up to 500), watch history (100), programmes, and
   // cached edition clips simultaneously without LRU thrashing on keystrokes.
@@ -17,51 +18,52 @@ class PinyinMatcher {
   // `langzhong`/`lz`) while keeping alternate dictionary readings searchable.
   static const Map<String, List<List<String>>> _sichuanPhraseOverrides =
       <String, List<List<String>>>{
-    '都江堰': <List<String>>[
-      <String>['du', 'dou'],
-      <String>['jiang'],
-      <String>['yan'],
-    ],
-    '重庆': <List<String>>[
-      <String>['chong', 'zhong'],
-      <String>['qing'],
-    ],
-    '乐山': <List<String>>[
-      <String>['le', 'yue'],
-      <String>['shan'],
-    ],
-    '阆中': <List<String>>[
-      <String>['lang'],
-      <String>['zhong'],
-    ],
-  };
+        '都江堰': <List<String>>[
+          <String>['du', 'dou'],
+          <String>['jiang'],
+          <String>['yan'],
+        ],
+        '重庆': <List<String>>[
+          <String>['chong', 'zhong'],
+          <String>['qing'],
+        ],
+        '乐山': <List<String>>[
+          <String>['le', 'yue'],
+          <String>['shan'],
+        ],
+        '阆中': <List<String>>[
+          <String>['lang'],
+          <String>['zhong'],
+        ],
+      };
 
   // Ordered longest-first so longer multi-character terms always win.
-  static final List<String> _overridePhrases = _sichuanPhraseOverrides.keys.toList()
-    ..sort((a, b) => b.length.compareTo(a.length));
+  static final List<String> _overridePhrases =
+      _sichuanPhraseOverrides.keys.toList()
+        ..sort((a, b) => b.length.compareTo(a.length));
 
   // Character-level fallback overrides for high-frequency Sichuan and news
   // polyphones when they appear outside the phrase map above.
   static const Map<String, List<String>> _charPolyphoneOverrides =
       <String, List<String>>{
-    '重': <String>['chong', 'zhong'],
-    '都': <String>['du', 'dou'],
-    '乐': <String>['le', 'yue'],
-    '阆': <String>['lang'],
-    '长': <String>['chang', 'zhang'],
-    '行': <String>['xing', 'hang'],
-    '朝': <String>['chao', 'zhao'],
-    '藏': <String>['zang', 'cang'],
-    '广': <String>['guang'],
-  };
+        '重': <String>['chong', 'zhong'],
+        '都': <String>['du', 'dou'],
+        '乐': <String>['le', 'yue'],
+        '阆': <String>['lang'],
+        '长': <String>['chang', 'zhang'],
+        '行': <String>['xing', 'hang'],
+        '朝': <String>['chao', 'zhao'],
+        '藏': <String>['zang', 'cang'],
+        '广': <String>['guang'],
+      };
 
-  // Shared bounded LRU cache (evicts least-recently-used key when full) so
-  // repeated keystrokes across programmes and cached clips stay fast.
-  static final LinkedHashMap<String, _PinyinIndexEntry> _cache =
+  // Instance-scoped bounded LRU cache (evicts least-recently-used key when full)
+  // so repeated keystrokes stay fast without leaking mutable global state.
+  final LinkedHashMap<String, _PinyinIndexEntry> _cache =
       LinkedHashMap<String, _PinyinIndexEntry>();
 
-  /// Creates a [PinyinMatcher].
-  const PinyinMatcher();
+  /// Creates a [PinyinMatcher] with its own bounded LRU cache.
+  PinyinMatcher();
 
   /// Computes a deterministic relevance score for [query] against [candidate].
   ///
@@ -104,7 +106,7 @@ class PinyinMatcher {
     return 30;
   }
 
-  static _PinyinIndexEntry _getOrBuildEntry(String candidate) {
+  _PinyinIndexEntry _getOrBuildEntry(String candidate) {
     final existing = _cache.remove(candidate);
     if (existing != null) {
       // Reinsert at tail so LinkedHashMap order reflects recency of use.
@@ -129,9 +131,12 @@ class PinyinMatcher {
     final initialsBuilder = StringBuffer();
     var hasPolyphone = false;
 
-    var index = 0;
-    while (index < simplified.length) {
-      final matchedPhrase = _matchOverridePhrase(simplified, index);
+    // Walk full Unicode scalar values (runes) so non-BMP emoji and CJK
+    // Extension B surrogate pairs never split into lone UTF-16 code units.
+    final iterator = RuneIterator(simplified);
+    while (iterator.moveNext()) {
+      final rawIndex = iterator.rawIndex;
+      final matchedPhrase = _matchOverridePhrase(simplified, rawIndex);
       if (matchedPhrase != null) {
         final phraseReadings = _sichuanPhraseOverrides[matchedPhrase]!;
         for (final readings in phraseReadings) {
@@ -143,12 +148,16 @@ class PinyinMatcher {
           fullBuilder.write(primary);
           initialsBuilder.write(primary[0]);
         }
-        index += matchedPhrase.length;
+
+        // Advance past the remaining runes belonging to `matchedPhrase`.
+        final remainingRunes = matchedPhrase.runes.length - 1;
+        for (var i = 0; i < remainingRunes; i++) {
+          iterator.moveNext();
+        }
         continue;
       }
 
-      final codePoint = simplified.codeUnitAt(index);
-      final charText = String.fromCharCode(codePoint);
+      final charText = iterator.currentAsString;
       final readings = _readingsForChar(charText);
       if (readings.isNotEmpty) {
         if (readings.length > 1) {
@@ -159,8 +168,6 @@ class PinyinMatcher {
         fullBuilder.write(primary);
         initialsBuilder.write(primary[0]);
       }
-
-      index += 1;
     }
 
     return _PinyinIndexEntry(
@@ -193,7 +200,7 @@ class PinyinMatcher {
     }
 
     // `convertToPinyinArray` safely returns an empty list for punctuation,
-    // spaces, and unknown characters without throwing `PinyinException`.
+    // spaces, emoji, and unknown characters without throwing `PinyinException`.
     final rawReadings = PinyinHelper.convertToPinyinArray(
       ch,
       PinyinFormat.WITHOUT_TONE,
@@ -253,9 +260,6 @@ class PinyinMatcher {
       return 50;
     }
 
-    // Only walk alternate token readings when the candidate actually contains
-    // a polyphone; for single-reading candidates, primaryFullPinyin already
-    // covers every prefix (including partial trailing syllables).
     if (entry.hasPolyphone &&
         _matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: true)) {
       return 50;
@@ -265,9 +269,6 @@ class PinyinMatcher {
       return 40;
     }
 
-    // Same fast-path invariant for substring full-pinyin matches: skip the
-    // token-graph search and per-start failed-state allocations when no
-    // polyphone readings exist.
     if (entry.hasPolyphone &&
         _matchesFullPinyin(entry.tokens, compactTerm, prefixOnly: false)) {
       return 40;

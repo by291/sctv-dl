@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
 
-import '../features/bookmarks/bookmarks_screen.dart';
 import '../features/downloads/downloads_screen.dart';
-import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/library/bookmarks_screen.dart';
+import '../features/library/history_screen.dart';
 import '../features/search/search_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/watch/watch_screen.dart';

@@ -1,31 +1,31 @@
-import 'dart:async';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/app/sctv_app.dart';
-import 'package:sctv_mobile/features/settings/settings_screen.dart';
+import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
+import 'package:sctv_mobile/features/settings/settings_screen.dart';
+
+import '../../fakes/fake_repositories.dart';
 
 void main() {
   group('SettingsScreen', () {
-    late _FakePreferencesRepository prefsRepo;
-    late _FakeProgrammeRepository programmeRepo;
+    late FakePreferencesRepository prefsRepo;
+    late FakeProgrammeRepository programmeRepo;
     late _FakeImageCacheManager imageCacheManager;
 
     setUp(() {
-      prefsRepo = _FakePreferencesRepository();
-      programmeRepo = _FakeProgrammeRepository();
+      prefsRepo = FakePreferencesRepository();
+      programmeRepo = FakeProgrammeRepository();
       imageCacheManager = _FakeImageCacheManager();
     });
 
     tearDown(() {
+      programmeRepo.dispose();
       prefsRepo.dispose();
     });
 
@@ -49,10 +49,7 @@ void main() {
           preferencesRepositoryProvider.overrideWithValue(prefsRepo),
           programmeRepositoryProvider.overrideWithValue(programmeRepo),
           imageCacheManagerProvider.overrideWithValue(imageCacheManager),
-          userPreferencesProvider.overrideWith((ref) => prefsRepo.watch()),
-          activeDownloadCountProvider.overrideWith(
-            (ref) => Stream<int>.value(0),
-          ),
+          activeDownloadCountProvider.overrideWithValue(0),
         ],
         child: SctvApp(router: router),
       );
@@ -105,19 +102,16 @@ void main() {
         expect(find.text('Movies/SCTV'), findsOneWidget);
         expect(find.text('文件 App → 观察四川 → SCTV'), findsNothing);
 
-        // Toggle Android dynamic color.
         await tester.tap(
           find.byKey(const ValueKey<String>('settings-dynamic-color-switch')),
         );
         await tester.pumpAndSettle();
         expect(prefsRepo.current.useDynamicColor, isTrue);
 
-        // Change theme mode to 深色 via direct inline segment.
         await tester.tap(find.text('深色'));
         await tester.pumpAndSettle();
         expect(prefsRepo.current.themeMode, equals(ThemePreference.dark));
 
-        // Toggle 自动播放 and 自动连播.
         await tester.tap(
           find.byKey(const ValueKey<String>('settings-auto-play-switch')),
         );
@@ -128,13 +122,11 @@ void main() {
         expect(prefsRepo.current.autoPlay, isFalse);
         expect(prefsRepo.current.autoPlayNext, isFalse);
 
-        // Change 默认倍速 to 1.5x via direct inline pill.
         await tester.ensureVisible(find.text('1.5x'));
         await tester.tap(find.text('1.5x'));
         await tester.pumpAndSettle();
         expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.5));
 
-        // Change 默认下载画质 to 标清优先 via direct inline segment.
         await tester.ensureVisible(find.text('标清优先'));
         await tester.tap(find.text('标清优先'));
         await tester.pumpAndSettle();
@@ -143,7 +135,6 @@ void main() {
           equals(DownloadQuality.standard),
         );
 
-        // Toggle 仅 Wi-Fi 下载.
         await tester.ensureVisible(
           find.byKey(const ValueKey<String>('settings-wifi-only-switch')),
         );
@@ -153,7 +144,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(prefsRepo.current.wifiOnlyDownloads, isTrue);
 
-        // Clear image and metadata cache.
         await tester.ensureVisible(find.text('清除图片与元数据缓存'));
         await tester.tap(find.text('清除图片与元数据缓存'));
         await tester.pumpAndSettle();
@@ -175,122 +165,11 @@ void _resetViewport(WidgetTester tester) {
   tester.view.resetDevicePixelRatio();
 }
 
-class _FakePreferencesRepository implements PreferencesRepository {
-  UserPreferences _current = UserPreferences.defaults;
-  final StreamController<UserPreferences> _controller =
-      StreamController<UserPreferences>.broadcast();
-
-  void _commit(UserPreferences next) {
-    _current = next;
-    _controller.add(next);
-  }
-
-  @override
-  UserPreferences get current => _current;
-
-  @override
-  void dispose() {
-    unawaited(_controller.close());
-  }
-
-  @override
-  Future<void> setAutoPlay(bool enabled) async {
-    _commit(_current.copyWith(autoPlay: enabled));
-  }
-
-  @override
-  Future<void> setAutoPlayNext(bool enabled) async {
-    _commit(_current.copyWith(autoPlayNext: enabled));
-  }
-
-  @override
-  Future<void> setDefaultDownloadQuality(DownloadQuality quality) async {
-    _commit(_current.copyWith(defaultDownloadQuality: quality));
-  }
-
-  @override
-  Future<void> setDefaultPlaybackSpeed(double speed) async {
-    _commit(_current.copyWith(defaultPlaybackSpeed: speed));
-  }
-
-  @override
-  Future<void> setThemeMode(ThemePreference mode) async {
-    _commit(_current.copyWith(themeMode: mode));
-  }
-
-  @override
-  Future<void> setUseDynamicColor(bool enabled) async {
-    _commit(_current.copyWith(useDynamicColor: enabled));
-  }
-
-  @override
-  Future<void> setWifiOnlyDownloads(bool enabled) async {
-    _commit(_current.copyWith(wifiOnlyDownloads: enabled));
-  }
-
-  @override
-  Future<void> togglePin(String programmeId) async {}
-
-  @override
-  Stream<UserPreferences> watch() {
-    return Stream<UserPreferences>.multi(
-      (controller) {
-        controller.add(_current);
-        final sub = _controller.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = sub.cancel;
-      },
-      isBroadcast: true,
-    );
-  }
-}
-
-class _FakeProgrammeRepository implements ProgrammeRepository {
-  int clearCacheCalls = 0;
-
-  @override
-  void clearCache() {
-    clearCacheCalls++;
-  }
-
-  @override
-  List<CachedEditionClip> get currentCachedClips => const <CachedEditionClip>[];
-
-  @override
-  Future<List<ProgrammeContent>> getContents(
-    String programmeId,
-    String dateId, {
-    bool forceRefresh = false,
-  }) async =>
-      const <ProgrammeContent>[];
-
-  @override
-  Future<List<BroadcastDate>> getDates(
-    String programmeId, {
-    bool forceRefresh = false,
-  }) async =>
-      const <BroadcastDate>[];
-
-  @override
-  Future<List<Programme>> getProgrammes({bool forceRefresh = false}) async =>
-      const <Programme>[];
-
-  @override
-  Stream<List<CachedEditionClip>> watchCachedClips() =>
-      const Stream<List<CachedEditionClip>>.empty();
-}
-
-class _FakeImageCacheManager implements SctvImageCacheManager {
+class _FakeImageCacheManager extends Fake implements SctvImageCacheManager {
   int emptyCacheCalls = 0;
 
   @override
   Future<void> emptyCache() async {
     emptyCacheCalls++;
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

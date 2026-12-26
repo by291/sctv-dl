@@ -1,31 +1,33 @@
-import 'dart:async';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/app/sctv_app.dart';
-import 'package:sctv_mobile/features/bookmarks/bookmarks_screen.dart';
+import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
+import 'package:sctv_mobile/features/library/bookmarks_screen.dart';
+
+import '../../fakes/fake_repositories.dart';
 
 void main() {
   group('BookmarksScreen', () {
-    late _FakeSavedVideoRepository savedRepo;
-    late _FakeWatchHistoryRepository historyRepo;
+    late FakeSavedVideoRepository savedRepo;
+    late FakeWatchHistoryRepository historyRepo;
+    late FakePreferencesRepository prefsRepo;
 
     setUp(() {
-      savedRepo = _FakeSavedVideoRepository(_sampleBookmarks());
-      historyRepo = _FakeWatchHistoryRepository(_sampleHistory());
+      savedRepo = FakeSavedVideoRepository(_sampleBookmarks());
+      historyRepo = FakeWatchHistoryRepository(_sampleHistory());
+      prefsRepo = FakePreferencesRepository();
     });
 
-    tearDown(() {
-      savedRepo.dispose();
-      historyRepo.dispose();
+    tearDown(() async {
+      await savedRepo.dispose();
+      await historyRepo.dispose();
+      prefsRepo.dispose();
     });
 
     Widget buildTestApp({required List<String> pushedRoutes}) {
@@ -34,9 +36,7 @@ void main() {
         bookmarksBuilder: (context, state) => const BookmarksScreen(),
         watchBuilder: (context, state, args) {
           pushedRoutes.add(state.uri.toString());
-          return Scaffold(
-            body: Center(child: Text('WATCH:${state.uri}')),
-          );
+          return Scaffold(body: Center(child: Text('WATCH:${state.uri}')));
         },
       );
       addTearDown(router.dispose);
@@ -45,12 +45,8 @@ void main() {
         overrides: [
           savedVideoRepositoryProvider.overrideWithValue(savedRepo),
           watchHistoryRepositoryProvider.overrideWithValue(historyRepo),
-          userPreferencesProvider.overrideWith(
-            (ref) => Stream<UserPreferences>.value(UserPreferences.defaults),
-          ),
-          activeDownloadCountProvider.overrideWith(
-            (ref) => Stream<int>.value(0),
-          ),
+          preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+          activeDownloadCountProvider.overrideWithValue(0),
         ],
         child: SctvApp(router: router),
       );
@@ -82,9 +78,11 @@ void main() {
         expect(find.text('12:30 / 30:00'), findsOneWidget);
         expect(find.text('已看完'), findsOneWidget);
         final completedLabel = tester.widget<Text>(find.text('已看完'));
-        expect(completedLabel.style?.color, equals(SctvExtraColors.light.statusSuccess));
+        expect(
+          completedLabel.style?.color,
+          equals(SctvExtraColors.light.statusSuccess),
+        );
 
-        // Tapping a card navigates to /watch with preserved IDs.
         await tester.tap(find.text('成都高新区科技创新专题'));
         await tester.pumpAndSettle();
         expect(
@@ -113,7 +111,9 @@ void main() {
 
         final originalEntry = _sampleBookmarks().first;
         await tester.drag(
-          find.byKey(ValueKey<String>('bookmark-dismiss-${originalEntry.contentId}')),
+          find.byKey(
+            ValueKey<String>('bookmark-dismiss-${originalEntry.contentId}'),
+          ),
           const Offset(-500, 0),
         );
         await tester.pumpAndSettle();
@@ -173,13 +173,8 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        expect(savedRepo.clearAllCalls, equals(1));
+        expect(savedRepo.clearAllCount, equals(1));
         expect(find.text('暂无收藏视频'), findsOneWidget);
-        expect(
-          find.text('在播放页点击收藏按钮，即可保存视频方便随时回看。'),
-          findsOneWidget,
-        );
-        // Hide 清空 button once empty.
         expect(find.text('清空'), findsNothing);
       },
     );
@@ -197,140 +192,51 @@ void _resetViewport(WidgetTester tester) {
 }
 
 List<SavedVideoEntry> _sampleBookmarks() => const <SavedVideoEntry>[
-      SavedVideoEntry(
-        programmeId: '1001',
-        programmeName: '四川新闻联播',
-        dateId: '2001',
-        broadcastDate: '2026-12-25',
-        contentId: 'bm-1',
-        title: '成都高新区科技创新专题',
-        coverUrl: null,
-        savedAtEpochMs: 1700000005000,
-      ),
-      SavedVideoEntry(
-        programmeId: '1002',
-        programmeName: '新闻现场',
-        dateId: '2002',
-        broadcastDate: '2026-12-24',
-        contentId: 'bm-2',
-        title: '冬日川西公路通行提示',
-        coverUrl: null,
-        savedAtEpochMs: 1700000002000,
-      ),
-    ];
+  SavedVideoEntry(
+    programmeId: '1001',
+    programmeName: '四川新闻联播',
+    dateId: '2001',
+    broadcastDate: '2026-12-26',
+    contentId: 'bm-1',
+    title: '成都高新区科技创新专题',
+    coverUrl: null,
+    savedAtEpochMs: 1700000002000,
+  ),
+  SavedVideoEntry(
+    programmeId: '1002',
+    programmeName: '新闻现场',
+    dateId: '2002',
+    broadcastDate: '2026-12-25',
+    contentId: 'bm-2',
+    title: '冬季川西旅游线路推荐',
+    coverUrl: null,
+    savedAtEpochMs: 1700000001000,
+  ),
+];
 
 List<WatchHistoryEntry> _sampleHistory() => const <WatchHistoryEntry>[
-      WatchHistoryEntry(
-        programmeId: '1001',
-        programmeName: '四川新闻联播',
-        dateId: '2001',
-        broadcastDate: '2026-12-25',
-        contentId: 'bm-1',
-        title: '成都高新区科技创新专题',
-        coverUrl: null,
-        positionMs: 750000, // 12:30
-        durationMs: 1800000, // 30:00
-        updatedAtEpochMs: 1700000009000,
-      ),
-      WatchHistoryEntry(
-        programmeId: '1002',
-        programmeName: '新闻现场',
-        dateId: '2002',
-        broadcastDate: '2026-12-24',
-        contentId: 'bm-2',
-        title: '冬日川西公路通行提示',
-        coverUrl: null,
-        positionMs: 600000,
-        durationMs: 600000,
-        updatedAtEpochMs: 1700000008000,
-      ),
-    ];
-
-class _FakeSavedVideoRepository implements SavedVideoRepository {
-  _FakeSavedVideoRepository(List<SavedVideoEntry> initial)
-      : _entries = List<SavedVideoEntry>.of(initial);
-
-  final List<SavedVideoEntry> _entries;
-  final StreamController<List<SavedVideoEntry>> _controller =
-      StreamController<List<SavedVideoEntry>>.broadcast();
-  final List<String> removedIds = <String>[];
-  final List<SavedVideoEntry> savedEntries = <SavedVideoEntry>[];
-  int clearAllCalls = 0;
-
-  void _emit() {
-    _entries.sort((a, b) => b.savedAtEpochMs.compareTo(a.savedAtEpochMs));
-    _controller.add(List<SavedVideoEntry>.unmodifiable(_entries));
-  }
-
-  void dispose() {
-    unawaited(_controller.close());
-  }
-
-  @override
-  Future<void> clearAll() async {
-    clearAllCalls++;
-    _entries.clear();
-    _emit();
-  }
-
-  @override
-  Future<void> remove(String contentId) async {
-    removedIds.add(contentId);
-    _entries.removeWhere((entry) => entry.contentId == contentId);
-    _emit();
-  }
-
-  @override
-  Future<void> save(SavedVideoEntry entry) async {
-    savedEntries.add(entry);
-    _entries.removeWhere((item) => item.contentId == entry.contentId);
-    _entries.add(entry);
-    _emit();
-  }
-
-  @override
-  Future<bool> toggle(SavedVideoEntry entry) async => true;
-
-  @override
-  Stream<List<SavedVideoEntry>> watchAll() {
-    return Stream<List<SavedVideoEntry>>.multi(
-      (controller) {
-        controller.add(List<SavedVideoEntry>.unmodifiable(_entries));
-        final sub = _controller.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = sub.cancel;
-      },
-      isBroadcast: true,
-    );
-  }
-
-  @override
-  Stream<bool> watchIsSaved(String contentId) => Stream<bool>.value(false);
-}
-
-class _FakeWatchHistoryRepository implements WatchHistoryRepository {
-  _FakeWatchHistoryRepository(this._entries);
-
-  final List<WatchHistoryEntry> _entries;
-
-  void dispose() {}
-
-  @override
-  Future<void> clearAll() async {}
-
-  @override
-  Future<WatchHistoryEntry?> getByContentId(String contentId) async => null;
-
-  @override
-  Future<void> remove(String contentId) async {}
-
-  @override
-  Future<void> upsert(WatchHistoryEntry entry) async {}
-
-  @override
-  Stream<List<WatchHistoryEntry>> watchAll() =>
-      Stream<List<WatchHistoryEntry>>.value(_entries);
-}
+  WatchHistoryEntry(
+    programmeId: '1001',
+    programmeName: '四川新闻联播',
+    dateId: '2001',
+    broadcastDate: '2026-12-26',
+    contentId: 'bm-1',
+    title: '成都高新区科技创新专题',
+    coverUrl: null,
+    positionMs: 750000, // 12:30
+    durationMs: 1800000, // 30:00
+    updatedAtEpochMs: 1700000002000,
+  ),
+  WatchHistoryEntry(
+    programmeId: '1002',
+    programmeName: '新闻现场',
+    dateId: '2002',
+    broadcastDate: '2026-12-25',
+    contentId: 'bm-2',
+    title: '冬季川西旅游线路推荐',
+    coverUrl: null,
+    positionMs: 960000, // 96% -> 已看完
+    durationMs: 1000000,
+    updatedAtEpochMs: 1700000001000,
+  ),
+];

@@ -2,10 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
-
-import '../home_controller.dart';
 
 /// Value-equal wrapper around the top-6 watch history slice so Riverpod's
 /// `.select(...)` skips rebuilds when entries outside the visible shelf change.
@@ -27,9 +26,8 @@ final class _TopHistorySlice {
 /// Horizontal shelf displaying up to 6 recent watch history entries with
 /// inline crimson progress bars and a trailing `全部 ›` navigation link.
 ///
-/// Subscribes directly to the top-6 slice of [homeWatchHistoryProvider] so
-/// periodic 5-second watch-history writes remain isolated to this shelf rather
-/// than waking the full `HomeScreen` tree.
+/// Subscribes directly to the top-6 slice of canonical [watchHistoryListProvider]
+/// so periodic 5-second watch-history writes remain isolated to this shelf.
 class ContinueWatchingShelf extends ConsumerWidget {
   /// Maximum number of recent items rendered in the horizontal shelf.
   static const int maxVisibleItems = 6;
@@ -47,10 +45,29 @@ class ContinueWatchingShelf extends ConsumerWidget {
   /// Invoked when the user taps the trailing `全部 ›` button.
   final VoidCallback onTapSeeAll;
 
+  /// Formats the watch-progress badge aligning with Bookmarks and History
+  /// on the uniform 95% completion threshold ([isWatchCompleted]).
+  static String? formatProgressBadge(int positionMs, int durationMs) {
+    if (durationMs <= 0) {
+      return null;
+    }
+
+    final safePosition = positionMs < 0 ? 0 : positionMs;
+    if (isWatchCompleted(positionMs: safePosition, durationMs: durationMs) ||
+        durationMs - safePosition < 1000) {
+      return '已看完';
+    }
+    if (safePosition == 0) {
+      return null;
+    }
+
+    return '剩 ${formatDurationMs(durationMs - safePosition)}';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final slice = ref.watch(
-      homeWatchHistoryProvider.select((asyncHistory) {
+      watchHistoryListProvider.select((asyncHistory) {
         final entries = asyncHistory.value;
         if (entries == null || entries.isEmpty) {
           return const _TopHistorySlice(<WatchHistoryEntry>[]);
@@ -76,8 +93,9 @@ class ContinueWatchingShelf extends ConsumerWidget {
       devicePixelRatio: dpr,
       maxWidth: 480,
     );
-    final textScale =
-        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.45);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.45);
     final shelfHeight = posterHeight + (56.0 * textScale);
 
     return Column(
@@ -92,10 +110,7 @@ class ContinueWatchingShelf extends ConsumerWidget {
               borderRadius: BorderRadius.circular(8),
               onTap: onTapSeeAll,
               semanticLabel: '查看全部观看历史',
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 6,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
@@ -165,28 +180,33 @@ class _ContinueWatchingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final progress = entry.durationMs > 0
-        ? (entry.positionMs / entry.durationMs).clamp(0.0, 1.0)
-        : 0.0;
-    final badge = _formatProgressBadge(entry.positionMs, entry.durationMs);
+    final progress = computeWatchProgressFraction(
+      positionMs: entry.positionMs,
+      durationMs: entry.durationMs,
+    );
+    final badge = ContinueWatchingShelf.formatProgressBadge(
+      entry.positionMs,
+      entry.durationMs,
+    );
     final date = entry.broadcastDate?.trim();
     final meta = (date != null && date.isNotEmpty)
         ? '${entry.programmeName} · $date'
         : entry.programmeName;
-    final displayTitle =
-        entry.title.trim().isNotEmpty ? entry.title.trim() : entry.programmeName;
+    final displayTitle = entry.title.trim().isNotEmpty
+        ? entry.title.trim()
+        : entry.programmeName;
 
     // Borderless editorial card: crisp 16:9 poster followed directly by
     // title and metadata without an enclosing white box.
     return AdaptivePressCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(SctvMotion.radiusMd),
       semanticLabel: '$displayTitle，$meta',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(SctvMotion.radiusMd),
             child: SizedBox(
               height: posterHeight,
               width: double.infinity,
@@ -210,10 +230,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: <Color>[
-                            Color(0x00000000),
-                            Color(0xA6000000),
-                          ],
+                          colors: <Color>[Color(0x00000000), Color(0xA6000000)],
                         ),
                       ),
                     ),
@@ -280,27 +297,5 @@ class _ContinueWatchingCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String? _formatProgressBadge(int positionMs, int durationMs) {
-    if (durationMs <= 0) {
-      return null;
-    }
-
-    final safePosition = positionMs < 0 ? 0 : positionMs;
-    if (safePosition >= durationMs || durationMs - safePosition < 1000) {
-      return '已看完';
-    }
-    if (safePosition == 0) {
-      return null;
-    }
-
-    final remainingSeconds = (durationMs - safePosition) ~/ 1000;
-    final hours = remainingSeconds ~/ 3600;
-    final minutes = (remainingSeconds % 3600) ~/ 60;
-    final seconds = remainingSeconds % 60;
-    final mm = minutes.toString().padLeft(2, '0');
-    final ss = seconds.toString().padLeft(2, '0');
-    return hours > 0 ? '剩 $hours:$mm:$ss' : '剩 $mm:$ss';
   }
 }

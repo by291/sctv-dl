@@ -114,7 +114,10 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
 
     _autoAdvanceTimer = Timer.periodic(widget.autoAdvanceInterval, (_) {
       final controller = _pageController;
-      if (!mounted || _userDragging || controller == null || !controller.hasClients) {
+      if (!mounted ||
+          _userDragging ||
+          controller == null ||
+          !controller.hasClients) {
         return;
       }
 
@@ -140,7 +143,8 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
     final isWide = screenWidth >= 600;
     final cardHeight = isWide ? 212.0 : 184.0;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cardLogicalWidth = screenWidth * (_lastViewportFraction ?? (isWide ? 0.56 : 0.84));
+    final cardLogicalWidth =
+        screenWidth * (_lastViewportFraction ?? (isWide ? 0.56 : 0.84));
     final posterCacheWidth = SctvPosterImage.resolveMemCacheWidth(
       logicalWidth: cardLogicalWidth,
       devicePixelRatio: dpr,
@@ -152,10 +156,7 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-          child: SctvSectionHeader(
-            title: '最新播出',
-            count: widget.entries.length,
-          ),
+          child: SctvSectionHeader(title: '最新播出', count: widget.entries.length),
         ),
         SizedBox(
           height: cardHeight,
@@ -189,10 +190,7 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
               itemBuilder: (context, virtualIndex) {
                 final entry = widget.entries[virtualIndex % _entryCount];
                 return Padding(
-                  padding: EdgeInsets.only(
-                    left: 12,
-                    right: _canLoop ? 0 : 12,
-                  ),
+                  padding: EdgeInsets.only(left: 12, right: _canLoop ? 0 : 12),
                   child: _SpotlightCard(
                     key: ValueKey<String>(
                       'spotlight-card-${entry.programmeId}',

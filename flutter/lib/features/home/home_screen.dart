@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
 
-import '../../app/routes.dart';
 import 'home_controller.dart';
 import 'widgets/continue_watching_shelf.dart';
 import 'widgets/programme_grid.dart';
@@ -20,7 +22,17 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(homeControllerProvider);
+    // Select structural status flags so HomeScreen skips rebuilds for transient
+    // `isRefreshing` flag toggles while list content stays identical.
+    final status = ref.watch(
+      homeControllerProvider.select(
+        (s) => (
+          isLoading: s.isLoading,
+          errorMessage: s.errorMessage,
+          hasProgrammes: s.programmes.isNotEmpty,
+        ),
+      ),
+    );
     final controller = ref.read(homeControllerProvider.notifier);
 
     Future<void> handleRefresh() async {
@@ -37,7 +49,9 @@ class HomeScreen extends ConsumerWidget {
       }
       showAdaptiveFeedback(
         context,
-        message: nowPinned ? '已置顶「${programme.name}」' : '已取消置顶「${programme.name}」',
+        message: nowPinned
+            ? '已置顶「${programme.name}」'
+            : '已取消置顶「${programme.name}」',
       );
     }
 
@@ -53,8 +67,10 @@ class HomeScreen extends ConsumerWidget {
               onRefresh: handleRefresh,
               slivers: _buildBodySlivers(
                 context: context,
-                state: state,
-                onRetry: handleRefresh,
+                isLoading: status.isLoading,
+                errorMessage: status.errorMessage,
+                hasProgrammes: status.hasProgrammes,
+                onRetry: () => unawaited(handleRefresh()),
                 onTapSpotlight: (entry) => context.push(
                   SctvRoutes.watch(
                     programmeId: entry.programmeId,
@@ -70,10 +86,10 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
                 onTapSeeAllHistory: () => context.push(SctvRoutes.history),
-                onTapProgramme: (programme) => context.push(
-                  SctvRoutes.watch(programmeId: programme.id),
-                ),
-                onTogglePin: handleTogglePin,
+                onTapProgramme: (programme) =>
+                    context.push(SctvRoutes.watch(programmeId: programme.id)),
+                onTogglePin: (programme) =>
+                    unawaited(handleTogglePin(programme)),
               ),
             ),
           ),
@@ -84,7 +100,9 @@ class HomeScreen extends ConsumerWidget {
 
   List<Widget> _buildBodySlivers({
     required BuildContext context,
-    required HomeState state,
+    required bool isLoading,
+    required String? errorMessage,
+    required bool hasProgrammes,
     required VoidCallback onRetry,
     required ValueChanged<SpotlightEntry> onTapSpotlight,
     required ValueChanged<WatchHistoryEntry> onTapHistoryEntry,
@@ -94,14 +112,14 @@ class HomeScreen extends ConsumerWidget {
   }) {
     final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
 
-    if (state.isLoading && state.programmes.isEmpty) {
+    if (isLoading && !hasProgrammes) {
       return <Widget>[
         const _HomeLoadingSkeleton(),
         SliverToBoxAdapter(child: SizedBox(height: bottomClearance)),
       ];
     }
 
-    if (state.errorMessage != null && state.programmes.isEmpty) {
+    if (errorMessage != null && !hasProgrammes) {
       return <Widget>[
         SliverFillRemaining(
           hasScrollBody: false,
@@ -109,7 +127,7 @@ class HomeScreen extends ConsumerWidget {
             icon: isCupertinoPlatform(context)
                 ? CupertinoIcons.wifi_exclamationmark
                 : Icons.wifi_off_rounded,
-            title: state.errorMessage!,
+            title: errorMessage,
             actionLabel: '重试',
             onAction: onRetry,
           ),
@@ -117,7 +135,7 @@ class HomeScreen extends ConsumerWidget {
       ];
     }
 
-    if (state.programmes.isEmpty) {
+    if (!hasProgrammes) {
       return <Widget>[
         SliverFillRemaining(
           hasScrollBody: false,
@@ -135,13 +153,9 @@ class HomeScreen extends ConsumerWidget {
     }
 
     return <Widget>[
-      if (state.spotlightEntries.isNotEmpty)
-        SliverToBoxAdapter(
-          child: SpotlightCarousel(
-            entries: state.spotlightEntries,
-            onTapEntry: onTapSpotlight,
-          ),
-        ),
+      SliverToBoxAdapter(
+        child: _HomeSpotlightSection(onTapEntry: onTapSpotlight),
+      ),
       // Keep watch-history subscriptions scoped inside ContinueWatchingShelf
       // so 5-second playback progress writes never rebuild HomeScreen,
       // SpotlightCarousel, or ProgrammeGrid in the background.
@@ -151,24 +165,65 @@ class HomeScreen extends ConsumerWidget {
           onTapSeeAll: onTapSeeAllHistory,
         ),
       ),
-      ProgrammeGrid(
-        programmes: state.sortedProgrammes,
-        pinnedProgrammeIds: state.pinnedProgrammeIds,
+      _HomeProgrammeGridSection(
         onTapProgramme: onTapProgramme,
         onTogglePin: onTogglePin,
       ),
-      // Keep the final poster row scrollable clear of iOS's frosted tab bar
-      // (AdaptiveAppShell uses extendBody: true on iOS phones).
+      // Keep the final poster row scrollable clear of iOS's frosted tab bar.
       SliverToBoxAdapter(child: SizedBox(height: bottomClearance)),
     ];
   }
 }
 
-class _HomeTopBar extends StatelessWidget {
-  const _HomeTopBar({
-    required this.onTapSearch,
-    required this.onTapSettings,
+class _HomeSpotlightSection extends ConsumerWidget {
+  const _HomeSpotlightSection({required this.onTapEntry});
+
+  final ValueChanged<SpotlightEntry> onTapEntry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(
+      homeControllerProvider.select((s) => s.spotlightEntries),
+    );
+    if (entries.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return SpotlightCarousel(entries: entries, onTapEntry: onTapEntry);
+  }
+}
+
+class _HomeProgrammeGridSection extends ConsumerWidget {
+  const _HomeProgrammeGridSection({
+    required this.onTapProgramme,
+    required this.onTogglePin,
   });
+
+  final ValueChanged<Programme> onTapProgramme;
+  final ValueChanged<Programme> onTogglePin;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final gridData = ref.watch(
+      homeControllerProvider.select(
+        (s) => (programmes: s.programmes, pinnedIds: s.pinnedProgrammeIds),
+      ),
+    );
+    final sorted = orderProgrammesWithPins(
+      gridData.programmes,
+      gridData.pinnedIds,
+    );
+
+    return ProgrammeGrid(
+      programmes: sorted,
+      pinnedProgrammeIds: gridData.pinnedIds,
+      onTapProgramme: onTapProgramme,
+      onTogglePin: onTogglePin,
+    );
+  }
+}
+
+class _HomeTopBar extends StatelessWidget {
+  const _HomeTopBar({required this.onTapSearch, required this.onTapSettings});
 
   final VoidCallback onTapSearch;
   final VoidCallback onTapSettings;
@@ -285,7 +340,7 @@ class _HomeLoadingSkeleton extends StatelessWidget {
                 const SizedBox(height: 12),
                 ShimmerSkeleton(
                   height: 184,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(SctvMotion.radiusLg),
                 ),
                 const SizedBox(height: 24),
                 const ShimmerSkeleton(
@@ -309,7 +364,7 @@ class _HomeLoadingSkeleton extends StatelessWidget {
             ),
             delegate: SliverChildBuilderDelegate(
               (_, _) => ShimmerSkeleton(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(SctvMotion.radiusMd),
               ),
               childCount: columns * 3,
             ),
