@@ -38,108 +38,110 @@ class SctvSectionHeader extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isCupertino = isCupertinoPlatform(context);
     final showAction =
-        actionLabel != null && actionLabel!.trim().isNotEmpty && onAction != null;
+        actionLabel != null &&
+        actionLabel!.trim().isNotEmpty &&
+        onAction != null;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 36),
       child: Row(
-      children: <Widget>[
-        Expanded(
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 4,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-              if (count != null) ...<Widget>[
-                const SizedBox(width: 8),
-                DecoratedBox(
+        children: <Widget>[
+          Expanded(
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 4,
+                  height: 18,
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHigh,
+                    color: colorScheme.primary,
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Semantics(
+                    header: true,
                     child: Text(
-                      count.toString(),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurface,
                       ),
                     ),
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
-        if (showAction)
-          isCupertino
-              ? CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(36, 36),
-                  onPressed: onAction,
-                  child: Text(
-                    actionLabel!,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                if (count != null) ...<Widget>[
+                  const SizedBox(width: 8),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        count.toString(),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                )
-              : TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: colorScheme.primary,
+                ],
+              ],
+            ),
+          ),
+          if (showAction)
+            isCupertino
+                ? CupertinoButton(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 8,
                       vertical: 4,
                     ),
-                    minimumSize: const Size(40, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: onAction,
-                  child: Text(
-                    actionLabel!,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                    minimumSize: const Size(36, 36),
+                    onPressed: onAction,
+                    child: Text(
+                      actionLabel!,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                : TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: colorScheme.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minimumSize: const Size(40, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: onAction,
+                    child: Text(
+                      actionLabel!,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-        if (trailing != null) ...<Widget>[
-          if (showAction) const SizedBox(width: 4),
-          trailing!,
+          if (trailing != null) ...<Widget>[
+            if (showAction) const SizedBox(width: 4),
+            trailing!,
+          ],
         ],
-      ],
       ),
     );
   }

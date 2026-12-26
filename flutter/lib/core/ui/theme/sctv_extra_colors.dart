@@ -94,6 +94,23 @@ class SctvExtraColors extends ThemeExtension<SctvExtraColors> {
     statusDangerContainer: Color(0xFF4C1D24),
   );
 
+  /// Derives [SctvExtraColors] aligned with a Material 3 [ColorScheme] (for
+  /// example, Android 12+ dynamic wallpaper color) so surfaces, hairlines, and
+  /// danger/info accents stay harmonized with the active scheme.
+  factory SctvExtraColors.fromScheme(ColorScheme scheme) {
+    final isDark = scheme.brightness == Brightness.dark;
+    final base = isDark ? dark : light;
+    return base.copyWith(
+      subtleSurface: scheme.surfaceContainerHigh,
+      dividerHairline: scheme.outlineVariant,
+      borderSubtle: scheme.outlineVariant.withValues(alpha: isDark ? 0.4 : 0.6),
+      statusInfo: scheme.tertiary,
+      statusInfoContainer: scheme.tertiaryContainer,
+      statusDanger: scheme.error,
+      statusDangerContainer: scheme.errorContainer,
+    );
+  }
+
   /// Resolves the active [SctvExtraColors] extension from [context], falling
   /// back to [light] or [dark] based on the theme brightness.
   static SctvExtraColors of(BuildContext context) {
@@ -145,35 +162,36 @@ class SctvExtraColors extends ThemeExtension<SctvExtraColors> {
     }
 
     return SctvExtraColors(
-      cinemaSurface: Color.lerp(cinemaSurface, other.cinemaSurface, t) ??
-          cinemaSurface,
-      subtleSurface: Color.lerp(subtleSurface, other.subtleSurface, t) ??
-          subtleSurface,
-      dividerHairline: Color.lerp(dividerHairline, other.dividerHairline, t) ??
+      cinemaSurface:
+          Color.lerp(cinemaSurface, other.cinemaSurface, t) ?? cinemaSurface,
+      subtleSurface:
+          Color.lerp(subtleSurface, other.subtleSurface, t) ?? subtleSurface,
+      dividerHairline:
+          Color.lerp(dividerHairline, other.dividerHairline, t) ??
           dividerHairline,
-      progressTrack: Color.lerp(progressTrack, other.progressTrack, t) ??
-          progressTrack,
+      progressTrack:
+          Color.lerp(progressTrack, other.progressTrack, t) ?? progressTrack,
       borderSubtle:
           Color.lerp(borderSubtle, other.borderSubtle, t) ?? borderSubtle,
       statusSuccess:
           Color.lerp(statusSuccess, other.statusSuccess, t) ?? statusSuccess,
       statusSuccessContainer:
           Color.lerp(statusSuccessContainer, other.statusSuccessContainer, t) ??
-              statusSuccessContainer,
+          statusSuccessContainer,
       statusWarning:
           Color.lerp(statusWarning, other.statusWarning, t) ?? statusWarning,
       statusWarningContainer:
           Color.lerp(statusWarningContainer, other.statusWarningContainer, t) ??
-              statusWarningContainer,
+          statusWarningContainer,
       statusInfo: Color.lerp(statusInfo, other.statusInfo, t) ?? statusInfo,
       statusInfoContainer:
           Color.lerp(statusInfoContainer, other.statusInfoContainer, t) ??
-              statusInfoContainer,
+          statusInfoContainer,
       statusDanger:
           Color.lerp(statusDanger, other.statusDanger, t) ?? statusDanger,
       statusDangerContainer:
           Color.lerp(statusDangerContainer, other.statusDangerContainer, t) ??
-              statusDangerContainer,
+          statusDangerContainer,
     );
   }
 }

@@ -23,8 +23,9 @@ void main() {
         ),
       );
 
-      final singleLineIconTop =
-          tester.getTopLeft(find.byIcon(Icons.download_for_offline_outlined)).dy;
+      final singleLineIconTop = tester
+          .getTopLeft(find.byIcon(Icons.download_for_offline_outlined))
+          .dy;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -44,8 +45,9 @@ void main() {
         ),
       );
 
-      final multiLineIconTop =
-          tester.getTopLeft(find.byIcon(Icons.offline_pin_outlined)).dy;
+      final multiLineIconTop = tester
+          .getTopLeft(find.byIcon(Icons.offline_pin_outlined))
+          .dy;
 
       expect(multiLineIconTop, equals(singleLineIconTop));
     },

@@ -106,7 +106,8 @@ class SctvPosterImage extends StatelessWidget {
       content = fallback;
     } else {
       final dpr = MediaQuery.devicePixelRatioOf(context);
-      final fixedCacheWidth = memCacheWidth ??
+      final fixedCacheWidth =
+          memCacheWidth ??
           ((width != null && width!.isFinite && width! > 0)
               ? resolveMemCacheWidth(
                   logicalWidth: width!,
@@ -157,8 +158,8 @@ class SctvPosterImage extends StatelessWidget {
           builder: (layoutContext, constraints) {
             final logicalWidth =
                 constraints.maxWidth.isFinite && constraints.maxWidth > 0
-                    ? constraints.maxWidth
-                    : MediaQuery.sizeOf(layoutContext).width;
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(layoutContext).width;
             final dynamicCacheWidth = resolveMemCacheWidth(
               logicalWidth: logicalWidth,
               devicePixelRatio: dpr,
@@ -232,14 +233,15 @@ class _PosterFallback extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final showLabel = constraints.maxHeight >= 64 &&
+            final showLabel =
+                constraints.maxHeight >= 64 &&
                 label != null &&
                 label!.trim().isNotEmpty;
             final iconSize = constraints.maxHeight < 36
                 ? 14.0
                 : constraints.maxHeight < 64
-                    ? 18.0
-                    : 22.0;
+                ? 18.0
+                : 22.0;
             final verticalPadding = constraints.maxHeight < 64 ? 4.0 : 8.0;
             final horizontalPadding = constraints.maxWidth < 80 ? 6.0 : 10.0;
 

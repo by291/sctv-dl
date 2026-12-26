@@ -37,11 +37,6 @@ class StateMessageView extends StatelessWidget {
   /// Whether to use compact spacing and a smaller icon halo.
   final bool compact;
 
-  /// Reference content height (64 halo + 16 gap + 22 title + 6 gap + 40 two-line
-  /// message) used to anchor the top of the icon halo consistently across tabs
-  /// whose description text wraps to different line counts.
-  static const double _referenceBlockHeight = 148.0;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -68,23 +63,20 @@ class StateMessageView extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: Icon(
-                icon,
-                size: iconSize,
-                color: colorScheme.primary,
-              ),
+              child: Icon(icon, size: iconSize, color: colorScheme.primary),
             ),
             SizedBox(height: compact ? 12 : 16),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: (compact
-                      ? theme.textTheme.titleSmall
-                      : theme.textTheme.titleMedium)
-                  ?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
+              style:
+                  (compact
+                          ? theme.textTheme.titleSmall
+                          : theme.textTheme.titleMedium)
+                      ?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface,
+                      ),
             ),
             if (message != null && message!.trim().isNotEmpty) ...<Widget>[
               const SizedBox(height: 6),
@@ -130,8 +122,12 @@ class StateMessageView extends StatelessWidget {
       return Center(child: body);
     }
 
+    // Scale reference height gently with accessibility text scale so large fonts
+    // stay visually balanced while keeping 1-line and multi-line icons aligned.
+    final scaledReferenceHeight =
+        MediaQuery.textScalerOf(context).scale(68.0) + 128.0;
     return _StableAnchorBox(
-      referenceBlockHeight: _referenceBlockHeight + 48.0,
+      referenceBlockHeight: scaledReferenceHeight,
       child: body,
     );
   }
@@ -141,10 +137,7 @@ class StateMessageView extends StatelessWidget {
 /// fixed [referenceBlockHeight] when height is bounded, while supporting
 /// intrinsic dimension queries (e.g. inside `SliverFillRemaining`).
 class _StableAnchorBox extends SingleChildRenderObjectWidget {
-  const _StableAnchorBox({
-    required this.referenceBlockHeight,
-    super.child,
-  });
+  const _StableAnchorBox({required this.referenceBlockHeight, super.child});
 
   final double referenceBlockHeight;
 
@@ -164,8 +157,8 @@ class _StableAnchorBox extends SingleChildRenderObjectWidget {
 
 class _RenderStableAnchorBox extends RenderShiftedBox {
   _RenderStableAnchorBox({required double referenceBlockHeight})
-      : _referenceBlockHeight = referenceBlockHeight,
-        super(null);
+    : _referenceBlockHeight = referenceBlockHeight,
+      super(null);
 
   double _referenceBlockHeight;
 
@@ -179,8 +172,7 @@ class _RenderStableAnchorBox extends RenderShiftedBox {
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
-    final childSize =
-        child?.getDryLayout(constraints.loosen()) ?? Size.zero;
+    final childSize = child?.getDryLayout(constraints.loosen()) ?? Size.zero;
     return _resolveSize(constraints, childSize);
   }
 
@@ -199,17 +191,19 @@ class _RenderStableAnchorBox extends RenderShiftedBox {
     final dx = math.max(0.0, (size.width - childSize.width) / 2);
     final double dy = constraints.hasBoundedHeight
         ? ((size.height - _referenceBlockHeight) / 2)
-            .clamp(0.0, math.max(0.0, size.height - childSize.height))
-            .toDouble()
+              .clamp(0.0, math.max(0.0, size.height - childSize.height))
+              .toDouble()
         : 0.0;
     (currentChild.parentData! as BoxParentData).offset = Offset(dx, dy);
   }
 
   Size _resolveSize(BoxConstraints constraints, Size childSize) {
-    final width =
-        constraints.hasBoundedWidth ? constraints.maxWidth : childSize.width;
-    final height =
-        constraints.hasBoundedHeight ? constraints.maxHeight : childSize.height;
+    final width = constraints.hasBoundedWidth
+        ? constraints.maxWidth
+        : childSize.width;
+    final height = constraints.hasBoundedHeight
+        ? constraints.maxHeight
+        : childSize.height;
     return constraints.constrain(Size(width, height));
   }
 }

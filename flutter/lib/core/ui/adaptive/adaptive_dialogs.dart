@@ -68,6 +68,116 @@ Future<bool> showAdaptiveConfirmDialog(
   return result ?? false;
 }
 
+/// Displays a platform-native confirmation dialog with an optional boolean
+/// toggle (for example, "同时删除本地视频文件"), returning `null` when canceled
+/// or `({bool toggleValue})` when confirmed.
+Future<({bool confirmed, bool toggleValue})>
+showAdaptiveConfirmDialogWithToggle(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String toggleLabel,
+  required String confirmLabel,
+  String cancelLabel = '取消',
+  bool initialToggleValue = false,
+  bool destructive = false,
+}) async {
+  var toggleValue = initialToggleValue;
+
+  if (isCupertinoPlatform(context)) {
+    final confirmed = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => CupertinoAlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const SizedBox(height: 6),
+              Text(message),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Flexible(
+                    child: Text(
+                      toggleLabel,
+                      textAlign: TextAlign.left,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  CupertinoSwitch(
+                    value: toggleValue,
+                    onChanged: (next) =>
+                        setDialogState(() => toggleValue = next),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(cancelLabel),
+            ),
+            CupertinoDialogAction(
+              isDestructiveAction: destructive,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(confirmLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+    return (confirmed: confirmed ?? false, toggleValue: toggleValue);
+  }
+
+  final colorScheme = Theme.of(context).colorScheme;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(message),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              value: toggleValue,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(toggleLabel),
+              onChanged: (next) =>
+                  setDialogState(() => toggleValue = next ?? false),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(cancelLabel),
+          ),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: colorScheme.error,
+                    foregroundColor: colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    ),
+  );
+  return (confirmed: confirmed ?? false, toggleValue: toggleValue);
+}
+
 /// Presents a platform-native modal bottom sheet.
 ///
 /// On iOS, displays a rounded popup sheet with a drag pill and optional title
@@ -90,10 +200,7 @@ Future<T?> showAdaptiveModalSheet<T>(
         final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
         final maxSheetHeight = math.max(
           0.0,
-          math.min(
-            screenHeight - topPadding - bottomInset,
-            screenHeight * 0.9,
-          ),
+          math.min(screenHeight - topPadding - bottomInset, screenHeight * 0.9),
         );
 
         return Padding(
@@ -158,10 +265,7 @@ Future<T?> showAdaptiveModalSheet<T>(
       final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
       final maxSheetHeight = math.max(
         0.0,
-        math.min(
-          screenHeight - topPadding - bottomInset,
-          screenHeight * 0.9,
-        ),
+        math.min(screenHeight - topPadding - bottomInset, screenHeight * 0.9),
       );
 
       return Padding(

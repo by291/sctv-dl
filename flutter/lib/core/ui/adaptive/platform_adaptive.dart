@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/sctv_motion.dart';
+
 /// Returns `true` when the active theme targets Apple iOS conventions.
 ///
 /// Reading [ThemeData.platform] keeps runtime adaptation and widget tests
@@ -42,39 +44,10 @@ Page<T> buildAdaptivePage<T>({
   );
 }
 
-/// Platform-adaptive toggle switch backed by [Switch.adaptive].
-class AdaptiveSwitch extends StatelessWidget {
-  /// Creates an [AdaptiveSwitch].
-  const AdaptiveSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.activeTrackColor,
-  });
-
-  /// Current on/off state.
-  final bool value;
-
-  /// Called when the user toggles the switch, or `null` to disable interaction.
-  final ValueChanged<bool>? onChanged;
-
-  /// Optional track fill color when enabled; defaults to the primary brand accent.
-  final Color? activeTrackColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Switch.adaptive(
-      value: value,
-      onChanged: onChanged,
-      activeTrackColor: activeTrackColor ?? primary,
-    );
-  }
-}
-
 /// Interactive card surface with platform-native press feedback.
 ///
-/// On iOS, renders subtle opacity/scale feedback with zero Material ink splash.
+/// On iOS, renders subtle opacity/scale feedback with zero Material ink splash
+/// (and skips animation widgets entirely when non-interactive).
 /// On Android, renders a clean Material ink ripple clipped to [borderRadius].
 class AdaptivePressCard extends StatefulWidget {
   /// Creates an [AdaptivePressCard].
@@ -83,7 +56,9 @@ class AdaptivePressCard extends StatefulWidget {
     required this.child,
     this.onTap,
     this.onLongPress,
-    this.borderRadius = const BorderRadius.all(Radius.circular(12)),
+    this.borderRadius = const BorderRadius.all(
+      Radius.circular(SctvMotion.radiusMd),
+    ),
     this.color,
     this.border,
     this.margin = EdgeInsets.zero,
@@ -127,7 +102,6 @@ class AdaptivePressCard extends StatefulWidget {
 }
 
 class _AdaptivePressCardState extends State<AdaptivePressCard> {
-  static const Duration _pressDuration = Duration(milliseconds: 100);
   bool _pressed = false;
 
   bool get _isInteractive => widget.onTap != null || widget.onLongPress != null;
@@ -141,12 +115,31 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
 
   @override
   Widget build(BuildContext context) {
-    final paddedChild = Padding(
-      padding: widget.padding,
-      child: widget.child,
-    );
+    final paddedChild = Padding(padding: widget.padding, child: widget.child);
 
     if (isCupertinoPlatform(context)) {
+      final surface = ClipRRect(
+        borderRadius: widget.borderRadius,
+        clipBehavior: widget.clipBehavior,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: widget.color,
+            borderRadius: widget.borderRadius,
+            border: widget.border != null
+                ? Border.fromBorderSide(widget.border!)
+                : null,
+          ),
+          child: paddedChild,
+        ),
+      );
+
+      if (!_isInteractive) {
+        return Padding(
+          padding: widget.margin,
+          child: Semantics(label: widget.semanticLabel, child: surface),
+        );
+      }
+
       return Padding(
         padding: widget.margin,
         child: Semantics(
@@ -156,31 +149,18 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
             onLongPress: widget.onLongPress,
-            onTapDown: _isInteractive ? (_) => _setPressed(true) : null,
-            onTapUp: _isInteractive ? (_) => _setPressed(false) : null,
-            onTapCancel: _isInteractive ? () => _setPressed(false) : null,
+            onTapDown: (_) => _setPressed(true),
+            onTapUp: (_) => _setPressed(false),
+            onTapCancel: () => _setPressed(false),
             child: AnimatedScale(
               scale: _pressed ? 0.985 : 1.0,
-              duration: _pressDuration,
-              curve: Curves.easeOutCubic,
+              duration: SctvMotion.fast,
+              curve: SctvMotion.standardCurve,
               child: AnimatedOpacity(
                 opacity: _pressed ? 0.78 : 1.0,
-                duration: _pressDuration,
-                curve: Curves.easeOutCubic,
-                child: ClipRRect(
-                  borderRadius: widget.borderRadius,
-                  clipBehavior: widget.clipBehavior,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: widget.color,
-                      borderRadius: widget.borderRadius,
-                      border: widget.border != null
-                          ? Border.fromBorderSide(widget.border!)
-                          : null,
-                    ),
-                    child: paddedChild,
-                  ),
-                ),
+                duration: SctvMotion.fast,
+                curve: SctvMotion.standardCurve,
+                child: surface,
               ),
             ),
           ),
@@ -202,14 +182,16 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
           color: widget.color ?? Colors.transparent,
           shape: cardShape,
           clipBehavior: widget.clipBehavior,
-          child: InkWell(
-            customBorder: RoundedRectangleBorder(
-              borderRadius: widget.borderRadius,
-            ),
-            onTap: widget.onTap,
-            onLongPress: widget.onLongPress,
-            child: paddedChild,
-          ),
+          child: _isInteractive
+              ? InkWell(
+                  customBorder: RoundedRectangleBorder(
+                    borderRadius: widget.borderRadius,
+                  ),
+                  onTap: widget.onTap,
+                  onLongPress: widget.onLongPress,
+                  child: paddedChild,
+                )
+              : paddedChild,
         ),
       ),
     );

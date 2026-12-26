@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 /// Shared phase coordinator ensuring all mounted [ShimmerSkeleton] widgets
-/// without an ancestor [ShimmerScope] drive from a single [Ticker] instead of
-/// spinning up one vsync `AnimationController` per loading tile.
+/// drive from a single reference-counted [Ticker] instead of allocating one
+/// vsync `AnimationController` per loading tile.
 final class _SharedShimmerClock {
   static const int _periodMicroseconds = 1200 * 1000;
 
@@ -45,87 +45,11 @@ final class _SharedShimmerClock {
 @visibleForTesting
 bool get debugIsSharedShimmerTickerActive => _SharedShimmerClock.isTickerActive;
 
-/// Optional scope owning a single [AnimationController] shared by descendant
-/// [ShimmerSkeleton] widgets.
-///
-/// Useful when a screen wants a locally scoped shimmer wave; even without an
-/// explicit [ShimmerScope], [ShimmerSkeleton] automatically shares one
-/// reference-counted global ticker across all mounted animated skeletons.
-class ShimmerScope extends StatefulWidget {
-  /// Creates a [ShimmerScope].
-  const ShimmerScope({
-    super.key,
-    required this.child,
-  });
-
-  /// Descendant subtree sharing this scope's shimmer animation phase.
-  final Widget child;
-
-  /// Returns the shared shimmer animation from the nearest ancestor
-  /// [ShimmerScope], or `null` when none is mounted.
-  static Animation<double>? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<_ShimmerScopeInherited>()
-        ?.animation;
-  }
-
-  @override
-  State<ShimmerScope> createState() => _ShimmerScopeState();
-}
-
-class _ShimmerScopeState extends State<ShimmerScope>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final tickerEnabled = TickerMode.valuesOf(context).enabled;
-    if (disableAnimations || !tickerEnabled) {
-      _controller.stop();
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return _ShimmerScopeInherited(
-      animation: _controller,
-      child: widget.child,
-    );
-  }
-}
-
-class _ShimmerScopeInherited extends InheritedWidget {
-  const _ShimmerScopeInherited({
-    required this.animation,
-    required super.child,
-  });
-
-  final Animation<double> animation;
-
-  @override
-  bool updateShouldNotify(_ShimmerScopeInherited oldWidget) =>
-      animation != oldWidget.animation;
-}
-
 /// Subtle animated loading skeleton tuned for SCTV light and dark surfaces.
 ///
-/// Honors [MediaQuery.disableAnimationsOf] and [TickerMode.valuesOf] by falling back
-/// to a calm static surface block when reduced motion is active or the subtree
-/// is offscreen. Shares a single shimmer ticker across all mounted skeletons
-/// rather than allocating a per-tile [AnimationController].
+/// Honors [MediaQuery.disableAnimationsOf] and [TickerMode.valuesOf] by falling
+/// back to a calm static surface block when reduced motion is active or the
+/// subtree is offscreen.
 class ShimmerSkeleton extends StatefulWidget {
   /// Creates a [ShimmerSkeleton].
   const ShimmerSkeleton({
@@ -147,15 +71,14 @@ class ShimmerSkeleton extends StatefulWidget {
   /// Base placeholder surface color matching [ShimmerSkeleton]'s resting tone.
   static Color baseColorFor(Brightness brightness) =>
       brightness == Brightness.dark
-          ? const Color(0xFF1C202C)
-          : const Color(0xFFE7E9F0);
+      ? const Color(0xFF1C202C)
+      : const Color(0xFFE7E9F0);
 
   @override
   State<ShimmerSkeleton> createState() => _ShimmerSkeletonState();
 }
 
 class _ShimmerSkeletonState extends State<ShimmerSkeleton> {
-  Animation<double>? _scopedAnimation;
   bool _attachedToSharedClock = false;
 
   @override
@@ -163,10 +86,8 @@ class _ShimmerSkeletonState extends State<ShimmerSkeleton> {
     super.didChangeDependencies();
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _scopedAnimation = ShimmerScope.maybeOf(context);
 
-    final needsSharedClock =
-        _scopedAnimation == null && !disableAnimations && tickerEnabled;
+    final needsSharedClock = !disableAnimations && tickerEnabled;
     if (needsSharedClock && !_attachedToSharedClock) {
       _attachedToSharedClock = true;
       _SharedShimmerClock.attach();
@@ -190,8 +111,9 @@ class _ShimmerSkeletonState extends State<ShimmerSkeleton> {
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;
     final baseColor = ShimmerSkeleton.baseColorFor(brightness);
-    final highlightColor =
-        isDark ? const Color(0xFF282E40) : const Color(0xFFF3F4F8);
+    final highlightColor = isDark
+        ? const Color(0xFF282E40)
+        : const Color(0xFFF3F4F8);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
 
@@ -199,10 +121,8 @@ class _ShimmerSkeletonState extends State<ShimmerSkeleton> {
     if (disableAnimations || !tickerEnabled) {
       content = ColoredBox(color: baseColor);
     } else {
-      final phaseListenable =
-          _scopedAnimation ?? _SharedShimmerClock.phaseListenable;
       content = ValueListenableBuilder<double>(
-        valueListenable: phaseListenable,
+        valueListenable: _SharedShimmerClock.phaseListenable,
         builder: (context, phase, _) {
           final shift = phase * 2.4 - 1.2;
           return DecoratedBox(
@@ -223,10 +143,7 @@ class _ShimmerSkeletonState extends State<ShimmerSkeleton> {
       height: widget.height,
       child: widget.borderRadius == BorderRadius.zero
           ? content
-          : ClipRRect(
-              borderRadius: widget.borderRadius,
-              child: content,
-            ),
+          : ClipRRect(borderRadius: widget.borderRadius, child: content),
     );
   }
 }

@@ -75,7 +75,9 @@ abstract final class SctvTheme {
 
     return _buildTheme(
       colorScheme: scheme,
-      extraColors: SctvExtraColors.light,
+      extraColors: dynamicScheme != null
+          ? SctvExtraColors.fromScheme(scheme)
+          : SctvExtraColors.light,
       scaffoldBackground: dynamicScheme != null
           ? scheme.surface
           : SctvColors.lightCanvas,
@@ -126,7 +128,9 @@ abstract final class SctvTheme {
 
     return _buildTheme(
       colorScheme: scheme,
-      extraColors: SctvExtraColors.dark,
+      extraColors: dynamicScheme != null
+          ? SctvExtraColors.fromScheme(scheme)
+          : SctvExtraColors.dark,
       scaffoldBackground: dynamicScheme != null
           ? scheme.surface
           : SctvColors.darkCanvas,
@@ -143,8 +147,9 @@ abstract final class SctvTheme {
     required Color cardColor,
   }) {
     final isDark = colorScheme.brightness == Brightness.dark;
-    final snackBarBackground =
-        isDark ? const Color(0xFF242938) : const Color(0xFF1B1E27);
+    final snackBarBackground = isDark
+        ? const Color(0xFF242938)
+        : const Color(0xFF1B1E27);
 
     return ThemeData(
       useMaterial3: true,
@@ -173,9 +178,7 @@ abstract final class SctvTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       dividerTheme: DividerThemeData(
         color: extraColors.dividerHairline,
@@ -185,9 +188,7 @@ abstract final class SctvTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: cardColor,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: cardColor,
@@ -221,6 +222,29 @@ abstract final class SctvTheme {
           );
         }),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: cardColor,
+        indicatorColor: colorScheme.secondaryContainer,
+        selectedIconTheme: IconThemeData(
+          size: 24,
+          color: colorScheme.onSecondaryContainer,
+        ),
+        unselectedIconTheme: IconThemeData(
+          size: 24,
+          color: colorScheme.onSurfaceVariant,
+        ),
+        selectedLabelTextStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: colorScheme.onSurface,
+        ),
+        unselectedLabelTextStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: colorScheme.onSurfaceVariant,
+        ),
+        labelType: NavigationRailLabelType.all,
       ),
       switchTheme: SwitchThemeData(
         trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
@@ -266,9 +290,7 @@ abstract final class SctvTheme {
         backgroundColor: snackBarBackground,
         contentTextStyle: const TextStyle(color: Colors.white),
         actionTextColor: SctvColors.darkPrimary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{

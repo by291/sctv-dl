@@ -2,45 +2,21 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:sctv_mobile/core/model/model.dart';
+import 'package:sctv_mobile/core/data/network/sctv_http_client.dart';
 
-const String _refererHeaderName = 'Referer';
 const String _refererHeaderLower = 'referer';
-const Duration _imageConnectTimeout = Duration(seconds: 15);
-const Duration _imageReceiveTimeout = Duration(seconds: 20);
 const Duration _defaultCacheAge = Duration(days: 7);
 
-/// Creates a hardened [Dio] instance for fetching SCTV cover images.
-///
-/// Strictly disables redirects (`followRedirects: false`, `maxRedirects: 0`),
-/// accepts only HTTP `200..299` responses, and attaches
-/// [_TrustedImageRefererInterceptor] so `Referer` is sent exclusively to
-/// verified SCTV hosts.
-Dio createSctvImageDio({HttpClientAdapter? adapter}) {
-  final dio = Dio(
-    BaseOptions(
-      connectTimeout: _imageConnectTimeout,
-      receiveTimeout: _imageReceiveTimeout,
-      followRedirects: false,
-      maxRedirects: 0,
-      validateStatus: _isSuccessStatus,
-    ),
-  );
-
-  dio.interceptors.add(const _TrustedImageRefererInterceptor());
-
-  if (adapter != null) {
-    dio.httpClientAdapter = adapter;
-  }
-
-  return dio;
-}
+/// Creates a hardened [Dio] instance for fetching SCTV cover images by
+/// delegating to the single shared [createSctvDio] factory.
+Dio createSctvImageDio({HttpClientAdapter? adapter}) =>
+    createSctvDio(adapter: adapter);
 
 /// Dio-backed [FileService] enforcing no-redirect and trusted-host `Referer`
 /// rules for `cached_network_image`.
 class SctvDioImageFileService extends FileService {
-  /// Creates an [SctvDioImageFileService] backed by [dio] or a hardened default.
-  SctvDioImageFileService({Dio? dio}) : _dio = dio ?? createSctvImageDio();
+  /// Creates an [SctvDioImageFileService] backed by [dio] or [createSctvDio].
+  SctvDioImageFileService({Dio? dio}) : _dio = dio ?? createSctvDio();
 
   final Dio _dio;
 
@@ -85,14 +61,14 @@ class SctvDioImageFileService extends FileService {
 /// cached cover images cleanly.
 class SctvImageCacheManager extends CacheManager {
   SctvImageCacheManager._()
-      : super(
-          Config(
-            cacheKey,
-            stalePeriod: stalePeriod,
-            maxNrOfCacheObjects: maxCacheObjects,
-            fileService: SctvDioImageFileService(),
-          ),
-        );
+    : super(
+        Config(
+          cacheKey,
+          stalePeriod: stalePeriod,
+          maxNrOfCacheObjects: maxCacheObjects,
+          fileService: SctvDioImageFileService(),
+        ),
+      );
 
   /// Disk cache directory and database identifier.
   static const String cacheKey = 'sctvImageCache';
@@ -105,37 +81,6 @@ class SctvImageCacheManager extends CacheManager {
 
   /// Singleton cache manager used by [SctvPosterImage].
   static final SctvImageCacheManager instance = SctvImageCacheManager._();
-}
-
-final class _TrustedImageRefererInterceptor extends Interceptor {
-  const _TrustedImageRefererInterceptor();
-
-  @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    // Snapshot matching keys before removal to avoid Dio 5.11's
-    // caseInsensitiveKeyMap.removeWhere type cast issue.
-    final refererKeys = options.headers.keys
-        .where((key) => key.toLowerCase() == _refererHeaderLower)
-        .toList(growable: false);
-    for (final key in refererKeys) {
-      options.headers.remove(key);
-    }
-
-    final resolvedUrl = _tryResolveUri(options);
-    if (resolvedUrl != null && isTrustedMediaUrl(resolvedUrl)) {
-      options.headers[_refererHeaderName] = sctvRefererOrigin;
-    }
-
-    handler.next(options);
-  }
-
-  String? _tryResolveUri(RequestOptions options) {
-    try {
-      return options.uri.toString();
-    } on FormatException {
-      return null;
-    }
-  }
 }
 
 Map<String, String> _buildSanitizedHeaders(
@@ -151,10 +96,7 @@ Map<String, String> _buildSanitizedHeaders(
     }
   }
 
-  if (isTrustedMediaUrl(url)) {
-    sanitized[_refererHeaderName] = sctvRefererOrigin;
-  }
-
+  sanitized.addAll(buildTrustedRefererHeaders(url));
   return sanitized;
 }
 
@@ -210,11 +152,9 @@ final class _DioImageFileServiceResponse implements FileServiceResponse {
 
   @override
   String get fileExtension {
-    final contentType = _firstHeader(HttpHeaders.contentTypeHeader)
-        ?.split(';')
-        .first
-        .trim()
-        .toLowerCase();
+    final contentType = _firstHeader(
+      HttpHeaders.contentTypeHeader,
+    )?.split(';').first.trim().toLowerCase();
 
     switch (contentType) {
       case 'image/jpeg':

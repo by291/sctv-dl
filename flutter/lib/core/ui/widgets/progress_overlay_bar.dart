@@ -28,7 +28,8 @@ class ProgressOverlayBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clamped = progress.isFinite ? progress.clamp(0.0, 1.0) : 0.0;
-    final resolvedTrack = trackColor ?? SctvExtraColors.of(context).progressTrack;
+    final resolvedTrack =
+        trackColor ?? SctvExtraColors.of(context).progressTrack;
     final resolvedFill = fillColor ?? Theme.of(context).colorScheme.primary;
 
     return SizedBox(

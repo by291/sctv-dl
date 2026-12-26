@@ -573,7 +573,7 @@ class _SettingsSwitchTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            AdaptiveSwitch(
+            Switch.adaptive(
               key: switchKey,
               value: value,
               onChanged: onChanged,

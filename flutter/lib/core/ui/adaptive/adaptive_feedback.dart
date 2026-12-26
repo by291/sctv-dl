@@ -4,17 +4,21 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/sctv_motion.dart';
 import '../theme/sctv_theme.dart';
 import 'platform_adaptive.dart';
 
-OverlayEntry? _activeFeedbackEntry;
+/// Tracks the active iOS feedback banner per [OverlayState] rather than using
+/// a single process-wide global so multiple navigators and tests never collide.
+final Expando<OverlayEntry> _activeBannerByOverlay = Expando<OverlayEntry>(
+  'sctvActiveFeedbackBanner',
+);
 
 /// Displays lightweight transient feedback with an optional action (such as Undo).
 ///
-/// Uses a Material 3 floating [SnackBar] on Android and a rounded pill overlay
-/// banner positioned above the caller's bottom safe area (including any
-/// `extendBody` tab bar such as `CupertinoTabBar`) on iOS. An optional
-/// [bottomOffset] adds extra vertical clearance above floating bottom chrome.
+/// Uses a Material 3 floating [SnackBar] on Android and an animated rounded pill
+/// overlay banner positioned above the caller's bottom safe area on iOS. An
+/// optional [bottomOffset] adds extra vertical clearance above floating chrome.
 void showAdaptiveFeedback(
   BuildContext context, {
   required String message,
@@ -38,21 +42,24 @@ void showAdaptiveFeedback(
             ? EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomOffset)
             : null,
         action: actionLabel != null && onAction != null
-            ? SnackBarAction(
-                label: actionLabel,
-                onPressed: onAction,
-              )
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
             : null,
       ),
     );
     return;
   }
 
-  _dismissActiveBanner();
-
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) {
     return;
+  }
+
+  final existing = _activeBannerByOverlay[overlay];
+  if (existing != null) {
+    _activeBannerByOverlay[overlay] = null;
+    if (existing.mounted) {
+      existing.remove();
+    }
   }
 
   // Capture padding from the caller's subtree rather than the root overlay so
@@ -72,8 +79,8 @@ void showAdaptiveFeedback(
       callerBottomInset: callerBottomInset,
       extraBottomOffset: bottomOffset,
       onDismiss: () {
-        if (_activeFeedbackEntry == entry) {
-          _activeFeedbackEntry = null;
+        if (identical(_activeBannerByOverlay[overlay], entry)) {
+          _activeBannerByOverlay[overlay] = null;
         }
         if (entry.mounted) {
           entry.remove();
@@ -82,16 +89,8 @@ void showAdaptiveFeedback(
     ),
   );
 
-  _activeFeedbackEntry = entry;
+  _activeBannerByOverlay[overlay] = entry;
   overlay.insert(entry);
-}
-
-void _dismissActiveBanner() {
-  final existing = _activeFeedbackEntry;
-  _activeFeedbackEntry = null;
-  if (existing != null && existing.mounted) {
-    existing.remove();
-  }
 }
 
 class _CupertinoFeedbackBanner extends StatefulWidget {
@@ -120,19 +119,27 @@ class _CupertinoFeedbackBanner extends StatefulWidget {
       _CupertinoFeedbackBannerState();
 }
 
-class _CupertinoFeedbackBannerState extends State<_CupertinoFeedbackBanner> {
+class _CupertinoFeedbackBannerState extends State<_CupertinoFeedbackBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animationController = AnimationController(
+    vsync: this,
+    duration: SctvMotion.normal,
+    reverseDuration: SctvMotion.fast,
+  );
   Timer? _timer;
   bool _dismissed = false;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_animationController.forward());
     _timer = Timer(widget.duration, _dismissOnce);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _animationController.dispose();
     super.dispose();
   }
 
@@ -148,10 +155,14 @@ class _CupertinoFeedbackBannerState extends State<_CupertinoFeedbackBanner> {
   @override
   Widget build(BuildContext context) {
     final overlayMedia = MediaQuery.of(context);
-    final bottomPadding =
-        math.max(widget.callerBottomPadding, overlayMedia.padding.bottom);
-    final bottomInset =
-        math.max(widget.callerBottomInset, overlayMedia.viewInsets.bottom);
+    final bottomPadding = math.max(
+      widget.callerBottomPadding,
+      overlayMedia.padding.bottom,
+    );
+    final bottomInset = math.max(
+      widget.callerBottomInset,
+      overlayMedia.viewInsets.bottom,
+    );
     final bottomOffset =
         bottomPadding + bottomInset + widget.extraBottomOffset + 16;
     final theme = Theme.of(context);
@@ -161,6 +172,10 @@ class _CupertinoFeedbackBannerState extends State<_CupertinoFeedbackBanner> {
         : const Color(0xE81C202C);
 
     final hasAction = widget.actionLabel != null && widget.onAction != null;
+    final curved = CurvedAnimation(
+      parent: _animationController,
+      curve: SctvMotion.standardCurve,
+    );
 
     return Positioned(
       left: 16,
@@ -172,59 +187,71 @@ class _CupertinoFeedbackBannerState extends State<_CupertinoFeedbackBanner> {
         ignoring: !hasAction,
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 460),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x33000000),
-                    blurRadius: 16,
-                    offset: Offset(0, 6),
+          child: FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.25),
+                end: Offset.zero,
+              ).animate(curved),
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
                   ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Flexible(
-                    child: Text(
-                      widget.message,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                  decoration: BoxDecoration(
+                    color: background,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0x33000000),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
                       ),
-                    ),
+                    ],
                   ),
-                  if (hasAction) ...<Widget>[
-                    const SizedBox(width: 12),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      minimumSize: Size.zero,
-                      onPressed: () {
-                        final action = widget.onAction;
-                        _dismissOnce();
-                        action?.call();
-                      },
-                      child: Text(
-                        widget.actionLabel!,
-                        style: const TextStyle(
-                          color: SctvColors.darkPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (hasAction) ...<Widget>[
+                        const SizedBox(width: 12),
+                        CupertinoButton(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          onPressed: () {
+                            final action = widget.onAction;
+                            _dismissOnce();
+                            action?.call();
+                          },
+                          child: Text(
+                            widget.actionLabel!,
+                            style: const TextStyle(
+                              color: SctvColors.darkPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

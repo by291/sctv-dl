@@ -51,173 +51,178 @@ void main() {
       expect(adapter.requests.single.maxRedirects, 0);
     });
 
-    test('attaches Referer only for trusted hosts and strips caller Referer on untrusted hosts', () async {
-      final adapter = _RecordingAdapter(
-        handler: (options) => ResponseBody.fromBytes(
-          Uint8List.fromList(<int>[1, 2, 3, 4]),
-          200,
-          headers: <String, List<String>>{
-            if (options.uri.path.endsWith('.jpg'))
-              'content-type': <String>['image/jpeg'],
-            'content-length': <String>['4'],
-          },
-        ),
-      );
-      final service = SctvDioImageFileService(
-        dio: createSctvImageDio(adapter: adapter),
-      );
+    test(
+      'attaches Referer only for trusted hosts and strips caller Referer on untrusted hosts',
+      () async {
+        final adapter = _RecordingAdapter(
+          handler: (options) => ResponseBody.fromBytes(
+            Uint8List.fromList(<int>[1, 2, 3, 4]),
+            200,
+            headers: <String, List<String>>{
+              if (options.uri.path.endsWith('.jpg'))
+                'content-type': <String>['image/jpeg'],
+              'content-length': <String>['4'],
+            },
+          ),
+        );
+        final service = SctvDioImageFileService(
+          dio: createSctvImageDio(adapter: adapter),
+        );
 
-      final trustedResponse = await service.get(
-        'https://fscgc.scgchc.com/poster.jpg',
-        headers: const <String, String>{'referer': 'https://spoof.example/'},
-      );
-      expect(trustedResponse.statusCode, 200);
-      expect(trustedResponse.contentLength, 4);
-      expect(trustedResponse.fileExtension, '.jpg');
-      expect(
-        adapter.requests.last.headers['Referer'],
-        sctvRefererOrigin,
-      );
-      expect(
-        adapter.requests.last.headers.keys
-            .where((k) => k.toLowerCase() == 'referer'),
-        hasLength(1),
-      );
+        final trustedResponse = await service.get(
+          'https://fscgc.scgchc.com/poster.jpg',
+          headers: const <String, String>{'referer': 'https://spoof.example/'},
+        );
+        expect(trustedResponse.statusCode, 200);
+        expect(trustedResponse.contentLength, 4);
+        expect(trustedResponse.fileExtension, '.jpg');
+        expect(adapter.requests.last.headers['Referer'], sctvRefererOrigin);
+        expect(
+          adapter.requests.last.headers.keys.where(
+            (k) => k.toLowerCase() == 'referer',
+          ),
+          hasLength(1),
+        );
 
-      final sctvTfResponse = await service.get(
-        'http://h264.sctv-tf.com/legacy.png',
-      );
-      expect(sctvTfResponse.fileExtension, '.png');
-      expect(
-        adapter.requests.last.headers['Referer'],
-        sctvRefererOrigin,
-      );
+        final sctvTfResponse = await service.get(
+          'http://h264.sctv-tf.com/legacy.png',
+        );
+        expect(sctvTfResponse.fileExtension, '.png');
+        expect(adapter.requests.last.headers['Referer'], sctvRefererOrigin);
 
-      await service.get(
-        'https://untrusted.example.com/poster.jpg',
-        headers: const <String, String>{'ReFeReR': 'https://spoof.example/'},
-      );
-      expect(
-        adapter.requests.last.headers.keys
-            .where((k) => k.toLowerCase() == 'referer'),
-        isEmpty,
-      );
-    });
+        await service.get(
+          'https://untrusted.example.com/poster.jpg',
+          headers: const <String, String>{'ReFeReR': 'https://spoof.example/'},
+        );
+        expect(
+          adapter.requests.last.headers.keys.where(
+            (k) => k.toLowerCase() == 'referer',
+          ),
+          isEmpty,
+        );
+      },
+    );
   });
 
   group('SctvPosterImage', () {
-    testWidgets('renders deterministic studio-gradient fallback for null and invalid URLs', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: SctvTheme.dark(),
-          home: const Scaffold(
-            body: Column(
-              children: <Widget>[
-                SizedBox(
-                  width: 160,
-                  height: 90,
-                  child: SctvPosterImage(
-                    imageUrl: null,
-                    fallbackSeed: 'prog-1',
-                    fallbackLabel: '四川新闻联播',
+    testWidgets(
+      'renders deterministic studio-gradient fallback for null and invalid URLs',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SctvTheme.dark(),
+            home: const Scaffold(
+              body: Column(
+                children: <Widget>[
+                  SizedBox(
+                    width: 160,
+                    height: 90,
+                    child: SctvPosterImage(
+                      imageUrl: null,
+                      fallbackSeed: 'prog-1',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-                SizedBox(
-                  width: 160,
-                  height: 90,
-                  child: SctvPosterImage(
-                    imageUrl: 'https://evil.example/cover.jpg',
-                    fallbackSeed: 'prog-1',
-                    fallbackLabel: '四川新闻联播',
+                  SizedBox(
+                    width: 160,
+                    height: 90,
+                    child: SctvPosterImage(
+                      imageUrl: 'https://evil.example/cover.jpg',
+                      fallbackSeed: 'prog-1',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      final fallbacks = find.byKey(const ValueKey<String>('sctv-poster-fallback'));
-      expect(fallbacks, findsNWidgets(2));
-      expect(find.text('四川新闻联播'), findsNWidgets(2));
+        final fallbacks = find.byKey(
+          const ValueKey<String>('sctv-poster-fallback'),
+        );
+        expect(fallbacks, findsNWidgets(2));
+        expect(find.text('四川新闻联播'), findsNWidgets(2));
 
-      final containers = tester
-          .widgetList<DecoratedBox>(
-            find.descendant(
-              of: fallbacks,
-              matching: find.byType(DecoratedBox),
-            ),
-          )
-          .toList();
-      final firstGradient =
-          (containers[0].decoration as BoxDecoration).gradient! as LinearGradient;
-      final secondGradient =
-          (containers[1].decoration as BoxDecoration).gradient! as LinearGradient;
-      expect(firstGradient.colors, equals(secondGradient.colors));
-    });
+        final containers = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: fallbacks,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .toList();
+        final firstGradient =
+            (containers[0].decoration as BoxDecoration).gradient!
+                as LinearGradient;
+        final secondGradient =
+            (containers[1].decoration as BoxDecoration).gradient!
+                as LinearGradient;
+        expect(firstGradient.colors, equals(secondGradient.colors));
+      },
+    );
 
-    testWidgets('fallback avoids vertical overflow on compact 16:9 thumbnails', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: SctvTheme.dark(),
-          home: const Scaffold(
-            body: Column(
-              children: <Widget>[
-                SizedBox(
-                  width: 80,
-                  height: 45,
-                  child: SctvPosterImage(
-                    imageUrl: null,
-                    fallbackSeed: 'compact-80',
-                    fallbackLabel: '四川新闻联播',
+    testWidgets(
+      'fallback avoids vertical overflow on compact 16:9 thumbnails',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SctvTheme.dark(),
+            home: const Scaffold(
+              body: Column(
+                children: <Widget>[
+                  SizedBox(
+                    width: 80,
+                    height: 45,
+                    child: SctvPosterImage(
+                      imageUrl: null,
+                      fallbackSeed: 'compact-80',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-                SizedBox(
-                  width: 96,
-                  height: 54,
-                  child: SctvPosterImage(
-                    imageUrl: null,
-                    fallbackSeed: 'compact-96',
-                    fallbackLabel: '四川新闻联播',
+                  SizedBox(
+                    width: 96,
+                    height: 54,
+                    child: SctvPosterImage(
+                      imageUrl: null,
+                      fallbackSeed: 'compact-96',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-                SizedBox(
-                  width: 112,
-                  height: 63,
-                  child: SctvPosterImage(
-                    imageUrl: null,
-                    fallbackSeed: 'compact-112',
-                    fallbackLabel: '四川新闻联播',
+                  SizedBox(
+                    width: 112,
+                    height: 63,
+                    child: SctvPosterImage(
+                      imageUrl: null,
+                      fallbackSeed: 'compact-112',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-                SizedBox(
-                  width: 160,
-                  height: 90,
-                  child: SctvPosterImage(
-                    imageUrl: null,
-                    fallbackSeed: 'regular-160',
-                    fallbackLabel: '四川新闻联播',
+                  SizedBox(
+                    width: 160,
+                    height: 90,
+                    child: SctvPosterImage(
+                      imageUrl: null,
+                      fallbackSeed: 'regular-160',
+                      fallbackLabel: '四川新闻联播',
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const ValueKey<String>('sctv-poster-fallback')),
-        findsNWidgets(4),
-      );
-      // Only the standard 160x90 poster renders the label; compact thumbnails
-      // display the icon cleanly without overflowing.
-      expect(find.text('四川新闻联播'), findsOneWidget);
-    });
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey<String>('sctv-poster-fallback')),
+          findsNWidgets(4),
+        );
+        // Only the standard 160x90 poster renders the label; compact thumbnails
+        // display the icon cleanly without overflowing.
+        expect(find.text('四川新闻联播'), findsOneWidget);
+      },
+    );
   });
 
   group('Shared widgets', () {
@@ -263,30 +268,33 @@ void main() {
       expect(fractionallySized.widthFactor, 1.0);
     });
 
-    test('SctvPosterImage.resolveMemCacheWidth scales by DPR and clamps bounds', () {
-      expect(
-        SctvPosterImage.resolveMemCacheWidth(
-          logicalWidth: 104,
-          devicePixelRatio: 3.0,
-        ),
-        312,
-      );
-      expect(
-        SctvPosterImage.resolveMemCacheWidth(
-          logicalWidth: 180,
-          devicePixelRatio: 3.0,
-          maxWidth: 480,
-        ),
-        480,
-      );
-      expect(
-        SctvPosterImage.resolveMemCacheWidth(
-          logicalWidth: 10,
-          devicePixelRatio: 1.0,
-        ),
-        64,
-      );
-    });
+    test(
+      'SctvPosterImage.resolveMemCacheWidth scales by DPR and clamps bounds',
+      () {
+        expect(
+          SctvPosterImage.resolveMemCacheWidth(
+            logicalWidth: 104,
+            devicePixelRatio: 3.0,
+          ),
+          312,
+        );
+        expect(
+          SctvPosterImage.resolveMemCacheWidth(
+            logicalWidth: 180,
+            devicePixelRatio: 3.0,
+            maxWidth: 480,
+          ),
+          480,
+        );
+        expect(
+          SctvPosterImage.resolveMemCacheWidth(
+            logicalWidth: 10,
+            devicePixelRatio: 1.0,
+          ),
+          64,
+        );
+      },
+    );
 
     testWidgets(
       'ShimmerSkeleton shares a single global ticker and stops when TickerMode is disabled or unmounted',

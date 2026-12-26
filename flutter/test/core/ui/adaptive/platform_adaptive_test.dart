@@ -56,7 +56,10 @@ void main() {
       expect(copied.subtleSurface, a.subtleSurface);
 
       final lerped = a.lerp(b, 0.5);
-      expect(lerped.subtleSurface, Color.lerp(a.subtleSurface, b.subtleSurface, 0.5));
+      expect(
+        lerped.subtleSurface,
+        Color.lerp(a.subtleSurface, b.subtleSurface, 0.5),
+      );
       expect(a.lerp(null, 0.5), a);
     });
 
@@ -72,118 +75,121 @@ void main() {
   });
 
   group('Platform detection & adaptive dialogs', () {
-    testWidgets('showAdaptiveConfirmDialog renders CupertinoAlertDialog on iOS', (
-      tester,
-    ) async {
-      bool? confirmed;
+    testWidgets(
+      'showAdaptiveConfirmDialog renders CupertinoAlertDialog on iOS',
+      (tester) async {
+        bool? confirmed;
 
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.iOS,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () async {
-                confirmed = await showAdaptiveConfirmDialog(
-                  context,
-                  title: '清空收藏',
-                  message: '确认清空所有收藏视频？',
-                  confirmLabel: '清空',
-                  destructive: true,
-                );
-              },
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(CupertinoAlertDialog), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
-
-      await tester.tap(find.text('清空'));
-      await tester.pumpAndSettle();
-
-      expect(confirmed, isTrue);
-    });
-
-    testWidgets('showAdaptiveConfirmDialog renders Material AlertDialog on Android', (
-      tester,
-    ) async {
-      bool? confirmed;
-
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.android,
-          brightness: Brightness.dark,
-          child: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () async {
-                confirmed = await showAdaptiveConfirmDialog(
-                  context,
-                  title: '删除下载',
-                  message: '确认删除该任务？',
-                  confirmLabel: '删除',
-                  destructive: true,
-                );
-              },
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.byType(CupertinoAlertDialog), findsNothing);
-
-      await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
-
-      expect(confirmed, isFalse);
-    });
-
-    testWidgets('showAdaptiveModalSheet renders title and body on iOS and Android', (
-      tester,
-    ) async {
-      for (final platform in <TargetPlatform>[
-        TargetPlatform.iOS,
-        TargetPlatform.android,
-      ]) {
         await tester.pumpWidget(
           _wrapWithPlatform(
-            platform: platform,
+            platform: TargetPlatform.iOS,
             brightness: Brightness.light,
             child: Builder(
               builder: (context) => ElevatedButton(
-                onPressed: () {
-                  showAdaptiveModalSheet<void>(
+                onPressed: () async {
+                  confirmed = await showAdaptiveConfirmDialog(
                     context,
-                    title: '播放设置',
-                    builder: (_) => const Text('Sheet Body'),
+                    title: '清空收藏',
+                    message: '确认清空所有收藏视频？',
+                    confirmLabel: '清空',
+                    destructive: true,
                   );
                 },
-                child: const Text('Show Sheet'),
+                child: const Text('Open'),
               ),
             ),
           ),
         );
 
-        await tester.tap(find.text('Show Sheet'));
+        await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        expect(find.text('播放设置'), findsOneWidget);
-        expect(find.text('Sheet Body'), findsOneWidget);
+        expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
 
-        await tester.tapAt(const Offset(10, 10));
+        await tester.tap(find.text('清空'));
         await tester.pumpAndSettle();
-      }
-    });
+
+        expect(confirmed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'showAdaptiveConfirmDialog renders Material AlertDialog on Android',
+      (tester) async {
+        bool? confirmed;
+
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.dark,
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  confirmed = await showAdaptiveConfirmDialog(
+                    context,
+                    title: '删除下载',
+                    message: '确认删除该任务？',
+                    confirmLabel: '删除',
+                    destructive: true,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(CupertinoAlertDialog), findsNothing);
+
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+
+        expect(confirmed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'showAdaptiveModalSheet renders title and body on iOS and Android',
+      (tester) async {
+        for (final platform in <TargetPlatform>[
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        ]) {
+          await tester.pumpWidget(
+            _wrapWithPlatform(
+              platform: platform,
+              brightness: Brightness.light,
+              child: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () async {
+                    await showAdaptiveModalSheet<void>(
+                      context,
+                      title: '播放设置',
+                      builder: (_) => const Text('Sheet Body'),
+                    );
+                  },
+                  child: const Text('Show Sheet'),
+                ),
+              ),
+            ),
+          );
+
+          await tester.tap(find.text('Show Sheet'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('播放设置'), findsOneWidget);
+          expect(find.text('Sheet Body'), findsOneWidget);
+
+          await tester.tapAt(const Offset(10, 10));
+          await tester.pumpAndSettle();
+        }
+      },
+    );
 
     testWidgets('showAdaptiveModalSheet respects keyboard inset on Android', (
       tester,
@@ -192,16 +198,16 @@ void main() {
         MaterialApp(
           theme: SctvTheme.light().copyWith(platform: TargetPlatform.android),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              viewInsets: const EdgeInsets.only(bottom: 300),
-            ),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(viewInsets: const EdgeInsets.only(bottom: 300)),
             child: child!,
           ),
           home: Scaffold(
             body: Builder(
               builder: (context) => ElevatedButton(
-                onPressed: () {
-                  showAdaptiveModalSheet<void>(
+                onPressed: () async {
+                  await showAdaptiveModalSheet<void>(
                     context,
                     title: '搜索',
                     builder: (_) => const SizedBox(
@@ -226,83 +232,85 @@ void main() {
       expect(sheetBottom, lessThanOrEqualTo(300));
     });
 
-    testWidgets('showAdaptiveModalSheet caps tall content below status bar on iOS', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: const EdgeInsets.only(top: 59, bottom: 34),
+    testWidgets(
+      'showAdaptiveModalSheet caps tall content below status bar on iOS',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(padding: const EdgeInsets.only(top: 59, bottom: 34)),
+              child: child!,
             ),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () {
-                  showAdaptiveModalSheet<void>(
-                    context,
-                    title: '历史日历',
-                    builder: (_) => const SingleChildScrollView(
-                      child: SizedBox(height: 2000),
-                    ),
-                  );
-                },
-                child: const Text('Open iOS Sheet'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () async {
+                    await showAdaptiveModalSheet<void>(
+                      context,
+                      title: '历史日历',
+                      builder: (_) => const SingleChildScrollView(
+                        child: SizedBox(height: 2000),
+                      ),
+                    );
+                  },
+                  child: const Text('Open iOS Sheet'),
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('Open iOS Sheet'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Open iOS Sheet'));
+        await tester.pumpAndSettle();
 
-      final sheetRect = tester.getRect(
-        find.byKey(const ValueKey<String>('adaptive-sheet-surface')),
-      );
-      expect(sheetRect.top, greaterThanOrEqualTo(59));
-      expect(sheetRect.height, lessThanOrEqualTo(600 * 0.9));
-    });
+        final sheetRect = tester.getRect(
+          find.byKey(const ValueKey<String>('adaptive-sheet-surface')),
+        );
+        expect(sheetRect.top, greaterThanOrEqualTo(59));
+        expect(sheetRect.height, lessThanOrEqualTo(600 * 0.9));
+      },
+    );
   });
 
   group('Adaptive scroll physics & refresh', () {
-    testWidgets('adaptiveScrollPhysics returns Bouncing on iOS and Clamping on Android', (
-      tester,
-    ) async {
-      ScrollPhysics? iosPhysics;
-      ScrollPhysics? androidPhysics;
+    testWidgets(
+      'adaptiveScrollPhysics returns Bouncing on iOS and Clamping on Android',
+      (tester) async {
+        ScrollPhysics? iosPhysics;
+        ScrollPhysics? androidPhysics;
 
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.iOS,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) {
-              iosPhysics = adaptiveScrollPhysics(context);
-              return const SizedBox.shrink();
-            },
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.iOS,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) {
+                iosPhysics = adaptiveScrollPhysics(context);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
-      expect(iosPhysics, isA<BouncingScrollPhysics>());
+        );
+        expect(iosPhysics, isA<BouncingScrollPhysics>());
 
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.android,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) {
-              androidPhysics = adaptiveScrollPhysics(context);
-              return const SizedBox.shrink();
-            },
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) {
+                androidPhysics = adaptiveScrollPhysics(context);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
-      expect(androidPhysics, isA<ClampingScrollPhysics>());
-    });
+        );
+        expect(androidPhysics, isA<ClampingScrollPhysics>());
+      },
+    );
 
     testWidgets('AdaptiveRefreshScrollView chooses platform refresh control', (
       tester,
@@ -313,9 +321,7 @@ void main() {
           brightness: Brightness.light,
           child: AdaptiveRefreshScrollView(
             onRefresh: () async {},
-            slivers: const <Widget>[
-              SliverToBoxAdapter(child: Text('Item')),
-            ],
+            slivers: const <Widget>[SliverToBoxAdapter(child: Text('Item'))],
           ),
         ),
       );
@@ -331,9 +337,7 @@ void main() {
           brightness: Brightness.light,
           child: AdaptiveRefreshScrollView(
             onRefresh: () async {},
-            slivers: const <Widget>[
-              SliverToBoxAdapter(child: Text('Item')),
-            ],
+            slivers: const <Widget>[SliverToBoxAdapter(child: Text('Item'))],
           ),
         ),
       );
@@ -341,33 +345,34 @@ void main() {
       expect(find.byType(CupertinoSliverRefreshControl), findsNothing);
     });
 
-    testWidgets('AdaptiveRefreshScrollView triggers refresh on a short Android list', (
-      tester,
-    ) async {
-      var refreshed = false;
+    testWidgets(
+      'AdaptiveRefreshScrollView triggers refresh on a short Android list',
+      (tester) async {
+        var refreshed = false;
 
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.android,
-          brightness: Brightness.light,
-          child: AdaptiveRefreshScrollView(
-            onRefresh: () async {
-              refreshed = true;
-            },
-            slivers: const <Widget>[
-              SliverToBoxAdapter(
-                child: SizedBox(height: 48, child: Text('Short Item')),
-              ),
-            ],
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: AdaptiveRefreshScrollView(
+              onRefresh: () async {
+                refreshed = true;
+              },
+              slivers: const <Widget>[
+                SliverToBoxAdapter(
+                  child: SizedBox(height: 48, child: Text('Short Item')),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+        );
 
-      await tester.fling(find.text('Short Item'), const Offset(0, 300), 1000);
-      await tester.pumpAndSettle();
+        await tester.fling(find.text('Short Item'), const Offset(0, 300), 1000);
+        await tester.pumpAndSettle();
 
-      expect(refreshed, isTrue);
-    });
+        expect(refreshed, isTrue);
+      },
+    );
   });
 
   group('AdaptivePressCard, AdaptiveSwitch, buildAdaptivePage & feedback', () {
@@ -421,169 +426,274 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets('buildAdaptivePage returns CupertinoPage on iOS and MaterialPage on Android', (
+    testWidgets(
+      'buildAdaptivePage returns CupertinoPage on iOS and MaterialPage on Android',
+      (tester) async {
+        Page<void>? iosPage;
+        Page<void>? androidPage;
+
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.iOS,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) {
+                iosPage = buildAdaptivePage<void>(
+                  context: context,
+                  key: const ValueKey<String>('watch'),
+                  child: const SizedBox.shrink(),
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(iosPage, isA<CupertinoPage<void>>());
+
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) {
+                androidPage = buildAdaptivePage<void>(
+                  context: context,
+                  key: const ValueKey<String>('watch'),
+                  child: const SizedBox.shrink(),
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(androidPage, isA<MaterialPage<void>>());
+      },
+    );
+
+    testWidgets(
+      'AdaptiveSegmentedControl renders Cupertino on iOS and Material on Android',
+      (tester) async {
+        var selected = 'a';
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.iOS,
+            brightness: Brightness.light,
+            child: StatefulBuilder(
+              builder: (context, setState) => AdaptiveSegmentedControl<String>(
+                selected: selected,
+                segments: const <String, String>{'a': '进行中', 'b': '已完成'},
+                onChanged: (next) => setState(() => selected = next),
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byType(CupertinoSlidingSegmentedControl<String>),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('已完成'));
+        await tester.pumpAndSettle();
+        expect(selected, 'b');
+
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: StatefulBuilder(
+              builder: (context, setState) => AdaptiveSegmentedControl<String>(
+                selected: selected,
+                segments: const <String, String>{'a': '进行中', 'b': '已完成'},
+                onChanged: (next) => setState(() => selected = next),
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(SegmentedButton<String>), findsOneWidget);
+        await tester.tap(find.text('进行中'));
+        await tester.pumpAndSettle();
+        expect(selected, 'a');
+      },
+    );
+
+    testWidgets(
+      'showAdaptiveConfirmDialogWithToggle returns toggle state on confirm',
+      (tester) async {
+        ({bool confirmed, bool toggleValue})? result;
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  result = await showAdaptiveConfirmDialogWithToggle(
+                    context,
+                    title: '删除视频',
+                    message: '确认删除？',
+                    toggleLabel: '同时删除本地文件',
+                    confirmLabel: '删除',
+                    destructive: true,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('同时删除本地文件'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('删除'));
+        await tester.pumpAndSettle();
+
+        expect(result, (confirmed: true, toggleValue: true));
+      },
+    );
+
+    testWidgets('AdaptiveTopBar and MediaEntryTile render cleanly', (
       tester,
     ) async {
-      Page<void>? iosPage;
-      Page<void>? androidPage;
-
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.iOS,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) {
-              iosPage = buildAdaptivePage<void>(
-                context: context,
-                key: const ValueKey<String>('watch'),
-                child: const SizedBox.shrink(),
-              );
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
-      expect(iosPage, isA<CupertinoPage<void>>());
-
+      var backTapped = false;
+      var cardTapped = false;
       await tester.pumpWidget(
         _wrapWithPlatform(
           platform: TargetPlatform.android,
           brightness: Brightness.light,
-          child: Builder(
-            builder: (context) {
-              androidPage = buildAdaptivePage<void>(
-                context: context,
-                key: const ValueKey<String>('watch'),
-                child: const SizedBox.shrink(),
-              );
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
-      expect(androidPage, isA<MaterialPage<void>>());
-    });
-
-    testWidgets('AdaptiveSwitch toggles value across platforms', (tester) async {
-      var value = false;
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.iOS,
-          brightness: Brightness.light,
-          child: StatefulBuilder(
-            builder: (context, setState) => AdaptiveSwitch(
-              value: value,
-              onChanged: (next) => setState(() => value = next),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      expect(value, isTrue);
-    });
-
-    testWidgets('showAdaptiveFeedback shows SnackBar on Android and overlay pill on iOS', (
-      tester,
-    ) async {
-      var undoneAndroid = false;
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.android,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => showAdaptiveFeedback(
-                context,
-                message: '已取消收藏',
-                actionLabel: '撤销',
-                onAction: () => undoneAndroid = true,
-              ),
-              child: const Text('Trigger'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Trigger'));
-      await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsOneWidget);
-      await tester.tap(find.text('撤销'));
-      await tester.pumpAndSettle();
-      expect(undoneAndroid, isTrue);
-
-      var undoneIos = false;
-      await tester.pumpWidget(
-        _wrapWithPlatform(
-          platform: TargetPlatform.iOS,
-          brightness: Brightness.light,
-          child: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => showAdaptiveFeedback(
-                context,
-                message: '已取消收藏',
-                actionLabel: '撤销',
-                onAction: () => undoneIos = true,
-              ),
-              child: const Text('Trigger'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Trigger'));
-      await tester.pump();
-      expect(find.byType(SnackBar), findsNothing);
-      expect(find.text('已取消收藏'), findsOneWidget);
-      await tester.tap(find.text('撤销'));
-      await tester.pumpAndSettle();
-      expect(undoneIos, isTrue);
-    });
-
-    testWidgets('showAdaptiveFeedback clears caller bottom padding (e.g. frosted CupertinoTabBar) on iOS', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
-          builder: (context, child) => MediaQuery(
-            // Simulate root overlay seeing only the 34px home indicator.
-            data: MediaQuery.of(context).copyWith(
-              padding: const EdgeInsets.only(bottom: 34),
-            ),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Builder(
-              builder: (outerContext) => MediaQuery(
-                // Simulate AdaptiveAppShell(extendBody: true) exposing 84px tab bar + safe area.
-                data: MediaQuery.of(outerContext).copyWith(
-                  padding: const EdgeInsets.only(bottom: 84),
+          child: Column(
+            children: <Widget>[
+              AdaptiveTopBar(
+                title: '观看历史',
+                showBackButton: true,
+                onBack: () => backTapped = true,
+                trailing: AdaptiveTextActionButton(
+                  label: '清空',
+                  destructive: true,
+                  onPressed: () {},
                 ),
-                child: Builder(
-                  builder: (tabContext) => ElevatedButton(
-                    onPressed: () => showAdaptiveFeedback(
-                      tabContext,
-                      message: '已加入收藏',
-                      bottomOffset: 8,
+              ),
+              MediaEntryTile(
+                title: '四川新闻联播晚间版',
+                subtitle: '四川新闻联播 · 2026-12-25',
+                progressFraction: 0.96,
+                statusLabel: '已看完',
+                statusHighlighted: true,
+                onTap: () => cardTapped = true,
+              ),
+            ],
+          ),
+        ),
+      );
+
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.tap(find.text('四川新闻联播晚间版'));
+      expect(backTapped, isTrue);
+      expect(cardTapped, isTrue);
+    });
+
+    testWidgets(
+      'showAdaptiveFeedback shows SnackBar on Android and overlay pill on iOS',
+      (tester) async {
+        var undoneAndroid = false;
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.android,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showAdaptiveFeedback(
+                  context,
+                  message: '已取消收藏',
+                  actionLabel: '撤销',
+                  onAction: () => undoneAndroid = true,
+                ),
+                child: const Text('Trigger'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Trigger'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsOneWidget);
+        await tester.tap(find.text('撤销'));
+        await tester.pumpAndSettle();
+        expect(undoneAndroid, isTrue);
+
+        var undoneIos = false;
+        await tester.pumpWidget(
+          _wrapWithPlatform(
+            platform: TargetPlatform.iOS,
+            brightness: Brightness.light,
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showAdaptiveFeedback(
+                  context,
+                  message: '已取消收藏',
+                  actionLabel: '撤销',
+                  onAction: () => undoneIos = true,
+                ),
+                child: const Text('Trigger'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Trigger'));
+        await tester.pump();
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.text('已取消收藏'), findsOneWidget);
+        await tester.tap(find.text('撤销'));
+        await tester.pumpAndSettle();
+        expect(undoneIos, isTrue);
+      },
+    );
+
+    testWidgets(
+      'showAdaptiveFeedback clears caller bottom padding (e.g. frosted CupertinoTabBar) on iOS',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SctvTheme.light().copyWith(platform: TargetPlatform.iOS),
+            builder: (context, child) => MediaQuery(
+              // Simulate root overlay seeing only the 34px home indicator.
+              data: MediaQuery.of(
+                context,
+              ).copyWith(padding: const EdgeInsets.only(bottom: 34)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (outerContext) => MediaQuery(
+                  // Simulate AdaptiveAppShell(extendBody: true) exposing 84px tab bar + safe area.
+                  data: MediaQuery.of(
+                    outerContext,
+                  ).copyWith(padding: const EdgeInsets.only(bottom: 84)),
+                  child: Builder(
+                    builder: (tabContext) => ElevatedButton(
+                      onPressed: () => showAdaptiveFeedback(
+                        tabContext,
+                        message: '已加入收藏',
+                        bottomOffset: 8,
+                      ),
+                      child: const Text('Tab Trigger'),
                     ),
-                    child: const Text('Tab Trigger'),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('Tab Trigger'));
-      await tester.pump();
+        await tester.tap(find.text('Tab Trigger'));
+        await tester.pump();
 
-      final bannerRect = tester.getRect(find.text('已加入收藏'));
-      // Default test surface height is 600: bottom clearance must exceed
-      // 84 (tab bar + safe area) + 8 (extra bottomOffset) + 16 (margin) = 108.
-      expect(600 - bannerRect.bottom, greaterThanOrEqualTo(108));
-    });
+        final bannerRect = tester.getRect(find.text('已加入收藏'));
+        // Default test surface height is 600: bottom clearance must exceed
+        // 84 (tab bar + safe area) + 8 (extra bottomOffset) + 16 (margin) = 108.
+        expect(600 - bannerRect.bottom, greaterThanOrEqualTo(108));
+      },
+    );
   });
 }
