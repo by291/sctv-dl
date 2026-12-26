@@ -74,14 +74,15 @@ class WatchActionBar extends StatelessWidget {
             key: const ValueKey<String>('watch-action-bookmark'),
             icon: isSaved
                 ? (isCupertino
-                    ? CupertinoIcons.bookmark_fill
-                    : Icons.bookmark_rounded)
+                      ? CupertinoIcons.bookmark_fill
+                      : Icons.bookmark_rounded)
                 : (isCupertino
-                    ? CupertinoIcons.bookmark
-                    : Icons.bookmark_border_rounded),
+                      ? CupertinoIcons.bookmark
+                      : Icons.bookmark_border_rounded),
             label: isSaved ? '已收藏' : '收藏',
-            foregroundColor:
-                isSaved ? colorScheme.primary : colorScheme.onSurface,
+            foregroundColor: isSaved
+                ? colorScheme.primary
+                : colorScheme.onSurface,
             backgroundColor: isSaved
                 ? colorScheme.primaryContainer.withValues(alpha: 0.65)
                 : extraColors.subtleSurface,
@@ -97,7 +98,7 @@ class WatchActionBar extends StatelessWidget {
               label: '分享',
               foregroundColor: colorScheme.onSurface,
               backgroundColor: extraColors.subtleSurface,
-              onTap: () => onShareTap(_resolveShareOrigin(shareContext)),
+              onTap: () => onShareTap(resolveShareOrigin(shareContext)),
             ),
           ),
         ),
@@ -137,8 +138,9 @@ class WatchActionBar extends StatelessWidget {
         final fraction = hasTotal
             ? (task.downloadedBytes / task.totalBytes).clamp(0.0, 1.0)
             : null;
-        final percentLabel =
-            fraction != null ? '下载中 ${(fraction * 100).round()}%' : '下载中';
+        final percentLabel = fraction != null
+            ? '下载中 ${(fraction * 100).round()}%'
+            : '下载中';
         return _DownloadPresentation(
           icon: Icons.downloading_rounded,
           label: percentLabel,
@@ -172,17 +174,6 @@ class WatchActionBar extends StatelessWidget {
         );
     }
   }
-}
-
-Rect? _resolveShareOrigin(BuildContext context) {
-  final renderObject = context.findRenderObject();
-  if (renderObject is! RenderBox ||
-      !renderObject.attached ||
-      !renderObject.hasSize ||
-      renderObject.size.isEmpty) {
-    return null;
-  }
-  return renderObject.localToGlobal(Offset.zero) & renderObject.size;
 }
 
 final class _DownloadPresentation {

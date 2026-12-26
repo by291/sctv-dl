@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
 
-import '../watch_controller.dart';
 import 'expandable_watch_title.dart';
 
 /// Clip metadata card and quiet `在线查看该节目 ›` link shown in Offline Watch Mode.
@@ -21,7 +20,7 @@ class OfflineClipMetadataSection extends StatelessWidget {
   /// Active completed download task playing offline.
   final DownloadTaskRecord task;
 
-  /// Whether the clip title is expanded beyond 2 lines.
+  /// Whether the clip title is expanded beyond 1 line.
   final bool isExpanded;
 
   /// Toggles title expansion.
@@ -41,8 +40,10 @@ class OfflineClipMetadataSection extends StatelessWidget {
     final extraColors = SctvExtraColors.of(context);
     final isCupertino = isCupertinoPlatform(context);
 
-    final sizeBytes = task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes;
-    final sizeLabel = formatDownloadBytes(sizeBytes);
+    final sizeBytes = task.totalBytes > 0
+        ? task.totalBytes
+        : task.downloadedBytes;
+    final sizeLabel = formatBytes(sizeBytes, unknownLabel: '未知大小');
     final metaLine = <String>[
       if (task.programmeName.trim().isNotEmpty) task.programmeName.trim(),
       if (task.broadcastDate != null && task.broadcastDate!.trim().isNotEmpty)
@@ -111,7 +112,7 @@ class OfflineClipMetadataSection extends StatelessWidget {
                 key: const ValueKey<String>('watch-action-share'),
                 color: extraColors.subtleSurface,
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => onShare(_resolveShareOrigin(shareContext)),
+                onTap: () => onShare(resolveShareOrigin(shareContext)),
                 semanticLabel: '分享',
                 child: SizedBox(
                   height: 40,
@@ -191,8 +192,6 @@ class OfflineQueueListSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
 
     return SliverMainAxisGroup(
@@ -201,23 +200,7 @@ class OfflineQueueListSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Text(
-                    '已下载视频',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${queue.length} 条',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+              SctvSectionHeader(title: '已下载视频', count: queue.length),
               const SizedBox(height: 8),
             ],
           ),
@@ -255,12 +238,14 @@ class _OfflineQueueRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final sizeBytes = task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes;
+    final sizeBytes = task.totalBytes > 0
+        ? task.totalBytes
+        : task.downloadedBytes;
     final subtitle = <String>[
       if (task.programmeName.trim().isNotEmpty) task.programmeName.trim(),
       if (task.broadcastDate != null && task.broadcastDate!.trim().isNotEmpty)
         task.broadcastDate!.trim(),
-      formatDownloadBytes(sizeBytes),
+      formatBytes(sizeBytes, unknownLabel: '未知大小'),
     ].join(' · ');
 
     return AdaptivePressCard(
@@ -328,8 +313,9 @@ class _OfflineQueueRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w500,
-                    color:
-                        isPlaying ? colorScheme.primary : colorScheme.onSurface,
+                    color: isPlaying
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
                     height: 1.3,
                   ),
                 ),
@@ -421,15 +407,4 @@ class OfflineWatchBody extends StatelessWidget {
       ],
     );
   }
-}
-
-Rect? _resolveShareOrigin(BuildContext context) {
-  final renderObject = context.findRenderObject();
-  if (renderObject is! RenderBox ||
-      !renderObject.attached ||
-      !renderObject.hasSize ||
-      renderObject.size.isEmpty) {
-    return null;
-  }
-  return renderObject.localToGlobal(Offset.zero) & renderObject.size;
 }

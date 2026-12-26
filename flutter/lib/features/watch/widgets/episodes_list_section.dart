@@ -1,4 +1,5 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,50 +67,6 @@ class EpisodesListSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isCupertino = isCupertinoPlatform(context);
-
-    Widget buildCompactActionButton({
-      required String label,
-      required VoidCallback? onPressed,
-    }) {
-      if (isCupertino) {
-        return CupertinoButton(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          minimumSize: const Size(36, 36),
-          onPressed: onPressed,
-          child: Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: onPressed != null
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        );
-      }
-      return TextButton(
-        style: TextButton.styleFrom(
-          foregroundColor: colorScheme.primary,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          minimumSize: const Size(40, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        onPressed: onPressed,
-        child: Text(
-          label,
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: onPressed != null
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-    }
-
     return SliverMainAxisGroup(
       key: const ValueKey<String>('watch-episodes-section'),
       slivers: <Widget>[
@@ -125,16 +82,13 @@ class EpisodesListSection extends StatelessWidget {
                     ? contents.length
                     : null,
                 trailing: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  switchInCurve: Curves.easeOutCubic,
+                  duration: SctvMotion.normal,
+                  switchInCurve: SctvMotion.standardCurve,
                   switchOutCurve: Curves.easeInCubic,
                   layoutBuilder: (currentChild, previousChildren) {
                     return Stack(
                       alignment: Alignment.centerRight,
-                      children: <Widget>[
-                        ...previousChildren,
-                        ?currentChild,
-                      ],
+                      children: <Widget>[...previousChildren, ?currentChild],
                     );
                   },
                   child: isBatchSelecting
@@ -142,31 +96,30 @@ class EpisodesListSection extends StatelessWidget {
                           key: const ValueKey<String>('episodes-header-batch'),
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            buildCompactActionButton(
+                            AdaptiveTextActionButton(
                               label: allPlayableSelected ? '取消全选' : '全选',
-                              onPressed:
-                                  hasPlayableItems ? onToggleSelectAll : null,
+                              onPressed: hasPlayableItems
+                                  ? onToggleSelectAll
+                                  : null,
                             ),
-                            buildCompactActionButton(
+                            AdaptiveTextActionButton(
                               label: '取消',
                               onPressed: onExitBatchSelect,
                             ),
                           ],
                         )
                       : hasPlayableItems
-                          ? KeyedSubtree(
-                              key: const ValueKey<String>(
-                                'episodes-header-normal',
-                              ),
-                              child: buildCompactActionButton(
-                                label: '批量下载',
-                                onPressed: onEnterBatchSelect,
-                              ),
-                            )
-                          : const SizedBox(
-                              key: ValueKey<String>('episodes-header-empty'),
-                              height: 36,
-                            ),
+                      ? KeyedSubtree(
+                          key: const ValueKey<String>('episodes-header-normal'),
+                          child: AdaptiveTextActionButton(
+                            label: '批量下载',
+                            onPressed: onEnterBatchSelect,
+                          ),
+                        )
+                      : const SizedBox(
+                          key: ValueKey<String>('episodes-header-empty'),
+                          height: 36,
+                        ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -200,7 +153,7 @@ class EpisodesListSection extends StatelessWidget {
                 onTap: () => onTapEpisode(index),
                 onLongPress: content.playable
                     ? () {
-                        HapticFeedback.mediumImpact();
+                        unawaited(HapticFeedback.mediumImpact());
                         onLongPressPlayable(content.id);
                       }
                     : null,
@@ -236,24 +189,26 @@ class _EpisodeRow extends ConsumerWidget {
     // so 5s watch-history writes and active download ticks only rebuild the
     // single affected episode row.
     final history = ref.watch(watchHistoryForContentProvider(content.id));
-    final downloadTask =
-        ref.watch(watchDownloadTaskForContentProvider(content.id));
+    final downloadTask = ref.watch(
+      watchDownloadTaskForContentProvider(content.id),
+    );
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final timestamp = content.pubTime?.trim().isNotEmpty == true
-        ? content.pubTime!.trim()
-        : formatEpisodeTimestamp(content.pubTime);
+    final extraColors = SctvExtraColors.of(context);
+    final timestamp = formatEpisodeTimestamp(content.pubTime);
     final progress = (history != null && history.durationMs > 0)
-        ? (history.positionMs / history.durationMs).clamp(0.0, 1.0)
+        ? computeWatchProgressFraction(
+            positionMs: history.positionMs,
+            durationMs: history.durationMs,
+          )
         : null;
 
     final cardColor = isBatchSelecting && isSelected
         ? colorScheme.primaryContainer.withValues(alpha: 0.55)
         : isPlaying
-            ? colorScheme.primaryContainer.withValues(alpha: 0.35)
-            : colorScheme.surfaceContainerLow;
+        ? colorScheme.primaryContainer.withValues(alpha: 0.35)
+        : colorScheme.surfaceContainerLow;
 
     final rowContent = Opacity(
       opacity: content.playable ? 1.0 : 0.52,
@@ -268,26 +223,26 @@ class _EpisodeRow extends ConsumerWidget {
               child: SizedBox(
                 width: 28,
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 140),
+                  duration: SctvMotion.fast,
                   child: Icon(
                     key: ValueKey<String>(
                       !content.playable
                           ? 'disabled'
                           : isSelected
-                              ? 'selected'
-                              : 'unselected',
+                          ? 'selected'
+                          : 'unselected',
                     ),
                     !content.playable
                         ? Icons.remove_circle_outline_rounded
                         : isSelected
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked_rounded,
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
                     size: 20,
                     color: !content.playable
                         ? colorScheme.onSurfaceVariant.withValues(alpha: 0.45)
                         : isSelected
-                            ? colorScheme.primary
-                            : colorScheme.onSurfaceVariant,
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -309,10 +264,7 @@ class _EpisodeRow extends ConsumerWidget {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: ProgressOverlayBar(
-                        progress: progress,
-                        height: 3,
-                      ),
+                      child: ProgressOverlayBar(progress: progress, height: 3),
                     ),
                 ],
               ),
@@ -329,8 +281,9 @@ class _EpisodeRow extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: isPlaying ? FontWeight.w600 : FontWeight.w500,
-                    color:
-                        isPlaying ? colorScheme.primary : colorScheme.onSurface,
+                    color: isPlaying
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
                     height: 1.32,
                   ),
                 ),
@@ -340,7 +293,7 @@ class _EpisodeRow extends ConsumerWidget {
                   children: _buildMetaRowChildren(
                     theme: theme,
                     colorScheme: colorScheme,
-                    isDark: isDark,
+                    extraColors: extraColors,
                     timestamp: timestamp,
                     downloadTask: downloadTask,
                   ),
@@ -365,8 +318,8 @@ class _EpisodeRow extends ConsumerWidget {
 
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: cardColor),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+      duration: SctvMotion.fast,
+      curve: SctvMotion.standardCurve,
       builder: (context, animatedColor, child) {
         return AdaptivePressCard(
           borderRadius: BorderRadius.circular(12),
@@ -384,7 +337,7 @@ class _EpisodeRow extends ConsumerWidget {
   List<Widget> _buildMetaRowChildren({
     required ThemeData theme,
     required ColorScheme colorScheme,
-    required bool isDark,
+    required SctvExtraColors extraColors,
     required String timestamp,
     required DownloadTaskRecord? downloadTask,
   }) {
@@ -398,64 +351,68 @@ class _EpisodeRow extends ConsumerWidget {
 
     if (isPlaying) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: '播放中',
           icon: Icons.graphic_eq_rounded,
-          tint: colorScheme.primary,
-          background: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.primary,
+          backgroundColor: colorScheme.primaryContainer,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     }
+
     if (!content.playable) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: '暂无视频',
           icon: Icons.block_rounded,
-          tint: colorScheme.onSurfaceVariant,
-          background: colorScheme.surfaceContainerHigh,
+          foregroundColor: colorScheme.onSurfaceVariant,
+          backgroundColor: colorScheme.surfaceContainerHigh,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     } else if (downloadTask?.status == DownloadStatus.completed) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: '已下载',
           icon: Icons.check_circle_rounded,
-          tint: isDark ? const Color(0xFF34D399) : const Color(0xFF16A34A),
-          background: isDark
-              ? const Color(0x2934D399)
-              : const Color(0x1F16A34A),
+          foregroundColor: extraColors.statusSuccess,
+          backgroundColor: extraColors.statusSuccess.withValues(alpha: 0.14),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     } else if (downloadTask?.status == DownloadStatus.downloading) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: _downloadingLabel(downloadTask!),
           icon: Icons.downloading_rounded,
-          tint: colorScheme.tertiary,
-          background: colorScheme.tertiaryContainer,
+          foregroundColor: colorScheme.tertiary,
+          backgroundColor: colorScheme.tertiaryContainer,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     } else if (downloadTask?.status == DownloadStatus.queued) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: '等待中',
           icon: Icons.schedule_rounded,
-          tint: colorScheme.tertiary,
-          background: colorScheme.tertiaryContainer,
+          foregroundColor: colorScheme.tertiary,
+          backgroundColor: colorScheme.tertiaryContainer,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     } else if (downloadTask?.status == DownloadStatus.paused) {
       addItem(
-        _EpisodeStatusChip(
+        StatusPill(
           label: '已暂停',
           icon: Icons.pause_circle_outline_rounded,
-          tint: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
-          background: isDark
-              ? const Color(0x29FBBF24)
-              : const Color(0x21D97706),
+          foregroundColor: extraColors.statusWarning,
+          backgroundColor: extraColors.statusWarning.withValues(alpha: 0.14),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       );
     }
+
     if (timestamp.isNotEmpty) {
       addItem(
         Flexible(
@@ -466,9 +423,7 @@ class _EpisodeRow extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
-              fontFeatures: const <FontFeature>[
-                FontFeature.tabularFigures(),
-              ],
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -481,57 +436,10 @@ class _EpisodeRow extends ConsumerWidget {
     if (task.totalBytes <= 0) {
       return '下载中';
     }
-    final pct = ((task.downloadedBytes / task.totalBytes) * 100)
-        .round()
-        .clamp(0, 100);
-    return '下载中 $pct%';
-  }
-}
-
-class _EpisodeStatusChip extends StatelessWidget {
-  const _EpisodeStatusChip({
-    required this.label,
-    required this.icon,
-    required this.tint,
-    required this.background,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color tint;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 12, color: tint),
-            const SizedBox(width: 3),
-            Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: tint,
-                fontFeatures: const <FontFeature>[
-                  FontFeature.tabularFigures(),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    final pct = ((task.downloadedBytes / task.totalBytes) * 100).round().clamp(
+      0,
+      100,
     );
+    return '下载中 $pct%';
   }
 }

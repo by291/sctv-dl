@@ -1,326 +1,138 @@
 import 'dart:async';
 import 'dart:ui' show Rect;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sctv_mobile/app/providers.dart';
+import 'package:sctv_mobile/app/routes.dart';
 import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
-import 'package:share_plus/share_plus.dart';
-
-import '../../app/providers.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_controller.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_state.dart';
+import 'package:sctv_mobile/core/model/model.dart';
+import 'package:sctv_mobile/core/ui/ui.dart';
+import 'package:share_plus/share_plus.dart';
 
-/// Function signature wrapping native share-sheet invocation for testability.
-typedef SctvShareHandler = Future<ShareResult> Function(ShareParams params);
+import 'watch_session_loader.dart';
+import 'watch_state.dart';
 
-/// Provider supplying the share-sheet handler used by the Watch feature.
-///
-/// Overridden in widget tests to assert exact text/file share payloads without
-/// invoking platform channels.
-final sctvShareHandlerProvider = Provider<SctvShareHandler>((ref) {
-  return SharePlus.instance.share;
+export 'watch_state.dart';
+
+/// Single-pass `contentId` membership set derived from canonical
+/// [savedVideosListProvider] so bookmark checks open zero extra DB streams.
+final watchSavedIdsProvider = Provider.autoDispose<Set<String>>((ref) {
+  final saved =
+      ref.watch(savedVideosListProvider).value ?? const <SavedVideoEntry>[];
+  if (saved.isEmpty) {
+    return const <String>{};
+  }
+  return Set<String>.unmodifiable(saved.map((entry) => entry.contentId));
 });
 
-/// Reactive bookmark membership stream for a single video clip.
-final watchIsSavedProvider =
-    StreamProvider.autoDispose.family<bool, String>((ref, contentId) {
+/// Scoped bookmark membership selector for a single `contentId`.
+final watchIsSavedProvider = Provider.autoDispose.family<bool, String>((
+  ref,
+  contentId,
+) {
   if (contentId.trim().isEmpty) {
-    return Stream<bool>.value(false);
+    return false;
   }
-  return ref.watch(savedVideoRepositoryProvider).watchIsSaved(contentId);
-});
-
-/// Reactive stream of all persisted download task records.
-final watchDownloadTasksProvider =
-    StreamProvider.autoDispose<List<DownloadTaskRecord>>((ref) {
-  return ref.watch(downloadRepositoryProvider).watchAll();
-});
-
-/// Single-pass `contentId -> DownloadTaskRecord` lookup shared across Watch
-/// action bar and episode rows so each consumer selects only its own item.
-final watchDownloadTasksMapProvider =
-    Provider.autoDispose<Map<String, DownloadTaskRecord>>((ref) {
-  final tasks =
-      ref.watch(watchDownloadTasksProvider).value ?? const <DownloadTaskRecord>[];
-  if (tasks.isEmpty) {
-    return const <String, DownloadTaskRecord>{};
-  }
-  return Map<String, DownloadTaskRecord>.unmodifiable(
-    <String, DownloadTaskRecord>{
-      for (final task in tasks) task.contentId: task,
-    },
+  return ref.watch(
+    watchSavedIdsProvider.select((savedIds) => savedIds.contains(contentId)),
   );
 });
+
+/// Single-pass `contentId -> DownloadTaskRecord` lookup derived from canonical
+/// [downloadTasksListProvider] so Watch action bar and episode rows share one
+/// database subscription.
+final watchDownloadTasksMapProvider =
+    Provider.autoDispose<Map<String, DownloadTaskRecord>>((ref) {
+      final tasks =
+          ref.watch(downloadTasksListProvider).value ??
+          const <DownloadTaskRecord>[];
+      if (tasks.isEmpty) {
+        return const <String, DownloadTaskRecord>{};
+      }
+      return Map<String, DownloadTaskRecord>.unmodifiable(
+        <String, DownloadTaskRecord>{
+          for (final task in tasks) task.contentId: task,
+        },
+      );
+    });
 
 /// Scoped download record selector for a single `contentId`, preventing
 /// in-flight download progress broadcasts from rebuilding `WatchScreen` or
 /// unrelated episode rows.
-final watchDownloadTaskForContentProvider =
-    Provider.autoDispose.family<DownloadTaskRecord?, String>((ref, contentId) {
-  if (contentId.isEmpty) {
-    return null;
-  }
-  return ref.watch(
-    watchDownloadTasksMapProvider.select((tasksById) => tasksById[contentId]),
-  );
-});
-
-/// Reactive map of `contentId -> WatchHistoryEntry` used to decorate episode rows.
-final watchHistoryMapProvider =
-    StreamProvider.autoDispose<Map<String, WatchHistoryEntry>>((ref) {
-  return ref.watch(watchHistoryRepositoryProvider).watchAll().map((entries) {
-    return Map<String, WatchHistoryEntry>.unmodifiable(<String, WatchHistoryEntry>{
-      for (final entry in entries) entry.contentId: entry,
+final watchDownloadTaskForContentProvider = Provider.autoDispose
+    .family<DownloadTaskRecord?, String>((ref, contentId) {
+      if (contentId.isEmpty) {
+        return null;
+      }
+      return ref.watch(
+        watchDownloadTasksMapProvider.select(
+          (tasksById) => tasksById[contentId],
+        ),
+      );
     });
-  });
-});
+
+/// Single-pass `contentId -> WatchHistoryEntry` map derived from canonical
+/// [watchHistoryListProvider].
+final watchHistoryMapProvider =
+    Provider.autoDispose<Map<String, WatchHistoryEntry>>((ref) {
+      final entries =
+          ref.watch(watchHistoryListProvider).value ??
+          const <WatchHistoryEntry>[];
+      if (entries.isEmpty) {
+        return const <String, WatchHistoryEntry>{};
+      }
+      return Map<String, WatchHistoryEntry>.unmodifiable(
+        <String, WatchHistoryEntry>{
+          for (final entry in entries) entry.contentId: entry,
+        },
+      );
+    });
 
 /// Scoped watch-history selector for a single `contentId` so 5-second progress
 /// writes rebuild only the single matching episode row.
-final watchHistoryForContentProvider =
-    Provider.autoDispose.family<WatchHistoryEntry?, String>((ref, contentId) {
-  if (contentId.isEmpty) {
-    return null;
-  }
-  return ref.watch(
-    watchHistoryMapProvider.select((asyncMap) => asyncMap.value?[contentId]),
-  );
-});
-
-/// Immutable route arguments keying a [WatchController] instance.
-@immutable
-final class WatchRouteParams {
-  /// Parent programme ID (preserved as String for Snowflake IDs).
-  final String programmeId;
-
-  /// Optional specific broadcast edition ID.
-  final String? dateId;
-
-  /// Optional calendar date (`YYYY-MM-DD`) for closest-broadcast-date fallback.
-  final String? dateFallback;
-
-  /// Optional specific video/clip ID to highlight and start playing.
-  final String? videoId;
-
-  /// Optional content ID activating zero-network Offline Watch Mode.
-  final String? offlineContentId;
-
-  /// Creates immutable [WatchRouteParams].
-  const WatchRouteParams({
-    required this.programmeId,
-    this.dateId,
-    this.dateFallback,
-    this.videoId,
-    this.offlineContentId,
-  });
-
-  /// Whether this Watch instance opens in zero-network offline playback mode.
-  bool get isOfflineMode => (offlineContentId?.trim().isNotEmpty ?? false);
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is WatchRouteParams &&
-          other.programmeId == programmeId &&
-          other.dateId == dateId &&
-          other.dateFallback == dateFallback &&
-          other.videoId == videoId &&
-          other.offlineContentId == offlineContentId;
-
-  @override
-  int get hashCode => Object.hash(
-        programmeId,
-        dateId,
-        dateFallback,
-        videoId,
-        offlineContentId,
+final watchHistoryForContentProvider = Provider.autoDispose
+    .family<WatchHistoryEntry?, String>((ref, contentId) {
+      if (contentId.isEmpty) {
+        return null;
+      }
+      return ref.watch(
+        watchHistoryMapProvider.select((historyById) => historyById[contentId]),
       );
-}
-
-/// Sentinel distinguishing omitted `copyWith` arguments from explicit `null`.
-const Object _unset = Object();
-
-/// Immutable UI state managed by [WatchController].
-@immutable
-final class WatchState {
-  /// True while initial archive metadata or offline queue is loading.
-  final bool isLoading;
-
-  /// True while switching broadcast dates or editions over existing content.
-  final bool isLoadingEdition;
-
-  /// True when launched via `offlineContentId` with zero network calls.
-  final bool isOfflineMode;
-
-  /// Localized fatal load error message when no fallback playback is available.
-  final String? errorMessage;
-
-  /// Parent programme identifier for the active online route.
-  final String programmeId;
-
-  /// Display name of the active programme.
-  final String programmeName;
-
-  /// Full broadcast archive index (empty in offline mode or before hydration).
-  final BroadcastDateIndex? dateIndex;
-
-  /// Currently selected calendar broadcast date (`YYYY-MM-DD`).
-  final String? selectedDate;
-
-  /// Currently selected broadcast edition identifier.
-  final String? selectedEditionId;
-
-  /// Optional notice displayed when `dateFallback` snapped to an earlier date.
-  final String? dateFallbackNotice;
-
-  /// Optional notice displayed when online metadata failed but a local file plays.
-  final String? offlineFallbackNotice;
-
-  /// Verified completed local download used when online archive loading fails.
-  final DownloadTaskRecord? activeOfflineFallback;
-
-  /// Episode/clip items belonging to the currently selected online edition.
-  final List<ProgrammeContent> contents;
-
-  /// Completed offline tasks powering Offline Watch Mode (`已下载视频`).
-  final List<DownloadTaskRecord> offlineQueue;
-
-  /// Whether contextual multi-select batch download mode is currently active.
-  final bool isBatchSelecting;
-
-  /// Playable `contentId`s currently selected for batch download.
-  final Set<String> selectedBatchContentIds;
-
-  /// Creates an immutable [WatchState].
-  const WatchState({
-    this.isLoading = true,
-    this.isLoadingEdition = false,
-    this.isOfflineMode = false,
-    this.errorMessage,
-    this.programmeId = '',
-    this.programmeName = '',
-    this.dateIndex,
-    this.selectedDate,
-    this.selectedEditionId,
-    this.dateFallbackNotice,
-    this.offlineFallbackNotice,
-    this.activeOfflineFallback,
-    this.contents = const <ProgrammeContent>[],
-    this.offlineQueue = const <DownloadTaskRecord>[],
-    this.isBatchSelecting = false,
-    this.selectedBatchContentIds = const <String>{},
-  });
-
-  /// All broadcast editions sharing [selectedDate] in upstream order.
-  List<BroadcastDate> get editionsForSelectedDate {
-    final index = dateIndex;
-    final date = selectedDate;
-    if (index == null || date == null) {
-      return const <BroadcastDate>[];
-    }
-    return index.editionsForDate(date);
-  }
-
-  /// Playable items eligible for batch download selection.
-  List<ProgrammeContent> get playableContents =>
-      contents.where(_isContentPlayable).toList(growable: false);
-
-  /// Count of selected playable items in batch download mode.
-  int get selectedBatchCount => selectedBatchContentIds.length;
-
-  /// Whether every playable item in the current edition is selected.
-  bool get allPlayableSelected {
-    final playable = playableContents;
-    return playable.isNotEmpty &&
-        playable.every((item) => selectedBatchContentIds.contains(item.id));
-  }
-
-  /// Returns a copy with specified fields replaced.
-  WatchState copyWith({
-    bool? isLoading,
-    bool? isLoadingEdition,
-    bool? isOfflineMode,
-    Object? errorMessage = _unset,
-    String? programmeId,
-    String? programmeName,
-    Object? dateIndex = _unset,
-    Object? selectedDate = _unset,
-    Object? selectedEditionId = _unset,
-    Object? dateFallbackNotice = _unset,
-    Object? offlineFallbackNotice = _unset,
-    Object? activeOfflineFallback = _unset,
-    List<ProgrammeContent>? contents,
-    List<DownloadTaskRecord>? offlineQueue,
-    bool? isBatchSelecting,
-    Set<String>? selectedBatchContentIds,
-  }) {
-    return WatchState(
-      isLoading: isLoading ?? this.isLoading,
-      isLoadingEdition: isLoadingEdition ?? this.isLoadingEdition,
-      isOfflineMode: isOfflineMode ?? this.isOfflineMode,
-      errorMessage: identical(errorMessage, _unset)
-          ? this.errorMessage
-          : errorMessage as String?,
-      programmeId: programmeId ?? this.programmeId,
-      programmeName: programmeName ?? this.programmeName,
-      dateIndex: identical(dateIndex, _unset)
-          ? this.dateIndex
-          : dateIndex as BroadcastDateIndex?,
-      selectedDate: identical(selectedDate, _unset)
-          ? this.selectedDate
-          : selectedDate as String?,
-      selectedEditionId: identical(selectedEditionId, _unset)
-          ? this.selectedEditionId
-          : selectedEditionId as String?,
-      dateFallbackNotice: identical(dateFallbackNotice, _unset)
-          ? this.dateFallbackNotice
-          : dateFallbackNotice as String?,
-      offlineFallbackNotice: identical(offlineFallbackNotice, _unset)
-          ? this.offlineFallbackNotice
-          : offlineFallbackNotice as String?,
-      activeOfflineFallback: identical(activeOfflineFallback, _unset)
-          ? this.activeOfflineFallback
-          : activeOfflineFallback as DownloadTaskRecord?,
-      contents: contents == null
-          ? this.contents
-          : List<ProgrammeContent>.unmodifiable(contents),
-      offlineQueue: offlineQueue == null
-          ? this.offlineQueue
-          : List<DownloadTaskRecord>.unmodifiable(offlineQueue),
-      isBatchSelecting: isBatchSelecting ?? this.isBatchSelecting,
-      selectedBatchContentIds: selectedBatchContentIds == null
-          ? this.selectedBatchContentIds
-          : Set<String>.unmodifiable(selectedBatchContentIds),
-    );
-  }
-}
+    });
 
 /// Coordinates Watch archive resolution, multi-edition switching, offline-first
 /// fallback, batch downloads, bookmarks, and sharing.
 class WatchController extends Notifier<WatchState> {
-  /// Creates a [WatchController] for [params].
-  WatchController(this.params);
+  /// Creates a [WatchController] scoped by [args].
+  WatchController(this.args);
 
-  /// Route arguments identifying this Watch destination.
-  final WatchRouteParams params;
+  /// Canonical route arguments identifying this Watch destination.
+  final WatchRouteArgs args;
 
   int _loadGeneration = 0;
 
+  WatchSessionLoader get _loader => WatchSessionLoader(
+    programmeRepository: ref.read(programmeRepositoryProvider),
+    downloadRepository: ref.read(downloadRepositoryProvider),
+    buildDateIndex: ref.read(broadcastDateIndexBuilderProvider),
+  );
+
   @override
   WatchState build() {
-    // Schedule async hydration right after the synchronous initial state is committed.
-    Future<void>.microtask(load);
+    // Schedule async hydration right after the synchronous initial state commits.
+    unawaited(Future<void>.microtask(load));
     return WatchState(
       isLoading: true,
-      isOfflineMode: params.isOfflineMode,
-      programmeId: params.programmeId,
+      isOfflineMode: args.isOfflineMode,
+      programmeId: args.programmeId ?? '',
     );
   }
 
   /// Loads either the zero-network offline queue or online archive metadata.
   Future<void> load({bool forceRefresh = false}) async {
-    if (params.isOfflineMode) {
+    if (args.isOfflineMode) {
       await _loadOffline();
     } else {
       await _loadOnline(forceRefresh: forceRefresh);
@@ -329,7 +141,7 @@ class WatchController extends Notifier<WatchState> {
 
   Future<void> _loadOffline() async {
     final generation = ++_loadGeneration;
-    final targetId = params.offlineContentId!.trim();
+    final targetId = args.offlineContentId!.trim();
     ref.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
     state = state.copyWith(
       isLoading: true,
@@ -340,35 +152,17 @@ class WatchController extends Notifier<WatchState> {
     );
 
     try {
-      final downloadRepo = ref.read(downloadRepositoryProvider);
-      final allTasks = await _readFirstTaskSnapshot(downloadRepo);
+      final result = await _loader.loadOfflineQueue(targetContentId: targetId);
       if (!ref.mounted || generation != _loadGeneration) {
         return;
       }
 
-      final completed = allTasks
-          .where((task) => task.status == DownloadStatus.completed)
-          .toList();
-
-      if (!completed.any((task) => task.contentId == targetId)) {
-        final direct = await downloadRepo.getCompletedByContentId(targetId);
-        if (!ref.mounted || generation != _loadGeneration) {
-          return;
-        }
-        if (direct != null) {
-          completed.insert(0, direct);
-        }
-      }
-
-      final targetIndex =
-          completed.indexWhere((task) => task.contentId == targetId);
-      if (targetIndex < 0) {
-        final playbackController =
-            ref.read(sctvPlaybackControllerProvider.notifier);
-        await playbackController.pause();
-        await playbackController.loadQueue(
-          items: const <SctvPlaybackItem>[],
+      if (result.targetIndex < 0) {
+        final playbackController = ref.read(
+          sctvPlaybackControllerProvider.notifier,
         );
+        await playbackController.pause();
+        await playbackController.loadQueue(items: const <SctvPlaybackItem>[]);
         if (!ref.mounted || generation != _loadGeneration) {
           return;
         }
@@ -380,8 +174,8 @@ class WatchController extends Notifier<WatchState> {
         return;
       }
 
-      final activeTask = completed[targetIndex];
-      final queueItems = completed
+      final activeTask = result.queue[result.targetIndex];
+      final queueItems = result.queue
           .map(SctvPlaybackItem.fromDownload)
           .toList(growable: false);
 
@@ -389,14 +183,13 @@ class WatchController extends Notifier<WatchState> {
         isLoading: false,
         programmeId: activeTask.programmeId,
         programmeName: activeTask.programmeName,
-        offlineQueue: completed,
+        offlineQueue: result.queue,
         errorMessage: null,
       );
 
-      await ref.read(sctvPlaybackControllerProvider.notifier).loadQueue(
-            items: queueItems,
-            initialIndex: targetIndex,
-            );
+      await ref
+          .read(sctvPlaybackControllerProvider.notifier)
+          .loadQueue(items: queueItems, initialIndex: result.targetIndex);
     } catch (_) {
       if (!ref.mounted || generation != _loadGeneration) {
         return;
@@ -409,53 +202,13 @@ class WatchController extends Notifier<WatchState> {
     }
   }
 
-  /// Reads the initial task snapshot without blocking on stream cancellation
-  /// futures or throwing `StateError` if the stream closes empty.
-  Future<List<DownloadTaskRecord>> _readFirstTaskSnapshot(
-    DownloadRepository downloadRepo,
-  ) {
-    final completer = Completer<List<DownloadTaskRecord>>();
-    StreamSubscription<List<DownloadTaskRecord>>? subscription;
-    subscription = downloadRepo.watchAll().listen(
-      (tasks) {
-        if (!completer.isCompleted) {
-          completer.complete(tasks);
-        }
-        final active = subscription;
-        subscription = null;
-        if (active != null) {
-          unawaited(active.cancel());
-        }
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!completer.isCompleted) {
-          completer.completeError(error, stackTrace);
-        }
-        final active = subscription;
-        subscription = null;
-        if (active != null) {
-          unawaited(active.cancel());
-        }
-      },
-      onDone: () {
-        if (!completer.isCompleted) {
-          completer.complete(const <DownloadTaskRecord>[]);
-        }
-      },
-    );
-    return completer.future;
-  }
-
   Future<void> _loadOnline({required bool forceRefresh}) async {
     final generation = ++_loadGeneration;
-    final programmeId = params.programmeId.trim();
+    final programmeId = (args.programmeId ?? '').trim();
 
     if (programmeId.isEmpty) {
       ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: '节目参数缺失，无法加载视频',
-      );
+      state = state.copyWith(isLoading: false, errorMessage: '节目参数缺失，无法加载视频');
       return;
     }
 
@@ -470,48 +223,28 @@ class WatchController extends Notifier<WatchState> {
       activeOfflineFallback: null,
     );
 
-    final programmeRepo = ref.read(programmeRepositoryProvider);
-    final downloadRepo = ref.read(downloadRepositoryProvider);
-
-    String programmeName = programmeId;
+    OnlineArchiveLoadResult archive;
     try {
-      final programmes =
-          await programmeRepo.getProgrammes(forceRefresh: forceRefresh);
-      if (!ref.mounted || generation != _loadGeneration) {
-        return;
-      }
-      for (final programme in programmes) {
-        if (programme.id == programmeId) {
-          programmeName = programme.name;
-          break;
-        }
-      }
-    } catch (_) {
-      // Catalogue label lookup is best-effort so a cached or direct route
-      // still opens when the programme catalogue request fails transiently.
-    }
-
-    List<BroadcastDate> dates;
-    try {
-      dates = await programmeRepo.getDates(
-        programmeId,
+      archive = await _loader.loadOnlineArchive(
+        programmeId: programmeId,
         forceRefresh: forceRefresh,
       );
     } catch (error) {
       if (!ref.mounted || generation != _loadGeneration) {
         return;
       }
+
       final fellBack = await _tryFallbackToLocalDownload(
-        downloadRepo: downloadRepo,
         generation: generation,
       );
       if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
+
       ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
-        programmeName: programmeName,
+        programmeName: programmeId,
         errorMessage: _errorMessageOf(error),
       );
       return;
@@ -521,29 +254,32 @@ class WatchController extends Notifier<WatchState> {
       return;
     }
 
-    final dateIndex = BroadcastDateIndex.fromDates(dates);
-    if (dateIndex.orderedUniqueDates.isEmpty) {
+    if (archive.dateIndex.orderedUniqueDates.isEmpty) {
       final fellBack = await _tryFallbackToLocalDownload(
-        downloadRepo: downloadRepo,
         generation: generation,
       );
       if (fellBack || !ref.mounted || generation != _loadGeneration) {
         return;
       }
+
       ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
-        programmeName: programmeName,
-        dateIndex: dateIndex,
+        programmeName: archive.programmeName,
+        dateIndex: archive.dateIndex,
         errorMessage: '该节目暂无可浏览的播出日期',
       );
       return;
     }
 
-    final resolution = _resolveInitialDate(dates, dateIndex);
+    final resolution = _loader.resolveInitialDate(
+      args: args,
+      rawDates: archive.rawDates,
+      dateIndex: archive.dateIndex,
+    );
     state = state.copyWith(
-      programmeName: programmeName,
-      dateIndex: dateIndex,
+      programmeName: archive.programmeName,
+      dateIndex: archive.dateIndex,
       selectedDate: resolution.date,
       selectedEditionId: resolution.editionId,
       dateFallbackNotice: resolution.fallbackNotice,
@@ -552,10 +288,10 @@ class WatchController extends Notifier<WatchState> {
     await _loadEditionContents(
       generation: generation,
       programmeId: programmeId,
-      programmeName: programmeName,
+      programmeName: archive.programmeName,
       broadcastDate: resolution.date,
       editionId: resolution.editionId,
-      preferredVideoId: params.videoId,
+      preferredVideoId: args.videoId,
       forceRefresh: forceRefresh,
       allowLocalFallback: true,
     );
@@ -567,6 +303,7 @@ class WatchController extends Notifier<WatchState> {
     if (index == null) {
       return;
     }
+
     final editions = index.editionsForDate(isoDate);
     if (editions.isEmpty) {
       return;
@@ -576,10 +313,7 @@ class WatchController extends Notifier<WatchState> {
   }
 
   /// Switches to a specific broadcast edition [editionId].
-  Future<void> selectEdition(
-    String editionId, {
-    String? explicitDate,
-  }) async {
+  Future<void> selectEdition(String editionId, {String? explicitDate}) async {
     final index = state.dateIndex;
     if (index == null) {
       return;
@@ -632,7 +366,6 @@ class WatchController extends Notifier<WatchState> {
     required bool allowLocalFallback,
   }) async {
     final programmeRepo = ref.read(programmeRepositoryProvider);
-    final downloadRepo = ref.read(downloadRepositoryProvider);
 
     List<ProgrammeContent> contents;
     try {
@@ -645,15 +378,16 @@ class WatchController extends Notifier<WatchState> {
       if (!ref.mounted || generation != _loadGeneration) {
         return;
       }
+
       if (allowLocalFallback) {
         final fellBack = await _tryFallbackToLocalDownload(
-          downloadRepo: downloadRepo,
           generation: generation,
         );
         if (fellBack || !ref.mounted || generation != _loadGeneration) {
           return;
         }
       }
+
       ref.read(sctvPlaybackControllerProvider.notifier).clearLoadingToIdle();
       state = state.copyWith(
         isLoading: false,
@@ -679,17 +413,22 @@ class WatchController extends Notifier<WatchState> {
         )
         .toList(growable: false);
 
-    final initialIndex = _resolveInitialVideoIndex(contents, preferredVideoId);
+    final initialIndex = _loader.resolveInitialVideoIndex(
+      contents,
+      preferredVideoId,
+    );
     state = state.copyWith(
       isLoading: false,
       isLoadingEdition: false,
-      contents: contents,
+      contents: List<ProgrammeContent>.unmodifiable(contents),
       errorMessage: null,
       offlineFallbackNotice: null,
       activeOfflineFallback: null,
     );
 
-    final playbackController = ref.read(sctvPlaybackControllerProvider.notifier);
+    final playbackController = ref.read(
+      sctvPlaybackControllerProvider.notifier,
+    );
     if (queueItems.isNotEmpty) {
       await playbackController.loadQueue(
         items: queueItems,
@@ -699,115 +438,33 @@ class WatchController extends Notifier<WatchState> {
       // Clear any prior playback session so stale metadata and action buttons
       // never leak into an empty broadcast edition.
       await playbackController.pause();
-      await playbackController.loadQueue(
-        items: const <SctvPlaybackItem>[],
-      );
+      await playbackController.loadQueue(items: const <SctvPlaybackItem>[]);
     }
   }
 
-  Future<bool> _tryFallbackToLocalDownload({
-    required DownloadRepository downloadRepo,
-    required int generation,
-  }) async {
-    final targetVideoId = params.videoId?.trim();
-    if (targetVideoId == null || targetVideoId.isEmpty) {
+  Future<bool> _tryFallbackToLocalDownload({required int generation}) async {
+    final completed = await _loader.findVerifiedLocalFallback(args.videoId);
+    if (completed == null || !ref.mounted || generation != _loadGeneration) {
       return false;
     }
 
-    try {
-      final completed =
-          await downloadRepo.getCompletedByContentId(targetVideoId);
-      if (completed == null) {
-        return false;
-      }
-      final exists = await downloadRepo.verifyLocalFileExists(completed);
-      if (!exists || !ref.mounted || generation != _loadGeneration) {
-        return false;
-      }
-
-      state = state.copyWith(
-        isLoading: false,
-        isLoadingEdition: false,
-        programmeId: completed.programmeId,
-        programmeName: completed.programmeName,
-        activeOfflineFallback: completed,
-        offlineFallbackNotice: '网络不可用，已自动切换本地离线播放',
-        errorMessage: null,
-      );
-
-      await ref.read(sctvPlaybackControllerProvider.notifier).loadQueue(
-            items: <SctvPlaybackItem>[SctvPlaybackItem.fromDownload(completed)],
-            initialIndex: 0,
-            );
-      return true;
-    } catch (_) {
-      // Every caller surfaces its own guarded error state when fallback returns false.
-      return false;
-    }
-  }
-
-  _ResolvedDate _resolveInitialDate(
-    List<BroadcastDate> rawDates,
-    BroadcastDateIndex dateIndex,
-  ) {
-    final requestedDateId = params.dateId?.trim();
-    if (requestedDateId != null && requestedDateId.isNotEmpty) {
-      for (final entry in rawDates) {
-        if (entry.id == requestedDateId &&
-            dateIndex.availableDates.contains(entry.date)) {
-          return _ResolvedDate(
-            date: entry.date,
-            editionId: entry.id,
-          );
-        }
-      }
-    }
-
-    final fallback = params.dateFallback?.trim();
-    if (fallback != null && fallback.isNotEmpty) {
-      final closest = dateIndex.findClosestBroadcastDate(fallback);
-      if (closest != null) {
-        final edition = dateIndex.editionsForDate(closest).first;
-        final notice = closest != fallback
-            ? '$fallback 暂无播出，已切换至最近播出日 $closest'
-            : null;
-        return _ResolvedDate(
-          date: closest,
-          editionId: edition.id,
-          fallbackNotice: notice,
-        );
-      }
-      final latestDate = dateIndex.orderedUniqueDates.first;
-      return _ResolvedDate(
-        date: latestDate,
-        editionId: dateIndex.editionsForDate(latestDate).first.id,
-        fallbackNotice: '$fallback 暂无播出，已切换至最新播出日 $latestDate',
-      );
-    }
-
-    final latestDate = dateIndex.orderedUniqueDates.first;
-    return _ResolvedDate(
-      date: latestDate,
-      editionId: dateIndex.editionsForDate(latestDate).first.id,
+    state = state.copyWith(
+      isLoading: false,
+      isLoadingEdition: false,
+      programmeId: completed.programmeId,
+      programmeName: completed.programmeName,
+      activeOfflineFallback: completed,
+      offlineFallbackNotice: '网络不可用，已自动切换本地离线播放',
+      errorMessage: null,
     );
-  }
 
-  int _resolveInitialVideoIndex(
-    List<ProgrammeContent> contents,
-    String? preferredVideoId,
-  ) {
-    if (contents.isEmpty) {
-      return 0;
-    }
-    final targetId = preferredVideoId?.trim();
-    if (targetId != null && targetId.isNotEmpty) {
-      final match = contents.indexWhere((item) => item.id == targetId);
-      if (match >= 0) {
-        return match;
-      }
-    }
-    final firstPlayable = contents.indexWhere((item) => item.playable);
-    return firstPlayable >= 0 ? firstPlayable : 0;
+    await ref
+        .read(sctvPlaybackControllerProvider.notifier)
+        .loadQueue(
+          items: <SctvPlaybackItem>[SctvPlaybackItem.fromDownload(completed)],
+          initialIndex: 0,
+        );
+    return true;
   }
 
   /// Enters contextual multi-select batch download mode.
@@ -820,33 +477,38 @@ class WatchController extends Notifier<WatchState> {
     if (state.playableContents.isEmpty) {
       return;
     }
+
     if (state.isBatchSelecting) {
       if (initialContentId != null) {
         final match = state.contents
             .where((item) => item.id == initialContentId)
             .firstOrNull;
         if (match != null &&
-            _isContentPlayable(match) &&
+            isWatchContentPlayable(match) &&
             !state.selectedBatchContentIds.contains(match.id)) {
           state = state.copyWith(
-            selectedBatchContentIds:
-                Set<String>.of(state.selectedBatchContentIds)..add(match.id),
+            selectedBatchContentIds: Set<String>.unmodifiable(
+              Set<String>.of(state.selectedBatchContentIds)..add(match.id),
+            ),
           );
         }
       }
       return;
     }
+
     final initialSet = <String>{};
     if (initialContentId != null) {
-      final match =
-          state.contents.where((item) => item.id == initialContentId).firstOrNull;
-      if (match != null && _isContentPlayable(match)) {
+      final match = state.contents
+          .where((item) => item.id == initialContentId)
+          .firstOrNull;
+      if (match != null && isWatchContentPlayable(match)) {
         initialSet.add(match.id);
       }
     }
+
     state = state.copyWith(
       isBatchSelecting: true,
-      selectedBatchContentIds: initialSet,
+      selectedBatchContentIds: Set<String>.unmodifiable(initialSet),
     );
   }
 
@@ -863,16 +525,21 @@ class WatchController extends Notifier<WatchState> {
 
   /// Toggles selection membership for [contentId], skipping unplayable items.
   void toggleBatchItem(String contentId) {
-    final target =
-        state.contents.where((item) => item.id == contentId).firstOrNull;
-    if (target == null || !_isContentPlayable(target)) {
+    final target = state.contents
+        .where((item) => item.id == contentId)
+        .firstOrNull;
+    if (target == null || !isWatchContentPlayable(target)) {
       return;
     }
+
     final next = Set<String>.of(state.selectedBatchContentIds);
     if (!next.add(contentId)) {
       next.remove(contentId);
     }
-    state = state.copyWith(selectedBatchContentIds: next);
+
+    state = state.copyWith(
+      selectedBatchContentIds: Set<String>.unmodifiable(next),
+    );
   }
 
   /// Selects all playable episodes or clears selection when all are selected.
@@ -881,11 +548,14 @@ class WatchController extends Notifier<WatchState> {
     if (playable.isEmpty) {
       return;
     }
+
     if (state.allPlayableSelected) {
       state = state.copyWith(selectedBatchContentIds: const <String>{});
     } else {
       state = state.copyWith(
-        selectedBatchContentIds: playable.map((item) => item.id).toSet(),
+        selectedBatchContentIds: Set<String>.unmodifiable(
+          playable.map((item) => item.id),
+        ),
       );
     }
   }
@@ -899,9 +569,11 @@ class WatchController extends Notifier<WatchState> {
 
     final requests = <DownloadRequest>[];
     for (final content in state.contents) {
-      if (!selectedIds.contains(content.id) || !_isContentPlayable(content)) {
+      if (!selectedIds.contains(content.id) ||
+          !isWatchContentPlayable(content)) {
         continue;
       }
+
       requests.add(
         DownloadRequest(
           contentId: content.id,
@@ -921,6 +593,7 @@ class WatchController extends Notifier<WatchState> {
       exitBatchSelect();
       return 0;
     }
+
     // Exit multi-select only after enqueueBatch succeeds so failures preserve
     // the user's selected episodes for immediate retry.
     await ref.read(downloadRepositoryProvider).enqueueBatch(requests);
@@ -932,7 +605,9 @@ class WatchController extends Notifier<WatchState> {
 
   /// Toggles bookmark state for [item] inside [SavedVideoRepository].
   Future<bool> toggleBookmark(SctvPlaybackItem item) {
-    return ref.read(savedVideoRepositoryProvider).toggle(
+    return ref
+        .read(savedVideoRepositoryProvider)
+        .toggle(
           SavedVideoEntry(
             programmeId: item.programmeId,
             programmeName: item.programmeName,
@@ -981,8 +656,8 @@ class WatchController extends Notifier<WatchState> {
 
     final hasTrustedStream =
         (item.videoUrl != null && isTrustedMediaUrl(item.videoUrl!)) ||
-            (item.standardVideoUrl != null &&
-                isTrustedMediaUrl(item.standardVideoUrl!));
+        (item.standardVideoUrl != null &&
+            isTrustedMediaUrl(item.standardVideoUrl!));
     if (!item.playable || !hasTrustedStream) {
       return '当前视频暂不可下载';
     }
@@ -1015,15 +690,14 @@ class WatchController extends Notifier<WatchState> {
   }) async {
     final shareHandler = ref.read(sctvShareHandlerProvider);
     final downloadRepo = ref.read(downloadRepositoryProvider);
-    final textParts = <String>[
-      item.title,
-      if (item.programmeName.trim().isNotEmpty) item.programmeName.trim(),
-      if (item.broadcastDate != null && item.broadcastDate!.trim().isNotEmpty)
-        item.broadcastDate!.trim(),
-    ];
-    final summary = textParts.join(' · ');
+    final summary = buildVideoShareText(
+      title: item.title,
+      programmeName: item.programmeName,
+      broadcastDate: item.broadcastDate,
+    );
 
-    if (existingTask != null && existingTask.status == DownloadStatus.completed) {
+    if (existingTask != null &&
+        existingTask.status == DownloadStatus.completed) {
       final exists = await downloadRepo.verifyLocalFileExists(existingTask);
       final localPath = (existingTask.localFilePath?.trim().isNotEmpty ?? false)
           ? existingTask.localFilePath!.trim()
@@ -1054,10 +728,7 @@ class WatchController extends Notifier<WatchState> {
     }
 
     await shareHandler(
-      ShareParams(
-        text: summary,
-        sharePositionOrigin: sharePositionOrigin,
-      ),
+      ShareParams(text: summary, sharePositionOrigin: sharePositionOrigin),
     );
   }
 
@@ -1069,78 +740,6 @@ class WatchController extends Notifier<WatchState> {
   }
 }
 
-final class _ResolvedDate {
-  const _ResolvedDate({
-    required this.date,
-    required this.editionId,
-    this.fallbackNotice,
-  });
-
-  final String date;
-  final String editionId;
-  final String? fallbackNotice;
-}
-
-bool _isContentPlayable(ProgrammeContent content) {
-  if (!content.playable) {
-    return false;
-  }
-  final original = content.videoUrl;
-  if (original != null && isTrustedMediaUrl(original)) {
-    return true;
-  }
-  final standard = content.standardVideoUrl;
-  return standard != null && isTrustedMediaUrl(standard);
-}
-
-/// Formats byte counts into compact human-readable file sizes (e.g. `52.0 MB`).
-String formatDownloadBytes(int bytes) {
-  if (bytes <= 0) {
-    return '未知大小';
-  }
-  const kb = 1024.0;
-  const mb = kb * 1024.0;
-  const gb = mb * 1024.0;
-  if (bytes >= gb) {
-    return '${(bytes / gb).toStringAsFixed(2)} GB';
-  }
-  if (bytes >= mb) {
-    return '${(bytes / mb).toStringAsFixed(1)} MB';
-  }
-  if (bytes >= kb) {
-    return '${(bytes / kb).toStringAsFixed(0)} KB';
-  }
-  return '$bytes B';
-}
-
-/// Returns a concise timestamp label for episode rows (`YYYY-MM-DD HH:mm` -> `HH:mm` or full string).
-String formatEpisodeTimestamp(String? pubTime) {
-  final trimmed = pubTime?.trim();
-  if (trimmed == null || trimmed.isEmpty) {
-    return '';
-  }
-  final match = RegExp(r'^\d{4}-(\d{2}-\d{2})\s+(\d{2}:\d{2})').firstMatch(trimmed);
-  if (match != null) {
-    return '${match.group(1)} ${match.group(2)}';
-  }
-  return trimmed;
-}
-
-/// Formats an ISO date pill concisely, showing the year only when different from [referenceDate].
-String formatDatePillLabel(String isoDate, {String? referenceDate}) {
-  if (isoDate.length != 10) {
-    return isoDate;
-  }
-  final refYear =
-      referenceDate != null && referenceDate.length >= 4 ? referenceDate.substring(0, 4) : null;
-  if (refYear != null && isoDate.substring(0, 4) != refYear) {
-    return isoDate;
-  }
-  return isoDate.substring(5);
-}
-
-/// Riverpod provider exposing [WatchController] scoped by [WatchRouteParams].
+/// Riverpod provider exposing [WatchController] scoped by [WatchRouteArgs].
 final watchControllerProvider = NotifierProvider.autoDispose
-    .family<WatchController, WatchState, WatchRouteParams>(
-  WatchController.new,
-);
+    .family<WatchController, WatchState, WatchRouteArgs>(WatchController.new);

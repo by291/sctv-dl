@@ -162,6 +162,8 @@ class _SctvVideoPlayerSurfaceState
   final ValueNotifier<bool> _longPressSpeedNotifier = ValueNotifier<bool>(
     false,
   );
+  // Preserves the underlying video texture host across PiP <-> normal layout switches.
+  final GlobalKey _videoViewKey = GlobalKey();
 
   Timer? _hudClearTimer;
   Timer? _autoHideTimer;
@@ -533,7 +535,10 @@ class _SctvVideoPlayerSurfaceState
       return ColoredBox(
         key: const ValueKey<String>('player-pip-surface'),
         color: SctvColors.cinemaBlack,
-        child: IgnorePointer(child: engine.buildView(context)),
+        child: IgnorePointer(
+          key: _videoViewKey,
+          child: engine.buildView(context),
+        ),
       );
     }
 
@@ -665,7 +670,10 @@ class _SctvVideoPlayerSurfaceState
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                IgnorePointer(child: engine.buildView(context)),
+                IgnorePointer(
+                  key: _videoViewKey,
+                  child: engine.buildView(context),
+                ),
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,

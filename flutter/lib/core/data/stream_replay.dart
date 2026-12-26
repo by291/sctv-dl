@@ -22,23 +22,55 @@ final class ReplayValueStream<T> {
   /// Whether at least one downstream listener is currently subscribed.
   bool get hasListeners => _controller.hasListener;
 
-  /// Broadcast stream that synchronously replays [current] (or the value
-  /// returned by [resolveInitial]) on subscription before forwarding live updates.
+  /// Broadcast stream that replays [current] (or the value returned by
+  /// [resolveInitial]) on the next microtask before forwarding live updates.
+  ///
+  /// Uses microtask-scheduled `addSync` instead of `MultiStreamController.add`
+  /// so delivery never depends on a `Timer.run` tick (critical for deterministic
+  /// `FakeAsync` widget tests and zero-frame-delay stream snapshots).
   Stream<T> watch({T Function()? resolveInitial}) {
     return Stream<T>.multi((controller) {
+      final initial = resolveInitial != null ? resolveInitial() : _current;
       if (_closed || _controller.isClosed) {
-        controller.add(resolveInitial != null ? resolveInitial() : _current);
-        unawaited(controller.close());
+        unawaited(
+          Future<void>.microtask(() {
+            if (!controller.isClosed) {
+              controller.addSync(initial);
+              unawaited(controller.close());
+            }
+          }),
+        );
         return;
       }
 
-      controller.add(resolveInitial != null ? resolveInitial() : _current);
       final subscription = _controller.stream.listen(
-        controller.add,
-        onError: controller.addError,
-        onDone: controller.close,
+        (event) {
+          if (!controller.isClosed) {
+            controller.addSync(event);
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!controller.isClosed) {
+            controller.addErrorSync(error, stackTrace);
+          }
+        },
+        onDone: () {
+          if (!controller.isClosed) {
+            controller.closeSync();
+          }
+        },
       );
-      controller.onCancel = subscription.cancel;
+      controller.onCancel = () {
+        unawaited(subscription.cancel());
+      };
+
+      unawaited(
+        Future<void>.microtask(() {
+          if (!controller.isClosed) {
+            controller.addSync(initial);
+          }
+        }),
+      );
     }, isBroadcast: true);
   }
 

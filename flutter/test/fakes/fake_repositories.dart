@@ -162,6 +162,7 @@ class FakeDownloadRepository implements DownloadRepository {
   final ReplayValueStream<List<DownloadTaskRecord>> _tasks;
   final Map<String, bool> fileExistsByContentId = <String, bool>{};
   final List<DownloadRequest> enqueuedRequests = <DownloadRequest>[];
+  final List<List<DownloadRequest>> batchRequests = <List<DownloadRequest>>[];
   final List<String> pausedIds = <String>[];
   final List<String> resumedIds = <String>[];
   final List<String> retriedIds = <String>[];
@@ -178,6 +179,15 @@ class FakeDownloadRepository implements DownloadRepository {
 
   void seed(List<DownloadTaskRecord> tasks) {
     _tasks.emit(List<DownloadTaskRecord>.unmodifiable(tasks), force: true);
+  }
+
+  void seedCompleted(DownloadTaskRecord task) {
+    final updated = _tasks.current
+        .where((existing) => existing.contentId != task.contentId)
+        .toList();
+    updated.add(task);
+    updated.sort((a, b) => b.updatedAtEpochMs.compareTo(a.updatedAtEpochMs));
+    seed(updated);
   }
 
   @override
@@ -228,6 +238,7 @@ class FakeDownloadRepository implements DownloadRepository {
     if (enqueueError != null) {
       throw enqueueError!;
     }
+    batchRequests.add(List<DownloadRequest>.unmodifiable(requests));
     enqueuedRequests.addAll(requests);
   }
 
@@ -288,6 +299,8 @@ class FakeProgrammeRepository implements ProgrammeRepository {
   List<Programme> _programmes;
   final Map<String, List<BroadcastDate>> _datesByProgramme;
   final Map<String, List<ProgrammeContent>> _contentsByKey;
+  final Map<String, Completer<List<ProgrammeContent>>>
+  pendingContentsByEdition = <String, Completer<List<ProgrammeContent>>>{};
   final ReplayValueStream<List<CachedEditionClip>> _cachedClipsStream;
 
   int getProgrammesCalls = 0;
@@ -351,6 +364,10 @@ class FakeProgrammeRepository implements ProgrammeRepository {
     getContentsCalls++;
     if (contentsError != null) {
       throw contentsError!;
+    }
+    final pending = pendingContentsByEdition[dateId];
+    if (pending != null) {
+      return pending.future;
     }
     return _contentsByKey['$programmeId:$dateId'] ??
         _contentsByKey[dateId] ??

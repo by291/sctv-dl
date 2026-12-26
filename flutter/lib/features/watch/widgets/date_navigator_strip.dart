@@ -47,10 +47,12 @@ class DateNavigatorStrip extends StatelessWidget {
     }
 
     final currentDate = selectedDate;
-    final prevDate =
-        currentDate != null ? dateIndex.previousDateOf(currentDate) : null;
-    final nextDate =
-        currentDate != null ? dateIndex.nextDateOf(currentDate) : null;
+    final prevDate = currentDate != null
+        ? dateIndex.previousDateOf(currentDate)
+        : null;
+    final nextDate = currentDate != null
+        ? dateIndex.nextDateOf(currentDate)
+        : null;
     final editions = currentDate != null
         ? dateIndex.editionsForDate(currentDate)
         : const <BroadcastDate>[];
