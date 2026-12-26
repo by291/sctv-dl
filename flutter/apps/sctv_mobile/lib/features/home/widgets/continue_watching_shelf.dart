@@ -36,67 +36,55 @@ class ContinueWatchingShelf extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isCupertino = isCupertinoPlatform(context);
     final visible = entries.take(maxVisibleItems).toList(growable: false);
-    final cardWidth = MediaQuery.sizeOf(context).width >= 600 ? 208.0 : 176.0;
+    final cardWidth = MediaQuery.sizeOf(context).width >= 600 ? 240.0 : 216.0;
     final posterHeight = cardWidth * 9 / 16;
     final textScale =
         MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.45);
-    final shelfHeight = posterHeight + (62.0 * textScale);
+    final shelfHeight = posterHeight + (56.0 * textScale);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 8, 10),
-          child: Row(
-            children: <Widget>[
-              Text(
-                '继续观看',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
-                ),
+          padding: const EdgeInsets.fromLTRB(12, 22, 4, 12),
+          child: SctvSectionHeader(
+            title: '继续观看',
+            trailing: AdaptivePressCard(
+              key: const ValueKey<String>('continue-all-button'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: onTapSeeAll,
+              semanticLabel: '查看全部观看历史',
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 6,
               ),
-              const Spacer(),
-              Semantics(
-                button: true,
-                label: '查看全部观看历史',
-                child: AdaptivePressCard(
-                  key: const ValueKey<String>('continue-all-button'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: onTapSeeAll,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '全部',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        '全部',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        isCupertino
-                            ? CupertinoIcons.chevron_right
-                            : Icons.chevron_right_rounded,
-                        size: 16,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ],
+                  const SizedBox(width: 2),
+                  Icon(
+                    isCupertino
+                        ? CupertinoIcons.chevron_right
+                        : Icons.chevron_right_rounded,
+                    size: 16,
+                    color: colorScheme.primary,
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         SizedBox(
           height: shelfHeight,
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             scrollDirection: Axis.horizontal,
             physics: adaptiveScrollPhysics(context),
             itemCount: visible.length,
@@ -147,89 +135,104 @@ class _ContinueWatchingCard extends StatelessWidget {
     final displayTitle =
         entry.title.trim().isNotEmpty ? entry.title.trim() : entry.programmeName;
 
+    // Borderless editorial card: crisp 16:9 poster followed directly by
+    // title and metadata without an enclosing white box.
     return AdaptivePressCard(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
-      color: theme.cardColor,
       semanticLabel: '$displayTitle，$meta',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(
-            height: posterHeight,
-            width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                SctvPosterImage(
-                  imageUrl: entry.coverUrl,
-                  fallbackSeed: entry.programmeId,
-                  fallbackLabel: entry.programmeName,
-                  fit: BoxFit.cover,
-                ),
-                if (badge != null)
-                  Positioned(
-                    right: 6,
-                    bottom: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: posterHeight,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  SctvPosterImage(
+                    imageUrl: entry.coverUrl,
+                    fallbackSeed: entry.programmeId,
+                    fallbackLabel: entry.programmeName,
+                    fit: BoxFit.cover,
+                  ),
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 48,
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xBD0D0F14),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        badge,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: <FontFeature>[
-                            FontFeature.tabularFigures(),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            Color(0x00000000),
+                            Color(0xA6000000),
                           ],
                         ),
                       ),
                     ),
                   ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: ProgressOverlayBar(progress: progress),
-                ),
-              ],
+                  if (badge != null)
+                    Positioned(
+                      right: 8,
+                      bottom: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xAD000000),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: ProgressOverlayBar(progress: progress),
+                  ),
+                ],
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 7, 8, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 11,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+          const SizedBox(height: 8),
+          Text(
+            displayTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+              height: 1.3,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontSize: 12,
+              height: 1.3,
             ),
           ),
         ],
@@ -243,7 +246,7 @@ class _ContinueWatchingCard extends StatelessWidget {
     }
 
     final safePosition = positionMs < 0 ? 0 : positionMs;
-    if (safePosition >= durationMs) {
+    if (safePosition >= durationMs || durationMs - safePosition < 1000) {
       return '已看完';
     }
     if (safePosition == 0) {

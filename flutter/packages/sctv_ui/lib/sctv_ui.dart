@@ -11,5 +11,6 @@ export 'src/theme/sctv_theme.dart';
 export 'src/widgets/progress_overlay_bar.dart';
 export 'src/widgets/sctv_image_cache_manager.dart';
 export 'src/widgets/sctv_poster_image.dart';
+export 'src/widgets/sctv_section_header.dart';
 export 'src/widgets/shimmer_skeleton.dart';
 export 'src/widgets/state_message_view.dart';

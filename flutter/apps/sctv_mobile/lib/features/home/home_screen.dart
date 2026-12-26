@@ -240,50 +240,49 @@ class _HomeTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final extraColors = SctvExtraColors.of(context);
     final isCupertino = isCupertinoPlatform(context);
 
     return SafeArea(
       top: true,
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 8),
         child: Row(
           children: <Widget>[
             Expanded(
               child: AdaptivePressCard(
                 key: const ValueKey<String>('home-search-pill'),
                 onTap: onTapSearch,
-                borderRadius: BorderRadius.circular(24),
-                color: extraColors.subtleSurface,
+                borderRadius: BorderRadius.circular(28),
+                color: colorScheme.surfaceContainerHigh,
                 semanticLabel: '搜索节目、拼音或日期 (xwlb)',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Icon(
-                        isCupertino
-                            ? CupertinoIcons.search
-                            : Icons.search_rounded,
-                        size: 18,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '搜索节目、拼音或日期 (xwlb)…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontSize: 14,
+                child: SizedBox(
+                  height: 52,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          isCupertino
+                              ? CupertinoIcons.search
+                              : Icons.search_rounded,
+                          size: 22,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            '搜索节目、拼音或日期 (xwlb)…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -295,12 +294,13 @@ class _HomeTopBar extends StatelessWidget {
                 label: '设置',
                 child: CupertinoButton(
                   key: const ValueKey<String>('home-settings-button'),
-                  padding: const EdgeInsets.all(8),
-                  minimumSize: const Size(40, 40),
+                  padding: const EdgeInsets.all(10),
+                  minimumSize: const Size(48, 48),
                   onPressed: onTapSettings,
                   child: Icon(
                     CupertinoIcons.settings,
-                    color: colorScheme.onSurface,
+                    size: 24,
+                    color: colorScheme.onSurfaceVariant,
                   ),
                 ),
               )
@@ -308,10 +308,11 @@ class _HomeTopBar extends StatelessWidget {
               IconButton(
                 key: const ValueKey<String>('home-settings-button'),
                 tooltip: '设置',
+                iconSize: 24,
                 onPressed: onTapSettings,
                 icon: Icon(
-                  Icons.settings_outlined,
-                  color: colorScheme.onSurface,
+                  Icons.settings_rounded,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
           ],
@@ -328,14 +329,14 @@ class _HomeLoadingSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final columns = ProgrammeGrid.columnCountForWidth(width);
-    const horizontalPadding = 16.0;
+    const horizontalPadding = 12.0;
     const spacing = 12.0;
 
     return SliverMainAxisGroup(
       slivers: <Widget>[
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -346,10 +347,10 @@ class _HomeLoadingSkeleton extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 ShimmerSkeleton(
-                  height: 196,
+                  height: 184,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                const SizedBox(height: 26),
+                const SizedBox(height: 24),
                 const ShimmerSkeleton(
                   width: 96,
                   height: 20,

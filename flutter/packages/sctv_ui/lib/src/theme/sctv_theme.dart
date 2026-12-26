@@ -29,11 +29,6 @@ abstract final class SctvColors {
 
   /// Pure theater black reserved for video player chrome and fullscreen viewing.
   static const Color cinemaBlack = Color(0xFF050608);
-
-  static const Color _lightOnSurface = Color(0xFF14161D);
-  static const Color _lightOnSurfaceVariant = Color(0xFF5A6072);
-  static const Color _darkOnSurface = Color(0xFFF2F3F7);
-  static const Color _darkOnSurfaceVariant = Color(0xFFA0A7B8);
 }
 
 /// SCTV brand theme factory supporting light, dark, and optional Android dynamic color.
@@ -46,22 +41,36 @@ abstract final class SctvTheme {
   static ThemeData light({ColorScheme? dynamicScheme}) {
     final scheme = dynamicScheme != null
         ? dynamicScheme.harmonized()
-        : ColorScheme.fromSeed(
-            seedColor: SctvColors.lightPrimary,
-            brightness: Brightness.light,
-          ).copyWith(
+        : const ColorScheme.light(
             primary: SctvColors.lightPrimary,
             onPrimary: Colors.white,
-            primaryContainer: const Color(0xFFFFE5E7),
-            onPrimaryContainer: const Color(0xFF6B0E18),
+            primaryContainer: Color(0xFFFDE8EA),
+            onPrimaryContainer: Color(0xFF7C111D),
+            secondary: Color(0xFF525665),
+            onSecondary: Colors.white,
+            secondaryContainer: Color(0xFFEEEEF2),
+            onSecondaryContainer: Color(0xFF1E222E),
+            tertiary: Color(0xFF2563EB),
+            onTertiary: Colors.white,
+            tertiaryContainer: Color(0xFFE0ECFF),
+            onTertiaryContainer: Color(0xFF0E2F6B),
+            error: Color(0xFFDC2626),
+            onError: Colors.white,
+            errorContainer: Color(0xFFFEE2E2),
+            onErrorContainer: Color(0xFF7F1D1D),
             surface: SctvColors.lightCanvas,
+            onSurface: Color(0xFF14151A),
+            onSurfaceVariant: Color(0xFF525665),
             surfaceContainerLowest: SctvColors.lightSurface,
             surfaceContainerLow: SctvColors.lightSurface,
-            surfaceContainer: const Color(0xFFEDEEF2),
-            surfaceContainerHigh: const Color(0xFFE6E8EE),
-            onSurface: SctvColors._lightOnSurface,
-            onSurfaceVariant: SctvColors._lightOnSurfaceVariant,
-            outlineVariant: SctvExtraColors.light.dividerHairline,
+            surfaceContainer: SctvColors.lightSurface,
+            surfaceContainerHigh: Color(0xFFEEEEF2),
+            surfaceContainerHighest: Color(0xFFE6E6EC),
+            outline: Color(0xFF737888),
+            outlineVariant: Color(0xFFE2E4EC),
+            inverseSurface: Color(0xFF1B1E27),
+            onInverseSurface: Color(0xFFF2F4F8),
+            inversePrimary: SctvColors.darkPrimary,
           );
 
     return _buildTheme(
@@ -83,22 +92,36 @@ abstract final class SctvTheme {
   static ThemeData dark({ColorScheme? dynamicScheme}) {
     final scheme = dynamicScheme != null
         ? dynamicScheme.harmonized()
-        : ColorScheme.fromSeed(
-            seedColor: SctvColors.darkPrimary,
-            brightness: Brightness.dark,
-          ).copyWith(
+        : const ColorScheme.dark(
             primary: SctvColors.darkPrimary,
-            onPrimary: const Color(0xFF2B0207),
-            primaryContainer: const Color(0xFF4F141B),
-            onPrimaryContainer: const Color(0xFFFFD9DC),
+            onPrimary: Colors.white,
+            primaryContainer: Color(0xFF4A1820),
+            onPrimaryContainer: Color(0xFFFFD9DC),
+            secondary: Color(0xFFA8B0C2),
+            onSecondary: SctvColors.darkCanvas,
+            secondaryContainer: Color(0xFF202532),
+            onSecondaryContainer: Color(0xFFE5E9F2),
+            tertiary: Color(0xFF60A5FA),
+            onTertiary: SctvColors.darkCanvas,
+            tertiaryContainer: Color(0xFF192B48),
+            onTertiaryContainer: Color(0xFFD6E6FF),
+            error: Color(0xFFF87171),
+            onError: Color(0xFF450A0A),
+            errorContainer: Color(0xFF4C1D24),
+            onErrorContainer: Color(0xFFFECACA),
             surface: SctvColors.darkCanvas,
-            surfaceContainerLowest: SctvColors.cinemaBlack,
+            onSurface: Color(0xFFF2F4F8),
+            onSurfaceVariant: Color(0xFFA8B0C2),
+            surfaceContainerLowest: Color(0xFF0A0C10),
             surfaceContainerLow: SctvColors.darkSurface,
-            surfaceContainer: SctvColors.darkSurfaceElevated,
-            surfaceContainerHigh: const Color(0xFF242938),
-            onSurface: SctvColors._darkOnSurface,
-            onSurfaceVariant: SctvColors._darkOnSurfaceVariant,
-            outlineVariant: SctvExtraColors.dark.dividerHairline,
+            surfaceContainer: SctvColors.darkSurface,
+            surfaceContainerHigh: SctvColors.darkSurfaceElevated,
+            surfaceContainerHighest: Color(0xFF292F40),
+            outline: Color(0xFF6D7588),
+            outlineVariant: Color(0xFF2A2F3D),
+            inverseSurface: Color(0xFFF2F4F8),
+            onInverseSurface: Color(0xFF14151A),
+            inversePrimary: SctvColors.lightPrimary,
           );
 
     return _buildTheme(
@@ -121,7 +144,7 @@ abstract final class SctvTheme {
   }) {
     final isDark = colorScheme.brightness == Brightness.dark;
     final snackBarBackground =
-        isDark ? const Color(0xFF242938) : const Color(0xFF1C202C);
+        isDark ? const Color(0xFF242938) : const Color(0xFF1B1E27);
 
     return ThemeData(
       useMaterial3: true,
@@ -176,9 +199,67 @@ abstract final class SctvTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: cardColor,
         surfaceTintColor: Colors.transparent,
-        height: 64,
-        indicatorColor: colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.12),
+        height: 68,
+        indicatorColor: colorScheme.secondaryContainer,
+        iconTheme: WidgetStateProperty.resolveWith<IconThemeData>((states) {
+          final isSelected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            size: 24,
+            color: isSelected
+                ? colorScheme.onSecondaryContainer
+                : colorScheme.onSurfaceVariant,
+          );
+        }),
+        labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
+          final isSelected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected
+                ? colorScheme.onSurface
+                : colorScheme.onSurfaceVariant,
+          );
+        }),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      ),
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primary;
+          }
+          return colorScheme.surfaceContainerHighest;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimary;
+          }
+          return colorScheme.outline;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return colorScheme.outline;
+        }),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.secondaryContainer;
+            }
+            return Colors.transparent;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onSecondaryContainer;
+            }
+            return colorScheme.onSurface;
+          }),
+          side: WidgetStatePropertyAll<BorderSide>(
+            BorderSide(color: colorScheme.outline, width: 1),
+          ),
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

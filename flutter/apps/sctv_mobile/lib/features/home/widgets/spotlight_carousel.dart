@@ -48,7 +48,7 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final nextFraction = MediaQuery.sizeOf(context).width >= 600 ? 0.62 : 0.92;
+    final nextFraction = MediaQuery.sizeOf(context).width >= 600 ? 0.56 : 0.84;
     if (_pageController == null || _lastViewportFraction != nextFraction) {
       final oldController = _pageController;
       _lastViewportFraction = nextFraction;
@@ -130,97 +130,68 @@ class _SpotlightCarouselState extends State<SpotlightCarousel> {
       return const SizedBox.shrink();
     }
 
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final viewportFraction = _lastViewportFraction ?? 0.92;
     final controller = _pageController;
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+    final cardHeight = isWide ? 212.0 : 184.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          child: Text(
-            '最新播出',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: SctvSectionHeader(
+            title: '最新播出',
+            count: widget.entries.length,
+          ),
+        ),
+        SizedBox(
+          height: cardHeight,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollStartNotification &&
+                  notification.dragDetails != null) {
+                _userDragging = true;
+                _syncAutoAdvanceTimer();
+              } else if (notification is ScrollEndNotification &&
+                  _userDragging) {
+                _userDragging = false;
+                _syncAutoAdvanceTimer();
+              }
+              return false;
+            },
+            child: PageView.builder(
+              controller: controller,
+              padEnds: false,
+              physics: adaptiveScrollPhysics(
+                context,
+                parent: const PageScrollPhysics(),
+              ),
+              itemCount: _canLoop ? null : _entryCount,
+              onPageChanged: (virtualIndex) {
+                final nextActual = virtualIndex % _entryCount;
+                if (nextActual != _activeIndex) {
+                  setState(() => _activeIndex = nextActual);
+                }
+              },
+              itemBuilder: (context, virtualIndex) {
+                final entry = widget.entries[virtualIndex % _entryCount];
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: 12,
+                    right: _canLoop ? 0 : 12,
+                  ),
+                  child: _SpotlightCard(
+                    key: ValueKey<String>(
+                      'spotlight-card-${entry.programmeId}',
+                    ),
+                    entry: entry,
+                    onTap: () => widget.onTapEntry(entry),
+                  ),
+                );
+              },
             ),
           ),
         ),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cardWidth = constraints.maxWidth * viewportFraction - 10;
-            final cardHeight = (cardWidth * 9 / 16).clamp(176.0, 260.0);
-
-            return SizedBox(
-              height: cardHeight,
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification is ScrollStartNotification &&
-                      notification.dragDetails != null) {
-                    _userDragging = true;
-                    _syncAutoAdvanceTimer();
-                  } else if (notification is ScrollEndNotification &&
-                      _userDragging) {
-                    _userDragging = false;
-                    _syncAutoAdvanceTimer();
-                  }
-                  return false;
-                },
-                child: PageView.builder(
-                  controller: controller,
-                  physics: adaptiveScrollPhysics(
-                    context,
-                    parent: const PageScrollPhysics(),
-                  ),
-                  itemCount: _canLoop ? null : _entryCount,
-                  onPageChanged: (virtualIndex) {
-                    final nextActual = virtualIndex % _entryCount;
-                    if (nextActual != _activeIndex) {
-                      setState(() => _activeIndex = nextActual);
-                    }
-                  },
-                  itemBuilder: (context, virtualIndex) {
-                    final entry = widget.entries[virtualIndex % _entryCount];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      child: _SpotlightCard(
-                        key: ValueKey<String>(
-                          'spotlight-card-${entry.programmeId}',
-                        ),
-                        entry: entry,
-                        onTap: () => widget.onTapEntry(entry),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            );
-          },
-        ),
-        if (_canLoop) ...<Widget>[
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List<Widget>.generate(_entryCount, (index) {
-              final selected = index == _activeIndex;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: selected ? 18 : 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant.withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              );
-            }),
-          ),
-        ],
       ],
     );
   }
@@ -239,6 +210,7 @@ class _SpotlightCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isCupertino = isCupertinoPlatform(context);
     final date = entry.broadcastDate?.trim();
     final metaLabel = (date != null && date.isNotEmpty)
         ? '${entry.programmeName} · $date'
@@ -262,11 +234,12 @@ class _SpotlightCard extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: <double>[0.0, 0.42, 1.0],
+                stops: <double>[0.0, 0.38, 0.68, 1.0],
                 colors: <Color>[
-                  Color(0x33000000),
-                  Color(0x14000000),
-                  Color(0xCC06080C),
+                  Color(0x40000000),
+                  Color(0x00000000),
+                  Color(0x8F000000),
+                  Color(0xD6000000),
                 ],
               ),
             ),
@@ -274,72 +247,70 @@ class _SpotlightCard extends StatelessWidget {
           Positioned(
             top: 12,
             left: 12,
+            right: 52,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
+                    horizontal: 8,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0x990D0F14),
-                    borderRadius: BorderRadius.circular(20),
+                    color: colorScheme.primary,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          shape: BoxShape.circle,
+                      if (entry.isPinned) ...<Widget>[
+                        Icon(
+                          isCupertino
+                              ? CupertinoIcons.pin_fill
+                              : Icons.push_pin_rounded,
+                          size: 11,
+                          color: Colors.white,
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      const Text(
-                        '最新',
-                        style: TextStyle(
+                        const SizedBox(width: 3),
+                      ],
+                      Text(
+                        entry.isPinned ? '置顶 · 最新' : '最新',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          height: 1.1,
+                          height: 1.15,
                         ),
                       ),
                     ],
                   ),
                 ),
-                if (entry.isPinned) ...<Widget>[
+                if (date != null && date.isNotEmpty) ...<Widget>[
                   const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.90),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          CupertinoIcons.pin_fill,
-                          size: 10,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x85000000),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        date,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          height: 1.15,
+                          fontFeatures: <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
                         ),
-                        SizedBox(width: 3),
-                        Text(
-                          '置顶',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            height: 1.1,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -347,21 +318,41 @@ class _SpotlightCard extends StatelessWidget {
             ),
           ),
           Positioned(
+            top: 12,
+            right: 12,
+            child: Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: Color(0x7A000000),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                isCupertino
+                    ? CupertinoIcons.play_fill
+                    : Icons.play_arrow_rounded,
+                size: isCupertino ? 15 : 20,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          Positioned(
             left: 14,
             right: 14,
-            bottom: 12,
+            bottom: 14,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  metaLabel,
+                  entry.programmeName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.86),
+                    color: Colors.white.withValues(alpha: 0.88),
                     fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 3),
