@@ -3,7 +3,6 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import {
-  ENTITY_ID_PATTERN,
   ProgrammeFailure,
   findLatestBroadcastDate,
   selectLatestBroadcastDates,
@@ -13,6 +12,7 @@ import type { BroadcastDate, Programme, ProgrammeContent, SpotlightSlide } from 
 
 import { AppCache } from '../cache/app-cache.js';
 import type { UpstreamProgrammeClient } from '../upstream/programme-client.js';
+import { ENTITY_ID_PATTERN } from '../upstream/validators.js';
 import { zodValidator } from './validation.js';
 
 const DEFAULT_CACHE_MAX_ENTRIES = 512;

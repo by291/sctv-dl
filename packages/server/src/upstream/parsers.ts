@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { ISO_DATE_PATTERN } from './dates.js';
-import { ProgrammeFailure } from './failure.js';
-import type { BroadcastDate, Programme, ProgrammeContent } from './models.js';
+import { ISO_DATE_PATTERN, ProgrammeFailure } from '@sctv/core';
+import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+
 import { ENTITY_ID_PATTERN, isTrustedMediaUrl, normalizeCoverUrl } from './validators.js';
 
 const DEFAULT_UPSTREAM_ERROR_MESSAGE = '节目服务暂时不可用';

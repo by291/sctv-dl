@@ -1,5 +1,6 @@
-import { ProgrammeFailure } from './failure.js';
-import { DEFAULT_IMAGE_ORIGIN } from './models.js';
+import { ProgrammeFailure } from '@sctv/core';
+
+import { DEFAULT_IMAGE_ORIGIN } from './constants.js';
 
 /**
  * Restricts entity IDs (`programmeId`, `dateId`) to URL-safe identifier characters,

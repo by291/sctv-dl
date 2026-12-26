@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
+import { ProgrammeFailure } from '@sctv/core';
+
 import {
   DEFAULT_IMAGE_ORIGIN,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MAXIMUM_METADATA_BODY_BYTES,
   MEDIA_REFERER,
-  ProgrammeFailure,
   UPSTREAM_API_ORIGIN,
+} from '../src/upstream/constants.js';
+import {
   isTrustedMediaUrl,
   normalizeCoverUrl,
   validateEntityId,
-} from '../src/index.js';
+} from '../src/upstream/validators.js';
 
-describe('domain constants', () => {
+describe('upstream constants', () => {
   it('exports verified upstream origins, referer, and safety limits', () => {
     expect(UPSTREAM_API_ORIGIN).toBe('https://gw.scgchc.com');
     expect(DEFAULT_IMAGE_ORIGIN).toBe('https://kscgc.scgchc.com');

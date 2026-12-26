@@ -3,15 +3,15 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 
 import {
-  MEDIA_REFERER,
   ProgrammeFailure,
-  isTrustedMediaUrl,
   sanitizeVideoFilename,
   toApiErrorPayload,
   toAsciiFallbackFilename,
 } from '@sctv/core';
 
+import { MEDIA_REFERER } from '../upstream/constants.js';
 import { cancelBodySafely, isTimeoutError } from '../upstream/stream-utils.js';
+import { isTrustedMediaUrl } from '../upstream/validators.js';
 
 const FORWARDED_REQUEST_HEADERS = ['range', 'if-range'] as const;
 

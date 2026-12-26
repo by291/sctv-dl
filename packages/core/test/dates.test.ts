@@ -4,7 +4,6 @@ import {
   findLatestBroadcastDate,
   isIsoDateString,
   selectLatestBroadcastDates,
-  spotlightSlideSchema,
 } from '../src/index.js';
 import type { BroadcastDate } from '../src/index.js';
 
@@ -64,33 +63,5 @@ describe('selectLatestBroadcastDates', () => {
     ]);
     expect(selectLatestBroadcastDates(dates, 0)).toEqual([]);
     expect(dates).toEqual(snapshot);
-  });
-});
-
-describe('spotlightSlideSchema', () => {
-  it('validates a normalized spotlight slide payload', () => {
-    const parsed = spotlightSlideSchema.parse({
-      programme: {
-        id: '1',
-        name: '四川新闻联播',
-        coverUrl: 'https://kscgc.scgchc.com/sctv/1.jpg',
-      },
-      dateId: '10790',
-      broadcastDate: '2026-12-26',
-      totalCount: 5,
-      lead: {
-        id: 'c1',
-        title: '今日头版',
-        coverUrl: 'https://kscgc.scgchc.com/sctv/c1.jpg',
-        videoUrl: 'https://fscgc.scgchc.com/c1.mp4',
-        standardVideoUrl: null,
-        pubTime: '2026-12-26 19:00:00',
-        playable: true,
-      },
-      sideClips: [],
-    });
-
-    expect(parsed.programme.id).toBe('1');
-    expect(parsed.totalCount).toBe(5);
   });
 });

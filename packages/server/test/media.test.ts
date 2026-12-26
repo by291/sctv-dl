@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 import type { ApiErrorPayload } from '@sctv/core';
-import { MEDIA_REFERER } from '@sctv/core';
 
 import { createApp } from '../src/app.js';
 import { createMediaRoutes } from '../src/routes/media.js';
+import { MEDIA_REFERER } from '../src/upstream/constants.js';
 
 const TRUSTED_MEDIA_URL = 'https://fscgc.scgchc.com/a.mp4';
 const tempDirs: string[] = [];

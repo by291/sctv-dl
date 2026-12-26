@@ -1,17 +1,14 @@
+import { ProgrammeFailure } from '@sctv/core';
 import type { BroadcastDate, Programme, ProgrammeContent } from '@sctv/core';
+
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   MAXIMUM_METADATA_BODY_BYTES,
-  ProgrammeFailure,
   UPSTREAM_API_ORIGIN,
-  parseContents,
-  parseDates,
-  parseEnvelope,
-  parseProgrammes,
-  validateEntityId,
-} from '@sctv/core';
-
+} from './constants.js';
+import { parseContents, parseDates, parseEnvelope, parseProgrammes } from './parsers.js';
 import { cancelBodySafely, classifyTransportError, readBoundedUtf8Body } from './stream-utils.js';
+import { validateEntityId } from './validators.js';
 
 const PROGRAMMES_PAGE_SIZE = 100;
 
