@@ -1,12 +1,14 @@
 import type { Programme, ProgrammeContent } from '@sctv/core';
 
-import type { SavedVideoEntry } from '../../services/storage/saved-videos-store.js';
-import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
-import { formatPublishTime } from '../../shared/format-time.js';
-import { orderProgrammesWithPins } from '../../shared/programme-utils.js';
-import { getWatchProgressSummary } from '../history/watch-progress.js';
-import { scoreTextMatch } from './pinyin-match.js';
-import { parseSearchQuery } from './query-parser.js';
+import { buildWatchPath } from '@/app/routes';
+import { getWatchProgressSummary } from '@/features/library/watch-progress';
+import { formatPublishTime } from '@/lib/format-time';
+import { orderProgrammesWithPins } from '@/lib/programme-utils';
+import type { SavedVideoEntry } from '@/stores/bookmarks-store';
+import type { WatchHistoryEntry } from '@/stores/history-store';
+import type { ActiveWatchContext } from '@/stores/watch-context-store';
+import { scoreTextMatch } from './pinyin-match';
+import { parseSearchQuery } from './query-parser';
 
 const MAX_DEFAULT_PROGRAMMES = 6;
 const MAX_DEFAULT_SAVED = 3;
@@ -17,69 +19,12 @@ const MAX_PROGRAMME_MATCHES = 6;
 const MAX_PROGRAMME_WITH_DATE_MATCHES = 4;
 const MAX_SAVED_MATCHES = 4;
 const MAX_HISTORY_MATCHES = 4;
-const MAX_CACHED_CLIP_MATCHES = 5;
 
-/**
- * Active watch-page context supplied to {@link buildQuickJumpGroups} so search
- * results prioritize the currently open programme and broadcast edition clips.
- */
-export interface ActiveWatchContext {
-  programmeId: string;
-  programmeName: string;
-  dateId: string | null;
-  broadcastDate: string | null;
-  activeVideoId: string | null;
-  contents: readonly ProgrammeContent[];
-}
-
-/**
- * Snapshot of a cached broadcast clip harvested from TanStack Query caches.
- */
-export interface CachedSearchClip {
-  programmeId: string;
-  programmeName: string;
-  dateId: string;
-  broadcastDate: string | null;
-  content: ProgrammeContent;
-}
-
-/**
- * Navigation action carried by a selectable Quick Jump result row.
- */
-export type QuickJumpAction =
-  | {
-      type: 'open-programme';
-      programme: Programme;
-    }
-  | {
-      type: 'open-date';
-      programmeId: string;
-      isoDate: string;
-    }
-  | {
-      type: 'play-clip';
-      programmeId: string;
-      dateId: string | null;
-      videoId: string;
-    }
-  | {
-      type: 'resume-history';
-      entry: WatchHistoryEntry;
-    };
-
-/**
- * Visual category determining row layout and leading media in `QuickJumpDialog`.
- */
-export type QuickJumpItemKind =
-  | 'date-jump'
-  | 'current-clip'
-  | 'programme'
-  | 'saved'
-  | 'history'
-  | 'cached-clip';
+export type QuickJumpItemKind = 'date-jump' | 'current-clip' | 'programme' | 'saved' | 'history';
 
 /**
  * Display-ready selectable row rendered inside a {@link QuickJumpGroup}.
+ * Carries its canonical destination route `to` directly for navigation.
  */
 export interface QuickJumpItem {
   id: string;
@@ -90,34 +35,21 @@ export interface QuickJumpItem {
   badge?: string | undefined;
   badgeTone?: 'accent' | 'neutral' | 'muted' | undefined;
   disabled: boolean;
-  action: QuickJumpAction;
+  to: string;
 }
 
-/**
- * Named section of Quick Jump search results.
- */
 export interface QuickJumpGroup {
-  id:
-    | 'date-jump'
-    | 'current-clips'
-    | 'programmes'
-    | 'saved'
-    | 'history'
-    | 'cached-clips';
+  id: 'date-jump' | 'current-clips' | 'programmes' | 'saved' | 'history';
   label: string;
   items: QuickJumpItem[];
 }
 
-/**
- * Inputs evaluated by {@link buildQuickJumpGroups}.
- */
 export interface QuickJumpEngineInput {
   query: string;
   programmes: readonly Programme[];
   pinnedIds: readonly string[];
-  savedVideos?: readonly SavedVideoEntry[] | undefined;
+  savedVideos: readonly SavedVideoEntry[];
   historyEntries: readonly WatchHistoryEntry[];
-  cachedClips: readonly CachedSearchClip[];
   watchContext: ActiveWatchContext | null;
   referenceDate?: Date | undefined;
 }
@@ -142,13 +74,14 @@ function scoreAndRankProgrammes(
       continue;
     }
 
-    // Add a small pinned tie-breaker without overriding stronger exact/prefix matches.
     const pinnedBonus = pinnedSet.has(programme.id) ? 5 : 0;
     scored.push({ programme, score: baseScore + pinnedBonus, order: i });
   }
 
-  scored.sort((a, b) => b.score - a.score || a.order - b.order);
-  return scored.slice(0, limit).map((entry) => entry.programme);
+  return scored
+    .toSorted((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, limit)
+    .map((entry) => entry.programme);
 }
 
 function toProgrammeItem(
@@ -161,6 +94,7 @@ function toProgrammeItem(
 
   let badge: string | undefined;
   let badgeTone: QuickJumpItem['badgeTone'];
+
   if (isCurrent) {
     badge = '当前节目';
     badgeTone = 'accent';
@@ -177,78 +111,68 @@ function toProgrammeItem(
     badge,
     badgeTone,
     disabled: false,
-    action: { type: 'open-programme', programme },
+    to: buildWatchPath({ programmeId: programme.id }),
   };
 }
 
 function toSavedVideoItem(entry: SavedVideoEntry): QuickJumpItem {
-  const subtitleParts = [entry.programmeName];
-  if (entry.date) {
-    subtitleParts.push(entry.date);
-  }
+  const subtitle = entry.date ? `${entry.programmeName} · ${entry.date}` : entry.programmeName;
 
   return {
     id: `saved:${entry.contentId}`,
     kind: 'saved',
     title: entry.title || entry.programmeName,
-    subtitle: subtitleParts.join(' · '),
+    subtitle,
     coverUrl: entry.coverUrl,
     badge: '已收藏',
     badgeTone: 'accent',
     disabled: false,
-    action: {
-      type: 'play-clip',
+    to: buildWatchPath({
       programmeId: entry.programmeId,
       dateId: entry.dateId,
       videoId: entry.contentId,
-    },
+    }),
   };
 }
 
 function toHistoryItem(entry: WatchHistoryEntry): QuickJumpItem {
   const progress = getWatchProgressSummary(entry);
-  const subtitleParts = [entry.programmeName];
-  if (entry.date) {
-    subtitleParts.push(entry.date);
-  }
+  const subtitle = entry.date ? `${entry.programmeName} · ${entry.date}` : entry.programmeName;
 
   return {
     id: `history:${entry.contentId}`,
     kind: 'history',
     title: entry.title || entry.programmeName,
-    subtitle: subtitleParts.join(' · '),
+    subtitle,
     coverUrl: entry.coverUrl,
     badge: progress.badgeLabel ?? undefined,
     badgeTone: entry.completed ? 'neutral' : 'muted',
     disabled: false,
-    action: { type: 'resume-history', entry },
+    to: buildWatchPath({
+      programmeId: entry.programmeId,
+      dateId: entry.dateId,
+      videoId: entry.contentId,
+    }),
   };
 }
 
 /**
- * Evaluates a Quick Jump query across date intents, active watch-edition clips,
- * programmes (Chinese/pinyin), watch history, and cached broadcast clips.
+ * Evaluates a Quick Jump query deterministically across:
+ * 1. Date Jump intents (`YYYY-MM-DD`, `M月D日`, `今天/昨天/前天`)
+ * 2. Active WatchPage edition clips
+ * 3. Programmes (Chinese & pinyin)
+ * 4. Saved Bookmarks
+ * 5. Watch History
  */
-export function buildQuickJumpGroups(
-  input: QuickJumpEngineInput,
-): QuickJumpGroup[] {
-  const {
-    query,
-    programmes,
-    pinnedIds,
-    savedVideos = [],
-    historyEntries,
-    cachedClips,
-    watchContext,
-    referenceDate,
-  } = input;
+export function buildQuickJumpGroups(input: QuickJumpEngineInput): QuickJumpGroup[] {
+  const { query, programmes, pinnedIds, savedVideos, historyEntries, watchContext, referenceDate } =
+    input;
 
   const pinnedSet = new Set(pinnedIds);
   const orderedProgrammes = orderProgrammesWithPins(programmes, pinnedSet);
   const parsed = parseSearchQuery(query, referenceDate);
 
-  // Zero-query default view: pinned/top programmes, top 3 saved videos, and
-  // up to 3 non-duplicate recent watch history entries.
+  // Zero-query default view: top programmes, top saved bookmarks, and recent history.
   if (parsed.raw.length === 0) {
     const groups: QuickJumpGroup[] = [];
     const seenDefaultContentIds = new Set<string>();
@@ -260,21 +184,16 @@ export function buildQuickJumpGroups(
         items: orderedProgrammes
           .slice(0, MAX_DEFAULT_PROGRAMMES)
           .map((programme) =>
-            toProgrammeItem(
-              programme,
-              pinnedSet,
-              watchContext?.programmeId ?? null,
-            ),
+            toProgrammeItem(programme, pinnedSet, watchContext?.programmeId ?? null),
           ),
       });
     }
 
     if (savedVideos.length > 0) {
-      const topSaved = savedVideos.slice(0, MAX_DEFAULT_SAVED);
       groups.push({
         id: 'saved',
         label: '我的收藏',
-        items: topSaved.map((entry) => {
+        items: savedVideos.slice(0, MAX_DEFAULT_SAVED).map((entry) => {
           seenDefaultContentIds.add(entry.contentId);
           return toSavedVideoItem(entry);
         }),
@@ -296,7 +215,7 @@ export function buildQuickJumpGroups(
     return groups;
   }
 
-  // Date-intent queries prioritize direct calendar jumps (with optional programme filtering).
+  // Date-intent queries prioritize direct calendar jumps (anchored on active watch programme).
   if (parsed.dateIntent) {
     const { isoDate, label } = parsed.dateIntent;
     const groups: QuickJumpGroup[] = [];
@@ -310,6 +229,7 @@ export function buildQuickJumpGroups(
         pinnedSet,
         MAX_DATE_JUMP_ITEMS,
       );
+
       for (const programme of matched) {
         if (!seenProgrammeIds.has(programme.id)) {
           seenProgrammeIds.add(programme.id);
@@ -317,11 +237,8 @@ export function buildQuickJumpGroups(
         }
       }
     } else {
-      // Pure date query: anchor on the active WatchView programme first if present.
       if (watchContext) {
-        const activeProgramme = programmes.find(
-          (item) => item.id === watchContext.programmeId,
-        );
+        const activeProgramme = programmes.find((item) => item.id === watchContext.programmeId);
         if (activeProgramme) {
           seenProgrammeIds.add(activeProgramme.id);
           targetProgrammes.push(activeProgramme);
@@ -345,6 +262,7 @@ export function buildQuickJumpGroups(
         label: '日期直达',
         items: targetProgrammes.map((programme) => {
           const isCurrent = watchContext?.programmeId === programme.id;
+
           return {
             id: `date-jump:${programme.id}:${isoDate}`,
             kind: 'date-jump',
@@ -353,11 +271,10 @@ export function buildQuickJumpGroups(
             badge: isCurrent ? '当前节目' : undefined,
             badgeTone: isCurrent ? 'accent' : undefined,
             disabled: false,
-            action: {
-              type: 'open-date',
+            to: buildWatchPath({
               programmeId: programme.id,
-              isoDate,
-            },
+              date: isoDate,
+            }),
           };
         }),
       });
@@ -376,11 +293,7 @@ export function buildQuickJumpGroups(
           id: 'programmes',
           label: '节目',
           items: matchedProgrammes.map((programme) =>
-            toProgrammeItem(
-              programme,
-              pinnedSet,
-              watchContext?.programmeId ?? null,
-            ),
+            toProgrammeItem(programme, pinnedSet, watchContext?.programmeId ?? null),
           ),
         });
       }
@@ -389,14 +302,11 @@ export function buildQuickJumpGroups(
     return groups;
   }
 
-  // Keyword-only search across current edition clips, programmes, history, and cached clips.
+  // Keyword search across current edition clips, programmes, saved bookmarks, and history.
   const keyword = parsed.keyword;
   const groups: QuickJumpGroup[] = [];
   const seenContentIds = new Set<string>();
 
-  // Memoize programme-name scores per search call so up to 500 saved videos
-  // and 100 history entries sharing the same handful of programmes never
-  // re-score identical `programmeName` strings hundreds of times per keystroke.
   const programmeNameScores = new Map<string, number>();
   const scoreProgrammeName = (programmeName: string): number => {
     const cached = programmeNameScores.get(programmeName);
@@ -428,22 +338,19 @@ export function buildQuickJumpGroups(
       }
     }
 
-    // Keep playable clips ahead of unavailable entries so dead sources never
-    // steal top slots or initial keyboard focus.
-    scoredClips.sort(
-      (a, b) =>
-        Number(b.content.playable) - Number(a.content.playable) ||
-        b.score - a.score ||
-        a.order - b.order,
-    );
+    const topClips = scoredClips
+      .toSorted(
+        (a, b) =>
+          Number(b.content.playable) - Number(a.content.playable) ||
+          b.score - a.score ||
+          a.order - b.order,
+      )
+      .slice(0, MAX_CURRENT_CLIPS);
 
-    const topClips = scoredClips.slice(0, MAX_CURRENT_CLIPS);
     if (topClips.length > 0) {
       groups.push({
         id: 'current-clips',
-        label: watchContext.broadcastDate
-          ? `本期视频 · ${watchContext.broadcastDate}`
-          : '本期视频',
+        label: watchContext.broadcastDate ? `本期视频 · ${watchContext.broadcastDate}` : '本期视频',
         items: topClips.map(({ content }) => {
           seenContentIds.add(content.id);
           const isPlaying = watchContext.activeVideoId === content.id;
@@ -451,6 +358,7 @@ export function buildQuickJumpGroups(
 
           let badge: string | undefined;
           let badgeTone: QuickJumpItem['badgeTone'];
+
           if (!content.playable) {
             badge = '暂无视频';
             badgeTone = 'muted';
@@ -470,12 +378,11 @@ export function buildQuickJumpGroups(
             badge,
             badgeTone,
             disabled: !content.playable,
-            action: {
-              type: 'play-clip',
+            to: buildWatchPath({
               programmeId: watchContext.programmeId,
               dateId: watchContext.dateId,
               videoId: content.id,
-            },
+            }),
           };
         }),
       });
@@ -489,22 +396,17 @@ export function buildQuickJumpGroups(
     MAX_PROGRAMME_MATCHES,
     scoreProgrammeName,
   );
+
   if (matchedProgrammes.length > 0) {
     groups.push({
       id: 'programmes',
       label: '节目',
       items: matchedProgrammes.map((programme) =>
-        toProgrammeItem(
-          programme,
-          pinnedSet,
-          watchContext?.programmeId ?? null,
-        ),
+        toProgrammeItem(programme, pinnedSet, watchContext?.programmeId ?? null),
       ),
     });
   }
 
-  // Match explicitly bookmarked videos before watch history and cached clips,
-  // recording matched `contentId`s so downstream sections stay deduplicated.
   const scoredSaved: Array<{
     entry: SavedVideoEntry;
     score: number;
@@ -519,18 +421,17 @@ export function buildQuickJumpGroups(
 
     const titleScore = scoreTextMatch(keyword, entry.title);
     const programmeScore = scoreProgrammeName(entry.programmeName);
-    const bestScore = Math.max(
-      titleScore,
-      programmeScore > 0 ? programmeScore - 10 : 0,
-    );
+    const bestScore = Math.max(titleScore, programmeScore > 0 ? programmeScore - 10 : 0);
 
     if (bestScore > 0) {
       scoredSaved.push({ entry, score: bestScore, order: i });
     }
   }
 
-  scoredSaved.sort((a, b) => b.score - a.score || a.order - b.order);
-  const topSaved = scoredSaved.slice(0, MAX_SAVED_MATCHES);
+  const topSaved = scoredSaved
+    .toSorted((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, MAX_SAVED_MATCHES);
+
   if (topSaved.length > 0) {
     groups.push({
       id: 'saved',
@@ -563,8 +464,10 @@ export function buildQuickJumpGroups(
     }
   }
 
-  scoredHistory.sort((a, b) => b.score - a.score || a.order - b.order);
-  const topHistory = scoredHistory.slice(0, MAX_HISTORY_MATCHES);
+  const topHistory = scoredHistory
+    .toSorted((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, MAX_HISTORY_MATCHES);
+
   if (topHistory.length > 0) {
     groups.push({
       id: 'history',
@@ -572,72 +475,6 @@ export function buildQuickJumpGroups(
       items: topHistory.map(({ entry }) => {
         seenContentIds.add(entry.contentId);
         return toHistoryItem(entry);
-      }),
-    });
-  }
-
-  const scoredCached: Array<{
-    clip: CachedSearchClip;
-    score: number;
-    order: number;
-  }> = [];
-
-  for (let i = 0; i < cachedClips.length; i += 1) {
-    const clip = cachedClips[i];
-    if (!clip || seenContentIds.has(clip.content.id)) {
-      continue;
-    }
-
-    const score = scoreTextMatch(keyword, clip.content.title);
-    if (score > 0) {
-      scoredCached.push({ clip, score, order: i });
-    }
-  }
-
-  scoredCached.sort(
-    (a, b) =>
-      Number(b.clip.content.playable) - Number(a.clip.content.playable) ||
-      b.score - a.score ||
-      a.order - b.order,
-  );
-  const topCached: CachedSearchClip[] = [];
-  for (const candidate of scoredCached) {
-    if (topCached.length >= MAX_CACHED_CLIP_MATCHES) {
-      break;
-    }
-    if (seenContentIds.has(candidate.clip.content.id)) {
-      continue;
-    }
-    seenContentIds.add(candidate.clip.content.id);
-    topCached.push(candidate.clip);
-  }
-
-  if (topCached.length > 0) {
-    groups.push({
-      id: 'cached-clips',
-      label: '最新播出',
-      items: topCached.map((clip) => {
-        const subtitleParts = [clip.programmeName];
-        if (clip.broadcastDate) {
-          subtitleParts.push(clip.broadcastDate);
-        }
-
-        return {
-          id: `cached-clip:${clip.programmeId}:${clip.dateId}:${clip.content.id}`,
-          kind: 'cached-clip',
-          title: clip.content.title,
-          subtitle: subtitleParts.join(' · '),
-          coverUrl: clip.content.coverUrl,
-          badge: clip.content.playable ? undefined : '暂无视频',
-          badgeTone: clip.content.playable ? undefined : 'muted',
-          disabled: !clip.content.playable,
-          action: {
-            type: 'play-clip',
-            programmeId: clip.programmeId,
-            dateId: clip.dateId,
-            videoId: clip.content.id,
-          },
-        };
       }),
     });
   }
