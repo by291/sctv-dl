@@ -84,9 +84,12 @@ export function useCinemaPlayer({
   const expectedRateRef = useRef<number | null>(null);
   const activeQualityRef = useRef<CinemaQuality>('hd');
   const mountedContentIdRef = useRef<string | null>(null);
+  const autoAdvancePendingRef = useRef<boolean>(false);
+  const retryAutoPlayPendingRef = useRef<boolean>(false);
 
   // Select primitive preference fields so React 19 + Zustand v5 stay stable.
   const playbackRate = usePreferencesStore((state) => state.playbackRate);
+  const autoPlay = usePreferencesStore((state) => state.autoPlay);
   const autoPlayNext = usePreferencesStore((state) => state.autoPlayNext);
   const updatePreferences = usePreferencesStore((state) => state.update);
 
@@ -115,6 +118,7 @@ export function useCinemaPlayer({
     hasNext,
     onNext,
     playbackRate,
+    autoPlay,
     autoPlayNext,
     updatePreferences,
   });
@@ -129,6 +133,7 @@ export function useCinemaPlayer({
       hasNext,
       onNext,
       playbackRate,
+      autoPlay,
       autoPlayNext,
       updatePreferences,
     };
@@ -141,6 +146,7 @@ export function useCinemaPlayer({
     hasNext,
     onNext,
     playbackRate,
+    autoPlay,
     autoPlayNext,
     updatePreferences,
   ]);
@@ -229,6 +235,15 @@ export function useCinemaPlayer({
     lastSavedAtRef.current = 0;
     lastPositionRef.current = { time: 0, duration: 0 };
 
+    // Honour the user's `autoPlay` preference on open/switch, while still
+    // starting playback automatically after `自动连播` advance or error retry.
+    const shouldAutoPlay =
+      latestRef.current.autoPlay ||
+      autoAdvancePendingRef.current ||
+      retryAutoPlayPendingRef.current;
+    autoAdvancePendingRef.current = false;
+    retryAutoPlayPendingRef.current = false;
+
     let activeInstance: CinemaPlayerInstance | null = null;
 
     const qualityControls: NonNullable<ArtplayerOption['controls']> = sdStreamUrl
@@ -287,6 +302,7 @@ export function useCinemaPlayer({
       container,
       url: initialUrl,
       ...(content.coverUrl ? { poster: content.coverUrl } : {}),
+      autoplay: shouldAutoPlay,
       lang: 'zh-cn',
       theme: PLAYBACK_THEME_ACCENT,
       pip: true,
@@ -305,6 +321,15 @@ export function useCinemaPlayer({
       },
       controls: qualityControls,
       settings: [
+        {
+          html: '自动播放',
+          switch: latestRef.current.autoPlay,
+          onSwitch(item) {
+            const nextValue = !item.switch;
+            latestRef.current.updatePreferences({ autoPlay: nextValue });
+            return nextValue;
+          },
+        },
         {
           html: '自动连播',
           switch: latestRef.current.autoPlayNext,
@@ -367,6 +392,10 @@ export function useCinemaPlayer({
           title: `已恢复至 ${formatPlaybackTime(targetSeconds)}`,
         });
       }
+
+      if (shouldAutoPlay && !instance.playing) {
+        instance.play();
+      }
     };
 
     const handleTimeUpdate = () => {
@@ -390,6 +419,7 @@ export function useCinemaPlayer({
 
       const snapshot = latestRef.current;
       if (snapshot.autoPlayNext && snapshot.hasNext && snapshot.onNext) {
+        autoAdvancePendingRef.current = true;
         snapshot.onNext();
       }
     };
@@ -520,6 +550,7 @@ export function useCinemaPlayer({
   );
 
   const retryPlayback = useCallback(() => {
+    retryAutoPlayPendingRef.current = true;
     setMediaError(false);
     setRetryNonce((prev) => prev + 1);
   }, []);

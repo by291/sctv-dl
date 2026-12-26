@@ -302,11 +302,13 @@ describe('usePreferencesStore', () => {
     expect({
       theme: state.theme,
       playbackRate: state.playbackRate,
+      autoPlay: state.autoPlay,
       autoPlayNext: state.autoPlayNext,
     }).toEqual(DEFAULT_PREFERENCES);
     expect(DEFAULT_PREFERENCES).toEqual({
       theme: 'light',
       playbackRate: 1,
+      autoPlay: true,
       autoPlayNext: true,
     });
     expect(document.documentElement.dataset.theme).toBe('light');
@@ -316,6 +318,7 @@ describe('usePreferencesStore', () => {
     const { result } = renderHook(() => ({
       theme: usePreferencesStore((state) => state.theme),
       playbackRate: usePreferencesStore((state) => state.playbackRate),
+      autoPlay: usePreferencesStore((state) => state.autoPlay),
       autoPlayNext: usePreferencesStore((state) => state.autoPlayNext),
     }));
 
@@ -325,18 +328,21 @@ describe('usePreferencesStore', () => {
     expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
+      autoPlay: true,
       autoPlayNext: true,
     });
     expect(document.documentElement.dataset.theme).toBe('dark');
 
     act(() => {
       usePreferencesStore.getState().update({
+        autoPlay: false,
         autoPlayNext: false,
       });
     });
     expect(result.current).toEqual({
       theme: 'dark',
       playbackRate: 1.5,
+      autoPlay: false,
       autoPlayNext: false,
     });
     expect(
@@ -356,6 +362,7 @@ describe('usePreferencesStore', () => {
         theme: 'midnight',
         playbackRate: 99,
         watchLayout: 'cinema',
+        autoPlay: 'no',
         autoPlayNext: 'yes',
       }),
     );
@@ -363,10 +370,12 @@ describe('usePreferencesStore', () => {
     expect({
       theme: usePreferencesStore.getState().theme,
       playbackRate: usePreferencesStore.getState().playbackRate,
+      autoPlay: usePreferencesStore.getState().autoPlay,
       autoPlayNext: usePreferencesStore.getState().autoPlayNext,
     }).toEqual({
       theme: 'light',
       playbackRate: 1,
+      autoPlay: true,
       autoPlayNext: true,
     });
 

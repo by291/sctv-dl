@@ -75,6 +75,7 @@ interface FakePlayerHarness {
     readonly playbackRate: number;
     setPlaybackRate: (rate: number) => void;
     emit: (event: string, ...args: unknown[]) => void;
+    play: ReturnType<typeof vi.fn>;
     destroy: ReturnType<typeof vi.fn>;
   }>;
 }
@@ -95,6 +96,7 @@ function createFakePlayerHarness(): FakePlayerHarness {
     container.appendChild(video);
 
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+    const play = vi.fn();
     const destroy = vi.fn(() => {
       video.remove();
     });
@@ -121,6 +123,7 @@ function createFakePlayerHarness(): FakePlayerHarness {
           listener(...args);
         }
       },
+      play,
       destroy,
     };
 
@@ -181,6 +184,7 @@ function createFakePlayerHarness(): FakePlayerHarness {
       setMuted(next: boolean) {
         muted = next;
       },
+      play,
       togglePlay: vi.fn(),
       toggleFullscreen() {
         fullscreen = !fullscreen;
@@ -476,8 +480,12 @@ describe('CinemaPlayer', () => {
     expect(qualityControl).toBeDefined();
     expect(qualityControl?.selector?.map((s) => s.html)).toEqual(['原画', '标清']);
 
-    const autoPlaySetting = firstOption.settings?.find((s) => s.html === '自动连播');
+    const autoPlaySetting = firstOption.settings?.find((s) => s.html === '自动播放');
     expect(autoPlaySetting).toBeDefined();
+    expect(autoPlaySetting?.switch).toBe(true);
+
+    const autoPlayNextSetting = firstOption.settings?.find((s) => s.html === '自动连播');
+    expect(autoPlayNextSetting).toBeDefined();
 
     // Selecting `标清` via the in-player control switches stream URL cleanly.
     const sdSelector = qualityControl!.selector![1]!;
@@ -778,6 +786,67 @@ describe('CinemaPlayer', () => {
       />,
     );
     expect(screen.getByRole('button', { name: '收藏' })).toBeDisabled();
+  });
+
+  it('respects persisted autoPlay preference and still auto-plays when advancing via autoPlayNext', () => {
+    const harness = createFakePlayerHarness();
+    usePreferencesStore.getState().update({ autoPlay: false, autoPlayNext: true });
+
+    const { rerender } = render(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        hasNext
+        onNext={vi.fn()}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    const first = harness.instances[0]!;
+    expect(first.option.autoplay).toBe(false);
+    act(() => {
+      first.emit('video:loadedmetadata');
+    });
+    expect(first.play).not.toHaveBeenCalled();
+
+    // Toggling `自动播放` inside Artplayer settings updates preferences store.
+    const autoPlaySetting = first.option.settings!.find((s) => s.html === '自动播放')!;
+    const toggled = autoPlaySetting.onSwitch?.call(
+      {} as never,
+      autoPlaySetting as never,
+      document.createElement('div'),
+      new Event('click'),
+    );
+    expect(toggled).toBe(true);
+    expect(usePreferencesStore.getState().autoPlay).toBe(true);
+
+    // Turn autoPlay back off, then simulate episode end triggering autoPlayNext.
+    usePreferencesStore.getState().update({ autoPlay: false });
+    act(() => {
+      first.emit('video:ended');
+    });
+
+    rerender(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={SINGLE_QUALITY_CONTENT}
+        hasNext={false}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    const nextInstance = harness.instances[1]!;
+    expect(nextInstance.option.autoplay).toBe(true);
+    act(() => {
+      nextInstance.emit('video:loadedmetadata');
+    });
+    expect(nextInstance.play).toHaveBeenCalledTimes(1);
   });
 });
 

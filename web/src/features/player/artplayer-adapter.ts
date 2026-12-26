@@ -43,6 +43,7 @@ export interface CinemaPlayerInstance {
   setCurrentTime: (seconds: number) => void;
   setVolume: (volume: number) => void;
   setMuted: (muted: boolean) => void;
+  play: () => void;
   togglePlay: () => void;
   toggleFullscreen: () => void;
   switchQuality: (url: string) => void;
@@ -215,6 +216,11 @@ export function defaultCreateArtplayer(
     },
     setMuted(muted: boolean) {
       art.muted = muted;
+    },
+    play() {
+      // Swallow browser autoplay policy rejections (`NotAllowedError`) cleanly
+      // so direct deep-links fall back to a ready paused frame without errors.
+      void art.play().catch(() => {});
     },
     togglePlay() {
       art.toggle();

@@ -26,6 +26,7 @@ export type UserTheme = 'light' | 'dark';
 export interface UserPreferences {
   theme: UserTheme;
   playbackRate: number;
+  autoPlay: boolean;
   autoPlayNext: boolean;
 }
 
@@ -35,6 +36,7 @@ export interface UserPreferences {
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: 'light',
   playbackRate: 1,
+  autoPlay: true,
   autoPlayNext: true,
 };
 
@@ -79,6 +81,10 @@ function mergeValidPreferences(
     playbackRate: isValidPlaybackRate(candidate.playbackRate)
       ? candidate.playbackRate
       : base.playbackRate,
+    autoPlay:
+      typeof candidate.autoPlay === 'boolean'
+        ? candidate.autoPlay
+        : base.autoPlay,
     autoPlayNext:
       typeof candidate.autoPlayNext === 'boolean'
         ? candidate.autoPlayNext
@@ -123,6 +129,7 @@ export function createPreferencesStore(
         {
           theme: current.theme,
           playbackRate: current.playbackRate,
+          autoPlay: current.autoPlay,
           autoPlayNext: current.autoPlayNext,
         },
         patch,
