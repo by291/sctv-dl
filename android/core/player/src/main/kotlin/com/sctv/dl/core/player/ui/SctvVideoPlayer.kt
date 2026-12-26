@@ -43,12 +43,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -867,6 +870,7 @@ private fun CenterPlaybackControl(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSeekBar(
     positionMs: Long,
@@ -880,19 +884,43 @@ private fun PlayerSeekBar(
     val liveFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(liveFraction) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val sliderState = remember {
+        SliderState(value = liveFraction)
+    }
 
-    val sliderValue = if (isDragging) dragFraction else liveFraction
+    if (!isDragging && sliderState.value != liveFraction) {
+        sliderState.value = liveFraction
+    }
+
     val enabled = durationMs > 0L
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = if (bufferedPositionMs > positionMs && durationMs > 0L) {
+            Color.White.copy(alpha = 0.45f)
+        } else {
+            Color.White.copy(alpha = 0.25f)
+        },
+        disabledThumbColor = Color.White.copy(alpha = 0.4f),
+        disabledActiveTrackColor = Color.White.copy(alpha = 0.3f),
+        disabledInactiveTrackColor = Color.White.copy(alpha = 0.16f),
+    )
 
+    // Use a slim 5dp track, compact 3x16dp thumb pill, tight 3dp thumb gap, and no trailing stop
+    // dot so the cinema seekbar feels refined rather than Material 3's bulky 16dp form slider.
     Slider(
-        value = sliderValue,
+        state = sliderState,
         enabled = enabled,
+        interactionSource = interactionSource,
+        colors = sliderColors,
         onValueChange = { fraction ->
             if (!isDragging) {
                 isDragging = true
                 onScrubbingChanged(true)
             }
             dragFraction = fraction
+            sliderState.value = fraction
         },
         onValueChangeFinished = {
             val targetMs = (dragFraction * safeDuration).toLong()
@@ -900,18 +928,25 @@ private fun PlayerSeekBar(
             onScrubbingChanged(false)
             onSeekTo(targetMs)
         },
-        colors = SliderDefaults.colors(
-            thumbColor = MaterialTheme.colorScheme.primary,
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-            inactiveTrackColor = if (bufferedPositionMs > positionMs && durationMs > 0L) {
-                Color.White.copy(alpha = 0.45f)
-            } else {
-                Color.White.copy(alpha = 0.25f)
-            },
-            disabledThumbColor = Color.White.copy(alpha = 0.4f),
-            disabledActiveTrackColor = Color.White.copy(alpha = 0.3f),
-            disabledInactiveTrackColor = Color.White.copy(alpha = 0.16f),
-        ),
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = sliderColors,
+                enabled = enabled,
+                thumbSize = DpSize(width = 3.dp, height = 16.dp),
+            )
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                enabled = enabled,
+                colors = sliderColors,
+                drawStopIndicator = null,
+                thumbTrackGapSize = 3.dp,
+                trackInsideCornerSize = 2.dp,
+                modifier = Modifier.height(5.dp),
+            )
+        },
         modifier = modifier.height(28.dp),
     )
 }
