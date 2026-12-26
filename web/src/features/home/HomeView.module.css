@@ -9,7 +9,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: clamp(36px, 4vw, 52px);
+  gap: var(--space-10);
 }
 
 @media (max-width: 720px) {

@@ -64,8 +64,8 @@
   align-items: center;
   /* Reserve 60px side gutters so the 34px prev/next arrows never touch or cover
    * the 16:9 thumbnail or right-hand clip list. */
-  padding: var(--space-8) 60px var(--space-12);
-  min-height: 304px;
+  padding: var(--space-6) 60px var(--space-10);
+  min-height: 288px;
 }
 
 .leadMediaButton {
@@ -387,9 +387,9 @@
 @media (max-width: 1380px) {
   .slideGrid {
     grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
-    gap: var(--space-8);
-    padding: var(--space-8) 58px var(--space-12);
-    min-height: 296px;
+    gap: var(--space-6);
+    padding: var(--space-6) 58px var(--space-10);
+    min-height: 280px;
   }
 
   .leadTitle {
