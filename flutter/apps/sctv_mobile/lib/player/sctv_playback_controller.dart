@@ -175,19 +175,28 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   /// Starts or resumes playback of the currently loaded item.
   Future<void> play() async {
     final engine = _engine;
-    if (engine == null || state.currentItem == null) {
+    if (engine == null || state.currentItem == null || _sessionStopped) {
       return;
     }
     if (state.hasError) {
       await retryCurrent();
       return;
     }
+    final generation = _loadGeneration;
     _intendedPlaying = true;
     await engine.play();
-    if (!ref.mounted) {
+    if (!ref.mounted ||
+        _sessionStopped ||
+        !_intendedPlaying ||
+        generation != _loadGeneration) {
       return;
     }
-    state = state.copyWith(status: SctvPlaybackStatus.playing, errorMessage: null);
+    if (!state.hasError) {
+      state = state.copyWith(
+        status: SctvPlaybackStatus.playing,
+        errorMessage: null,
+      );
+    }
     await _publishMediaState();
   }
 
@@ -308,17 +317,22 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
         return;
       }
       await engine.setSpeed(_effectiveSpeed);
-      if (!ref.mounted || generation != _loadGeneration) {
+      if (!ref.mounted || _sessionStopped || generation != _loadGeneration) {
         return;
       }
       if (state.hasError) {
         _intendedPlaying = false;
         return;
       }
-      _intendedPlaying = shouldResume;
-      if (shouldResume) {
+      // Preserve a user pause that arrived while loadFile/setSpeed was awaiting.
+      final resumeNow = shouldResume && _intendedPlaying && !_sessionStopped;
+      _intendedPlaying = resumeNow;
+      if (resumeNow) {
         await engine.play();
-        if (!ref.mounted || generation != _loadGeneration) {
+        if (!ref.mounted ||
+            _sessionStopped ||
+            !_intendedPlaying ||
+            generation != _loadGeneration) {
           return;
         }
         if (!state.hasError) {
@@ -358,22 +372,26 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       headers: buildTrustedRefererHeaders(targetUrl),
       startAt: preservePosition > Duration.zero ? preservePosition : null,
     );
-    if (!ref.mounted || generation != _loadGeneration) {
+    if (!ref.mounted || _sessionStopped || generation != _loadGeneration) {
       return;
     }
 
     await engine.setSpeed(_effectiveSpeed);
-    if (!ref.mounted || generation != _loadGeneration) {
+    if (!ref.mounted || _sessionStopped || generation != _loadGeneration) {
       return;
     }
     if (state.hasError) {
       _intendedPlaying = false;
       return;
     }
-    _intendedPlaying = shouldResume;
-    if (shouldResume) {
+    final resumeNow = shouldResume && _intendedPlaying && !_sessionStopped;
+    _intendedPlaying = resumeNow;
+    if (resumeNow) {
       await engine.play();
-      if (!ref.mounted || generation != _loadGeneration) {
+      if (!ref.mounted ||
+          _sessionStopped ||
+          !_intendedPlaying ||
+          generation != _loadGeneration) {
         return;
       }
       if (!state.hasError) {
@@ -489,16 +507,39 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   /// Pauses playback cleanly, persists watch progress immediately, and clears
   /// the active OS media session notification on Watch screen exit.
   Future<void> stopAndClearSession() async {
-    await _flushHistoryImmediately();
+    final snapshotItem = _hasLoadedCurrentItem ? _activeItem : null;
+    final snapshotPosition = _lastKnownPosition;
+    final snapshotDuration = _lastKnownDuration;
+
+    // Invalidate the session synchronously before any await so concurrent
+    // completed/playing snapshots cannot trigger autoPlayNext mid-flush.
     final generation = ++_loadGeneration;
     _completedHandledGeneration = generation;
     _sessionStopped = true;
+    _intendedPlaying = false;
     _hasLoadedCurrentItem = false;
     _activeItem = null;
-    _intendedPlaying = false;
-    await _engine?.pause();
-    await _mediaSession?.clearSession();
-    if (!ref.mounted) {
+
+    final engine = _engine;
+    final mediaSession = _mediaSession;
+
+    final pauseFuture = engine?.pause();
+    if (snapshotItem != null) {
+      final now = _clock();
+      _lastHistorySaveAt = now;
+      await _persistHistorySnapshot(
+        item: snapshotItem,
+        position: snapshotPosition,
+        duration: snapshotDuration,
+        timestamp: now,
+      );
+    }
+    await pauseFuture;
+    if (generation != _loadGeneration) {
+      return;
+    }
+    await mediaSession?.clearSession();
+    if (!ref.mounted || generation != _loadGeneration) {
       return;
     }
     state = state.copyWith(
@@ -672,9 +713,12 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
 
     if (shouldAutoPlay) {
-      if (!state.hasError) {
+      if (!state.hasError && _intendedPlaying && !_sessionStopped) {
         await engine.play();
-        if (!ref.mounted || generation != _loadGeneration) {
+        if (!ref.mounted ||
+            _sessionStopped ||
+            !_intendedPlaying ||
+            generation != _loadGeneration) {
           return;
         }
         if (!state.hasError) {
@@ -836,18 +880,31 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     unawaited(_persistHistoryEntry(now));
   }
 
-  Future<void> _persistHistoryEntry(DateTime timestamp) async {
+  Future<void> _persistHistoryEntry(DateTime timestamp) {
     final item = _activeItem;
+    if (item == null) {
+      return Future<void>.value();
+    }
+    return _persistHistorySnapshot(
+      item: item,
+      position: _lastKnownPosition,
+      duration: _lastKnownDuration,
+      timestamp: timestamp,
+    );
+  }
+
+  Future<void> _persistHistorySnapshot({
+    required SctvPlaybackItem item,
+    required Duration position,
+    required Duration duration,
+    required DateTime timestamp,
+  }) async {
     final historyRepo = _historyRepo;
-    if (item == null || historyRepo == null) {
+    if (historyRepo == null) {
       return;
     }
-    final positionMs = _lastKnownPosition.inMilliseconds < 0
-        ? 0
-        : _lastKnownPosition.inMilliseconds;
-    final durationMs = _lastKnownDuration.inMilliseconds < 0
-        ? 0
-        : _lastKnownDuration.inMilliseconds;
+    final positionMs = position.inMilliseconds < 0 ? 0 : position.inMilliseconds;
+    final durationMs = duration.inMilliseconds < 0 ? 0 : duration.inMilliseconds;
     try {
       await historyRepo.upsert(
         WatchHistoryEntry(

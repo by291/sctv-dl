@@ -556,6 +556,107 @@ void main() {
         expect(fakeEngine.loadedNetworks, isEmpty);
       },
     );
+
+    test(
+      'completed snapshot arriving mid-stopAndClearSession history flush does not auto-play next and preserves flushed snapshot',
+      () async {
+        prefsRepo.seed(
+          UserPreferences.defaults.copyWith(
+            autoPlay: true,
+            autoPlayNext: true,
+          ),
+        );
+        final items = <SctvPlaybackItem>[
+          _sampleItem(
+            contentId: 'stop-race-1',
+            videoUrl: 'https://fscgc.scgchc.com/stop_race_1.mp4',
+          ),
+          _sampleItem(
+            contentId: 'stop-race-2',
+            videoUrl: 'https://fscgc.scgchc.com/stop_race_2.mp4',
+          ),
+        ];
+
+        await controller().loadQueue(items: items, initialIndex: 0);
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 45),
+            duration: Duration(seconds: 120),
+          ),
+        );
+        await _pumpMicrotasks();
+
+        final flushGate = Completer<void>();
+        historyRepo.pendingUpsertCompleter = flushGate;
+        final upsertsBeforeStop = historyRepo.upserts.length;
+        final loadsBeforeStop = fakeEngine.loadedNetworks.length;
+        final playsBeforeStop = fakeEngine.playCallCount;
+
+        final stopFuture = controller().stopAndClearSession();
+        // Completed snapshot arrives before history flush resolves.
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.completed,
+            position: Duration(seconds: 120),
+            duration: Duration(seconds: 120),
+          ),
+        );
+        await _pumpMicrotasks();
+
+        flushGate.complete();
+        await stopFuture;
+        await _pumpMicrotasks();
+
+        expect(currentState().currentIndex, equals(0));
+        expect(fakeEngine.loadedNetworks.length, equals(loadsBeforeStop));
+        expect(fakeEngine.playCallCount, equals(playsBeforeStop));
+        expect(historyRepo.upserts.length, equals(upsertsBeforeStop + 1));
+        expect(historyRepo.upserts.last.contentId, equals('stop-race-1'));
+        expect(historyRepo.upserts.last.positionMs, equals(45000));
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+      },
+    );
+
+    test(
+      'pause and stopAndClearSession during awaiting engine.play do not revert status to playing',
+      () async {
+        final item = _sampleItem(
+          contentId: 'play-race-1',
+          videoUrl: 'https://fscgc.scgchc.com/play_race_1.mp4',
+          standardVideoUrl: 'https://fscgc.scgchc.com/play_race_1_sd.mp4',
+        );
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        await controller().pause();
+
+        final playGate = Completer<void>();
+        fakeEngine.pendingPlayCompleter = playGate;
+        final playFuture = controller().play();
+        await controller().pause();
+        playGate.complete();
+        await playFuture;
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+
+        final stopPlayGate = Completer<void>();
+        fakeEngine.pendingPlayCompleter = stopPlayGate;
+        final secondPlayFuture = controller().play();
+        await controller().stopAndClearSession();
+        stopPlayGate.complete();
+        await secondPlayFuture;
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+
+        // Verify switchQuality honors pause arriving mid-play await too.
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        final switchPlayGate = Completer<void>();
+        fakeEngine.pendingPlayCompleter = switchPlayGate;
+        final switchFuture = controller().switchQuality(DownloadQuality.standard);
+        await _pumpMicrotasks();
+        await controller().pause();
+        switchPlayGate.complete();
+        await switchFuture;
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+      },
+    );
   });
 }
 
@@ -647,6 +748,7 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   int pauseCallCount = 0;
   int pipEnableCallCount = 0;
   String? errorOnNextLoad;
+  Completer<void>? pendingPlayCompleter;
   bool disposed = false;
 
   void emit(SctvEngineSnapshot snapshot) {
@@ -694,6 +796,11 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   @override
   Future<void> play() async {
     playCallCount++;
+    final pending = pendingPlayCompleter;
+    if (pending != null) {
+      pendingPlayCompleter = null;
+      await pending.future;
+    }
   }
 
   @override
@@ -737,6 +844,7 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
 class _FakeWatchHistoryRepository implements WatchHistoryRepository {
   final Map<String, WatchHistoryEntry> byId = <String, WatchHistoryEntry>{};
   final List<WatchHistoryEntry> upserts = <WatchHistoryEntry>[];
+  Completer<void>? pendingUpsertCompleter;
 
   @override
   Future<void> clearAll() async {
@@ -756,6 +864,11 @@ class _FakeWatchHistoryRepository implements WatchHistoryRepository {
   Future<void> upsert(WatchHistoryEntry entry) async {
     byId[entry.contentId] = entry;
     upserts.add(entry);
+    final pending = pendingUpsertCompleter;
+    if (pending != null) {
+      pendingUpsertCompleter = null;
+      await pending.future;
+    }
   }
 
   @override

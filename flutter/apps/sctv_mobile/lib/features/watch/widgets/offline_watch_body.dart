@@ -26,8 +26,9 @@ class OfflineClipMetadataSection extends StatelessWidget {
   /// Toggles title expansion.
   final VoidCallback onToggleExpanded;
 
-  /// Shares the offline local video file.
-  final VoidCallback onShare;
+  /// Shares the offline local video file, carrying the button's global bounds
+  /// for iPad/macOS popover anchoring when laid out.
+  final ValueChanged<Rect?> onShare;
 
   /// Navigates to the online Watch route for this programme/episode.
   final VoidCallback? onOpenOnline;
@@ -112,34 +113,38 @@ class OfflineClipMetadataSection extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            AdaptivePressCard(
-              key: const ValueKey<String>('watch-action-share'),
-              color: extraColors.subtleSurface,
-              borderRadius: BorderRadius.circular(12),
-              onTap: onShare,
-              semanticLabel: '分享',
-              child: SizedBox(
-                height: 40,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        isCupertino ? CupertinoIcons.share : Icons.share_rounded,
-                        size: 16,
-                        color: colorScheme.onSurface,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '分享',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+            Builder(
+              builder: (shareContext) => AdaptivePressCard(
+                key: const ValueKey<String>('watch-action-share'),
+                color: extraColors.subtleSurface,
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onShare(_resolveShareOrigin(shareContext)),
+                semanticLabel: '分享',
+                child: SizedBox(
+                  height: 40,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          isCupertino
+                              ? CupertinoIcons.share
+                              : Icons.share_rounded,
+                          size: 16,
                           color: colorScheme.onSurface,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          '分享',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -370,8 +375,9 @@ class OfflineWatchBody extends StatelessWidget {
   /// Toggles title expansion.
   final VoidCallback onToggleTitleExpanded;
 
-  /// Shares the active local video file.
-  final VoidCallback onShare;
+  /// Shares the active local video file, carrying the button's global bounds
+  /// for iPad/macOS popover anchoring when laid out.
+  final ValueChanged<Rect?> onShare;
 
   /// Navigates to the online Watch route for the active clip.
   final VoidCallback? onOpenOnline;
@@ -404,4 +410,15 @@ class OfflineWatchBody extends StatelessWidget {
       ],
     );
   }
+}
+
+Rect? _resolveShareOrigin(BuildContext context) {
+  final renderObject = context.findRenderObject();
+  if (renderObject is! RenderBox ||
+      !renderObject.attached ||
+      !renderObject.hasSize ||
+      renderObject.size.isEmpty) {
+    return null;
+  }
+  return renderObject.localToGlobal(Offset.zero) & renderObject.size;
 }

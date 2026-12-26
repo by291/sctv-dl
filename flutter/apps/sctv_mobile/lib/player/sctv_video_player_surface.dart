@@ -936,19 +936,36 @@ class _LandscapeOverlay extends StatelessWidget {
                 const SizedBox(height: 2),
                 Row(
                   children: <Widget>[
-                    if (state.hasNext)
-                      IconButton(
-                        color: Colors.white,
-                        tooltip: '下一集',
-                        onPressed: onNext,
-                        icon: const Icon(Icons.skip_next_rounded, size: 24),
+                    // Allow the left control cluster to scroll horizontally
+                    // during brief portrait-to-landscape transition frames.
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (state.hasNext)
+                              IconButton(
+                                color: Colors.white,
+                                tooltip: '下一集',
+                                onPressed: onNext,
+                                icon: const Icon(
+                                  Icons.skip_next_rounded,
+                                  size: 24,
+                                ),
+                              ),
+                            _LandscapeTextAction(
+                              label: state.autoPlayNext
+                                  ? '自动连播: 开'
+                                  : '自动连播: 关',
+                              highlighted: state.autoPlayNext,
+                              onTap: onToggleAutoPlayNext,
+                            ),
+                          ],
+                        ),
                       ),
-                    _LandscapeTextAction(
-                      label: state.autoPlayNext ? '自动连播: 开' : '自动连播: 关',
-                      highlighted: state.autoPlayNext,
-                      onTap: onToggleAutoPlayNext,
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     _LandscapeTextAction(
                       label: state.qualityBadgeLabel,
                       onTap: onOpenSettings,

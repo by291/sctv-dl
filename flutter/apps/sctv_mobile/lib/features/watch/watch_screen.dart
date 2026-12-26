@@ -55,6 +55,9 @@ class WatchScreen extends ConsumerStatefulWidget {
 class _WatchScreenState extends ConsumerState<WatchScreen> {
   static const double _tabletBreakpoint = 600.0;
 
+  // Stable GlobalKey keeps SctvVideoPlayerSurface (and its NativeVideoPlayer
+  // PlatformView) alive across portrait, fullscreen, and tablet reparenting.
+  final GlobalKey _playerSurfaceKey = GlobalKey();
   late final SctvPlaybackController _playbackController;
   bool _isFullscreen = false;
   bool _isTitleExpanded = false;
@@ -260,24 +263,49 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
 
   Future<void> _handleShareTap(
     SctvPlaybackItem item,
-    DownloadTaskRecord? existingTask,
-  ) async {
-    await ref
-        .read(watchControllerProvider(_params).notifier)
-        .shareItem(item: item, existingTask: existingTask);
+    DownloadTaskRecord? existingTask, {
+    Rect? sharePositionOrigin,
+  }) async {
+    try {
+      await ref.read(watchControllerProvider(_params).notifier).shareItem(
+            item: item,
+            existingTask: existingTask,
+            sharePositionOrigin: sharePositionOrigin,
+          );
+    } catch (_) {
+      if (mounted) {
+        showAdaptiveFeedback(context, message: '分享失败，请重试');
+      }
+    }
   }
 
   Future<void> _handleEnqueueBatch() async {
-    final count = await ref
-        .read(watchControllerProvider(_params).notifier)
-        .enqueueSelectedBatch();
-    if (!mounted) {
-      return;
+    try {
+      final count = await ref
+          .read(watchControllerProvider(_params).notifier)
+          .enqueueSelectedBatch();
+      if (!mounted) {
+        return;
+      }
+      showAdaptiveFeedback(
+        context,
+        message: count > 0 ? '已加入 $count 个下载任务' : '未选择可下载的视频',
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      showAdaptiveFeedback(context, message: '加入下载队列失败，请重试');
     }
-    showAdaptiveFeedback(
-      context,
-      message: count > 0 ? '已加入 $count 个下载任务' : '未选择可下载的视频',
-    );
+  }
+
+  void _handleLongPressPlayable(WatchState watchState, String contentId) {
+    final controller = ref.read(watchControllerProvider(_params).notifier);
+    if (watchState.isBatchSelecting) {
+      controller.toggleBatchItem(contentId);
+    } else {
+      controller.enterBatchSelect(contentId);
+    }
   }
 
   void _openOnlineFromOffline(DownloadTaskRecord activeTask) {
@@ -335,6 +363,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
       child: Scaffold(
         body: _isFullscreen
             ? SctvVideoPlayerSurface(
+                key: _playerSurfaceKey,
                 isFullscreen: true,
                 onBack: _handleBack,
                 onToggleFullscreen: _toggleFullscreen,
@@ -397,6 +426,7 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
         child: AspectRatio(
           aspectRatio: 16 / 9,
           child: SctvVideoPlayerSurface(
+            key: _playerSurfaceKey,
             isFullscreen: false,
             onBack: _handleBack,
             onToggleFullscreen: _toggleFullscreen,
@@ -561,10 +591,11 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
             isTitleExpanded: _isTitleExpanded,
             onToggleTitleExpanded: () =>
                 setState(() => _isTitleExpanded = !_isTitleExpanded),
-            onShare: () => unawaited(
+            onShare: (origin) => unawaited(
               _handleShareTap(
                 activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
                 activeOfflineTask,
+                sharePositionOrigin: origin,
               ),
             ),
             onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
@@ -629,9 +660,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
               hasPlayableItems: watchState.playableContents.isNotEmpty,
               onTapEpisode: (index) =>
                   _onTapEpisodeRow(watchState, index),
-              onLongPressPlayable: (contentId) => ref
-                  .read(watchControllerProvider(_params).notifier)
-                  .enterBatchSelect(contentId),
+              onLongPressPlayable: (contentId) =>
+                  _handleLongPressPlayable(watchState, contentId),
               onEnterBatchSelect: () => ref
                   .read(watchControllerProvider(_params).notifier)
                   .enterBatchSelect(),
@@ -739,9 +769,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
             allPlayableSelected: watchState.allPlayableSelected,
             hasPlayableItems: watchState.playableContents.isNotEmpty,
             onTapEpisode: (index) => _onTapEpisodeRow(watchState, index),
-            onLongPressPlayable: (contentId) => ref
-                .read(watchControllerProvider(_params).notifier)
-                .enterBatchSelect(contentId),
+            onLongPressPlayable: (contentId) =>
+                _handleLongPressPlayable(watchState, contentId),
             onEnterBatchSelect: () => ref
                 .read(watchControllerProvider(_params).notifier)
                 .enterBatchSelect(),
@@ -785,10 +814,11 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
           isExpanded: _isTitleExpanded,
           onToggleExpanded: () =>
               setState(() => _isTitleExpanded = !_isTitleExpanded),
-          onShare: () => unawaited(
+          onShare: (origin) => unawaited(
             _handleShareTap(
               activeItem ?? SctvPlaybackItem.fromDownload(activeOfflineTask),
               activeOfflineTask,
+              sharePositionOrigin: origin,
             ),
           ),
           onOpenOnline: activeOfflineTask.programmeId.trim().isNotEmpty
@@ -850,7 +880,13 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
           onDownloadTap: () =>
               unawaited(_handleDownloadTap(activeItem, activeTask)),
           onBookmarkTap: () => unawaited(_handleBookmarkTap(activeItem)),
-          onShareTap: () => unawaited(_handleShareTap(activeItem, activeTask)),
+          onShareTap: (origin) => unawaited(
+            _handleShareTap(
+              activeItem,
+              activeTask,
+              sharePositionOrigin: origin,
+            ),
+          ),
         ),
       ]);
     } else if (watchState.programmeName.isNotEmpty) {

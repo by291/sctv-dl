@@ -58,7 +58,8 @@ class EpisodesListSection extends StatelessWidget {
   /// Invoked when a row is tapped (switches playback or toggles selection).
   final ValueChanged<int> onTapEpisode;
 
-  /// Invoked on long-press of a playable row to enter multi-select mode.
+  /// Invoked on long-press of a playable row to enter multi-select mode or
+  /// toggle selection when multi-select mode is already active.
   final ValueChanged<String> onLongPressPlayable;
 
   /// Invoked when the `批量下载` header button is tapped.

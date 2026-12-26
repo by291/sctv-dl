@@ -35,8 +35,9 @@ class WatchActionBar extends StatelessWidget {
   /// Invoked when `收藏 / 已收藏` is tapped.
   final VoidCallback onBookmarkTap;
 
-  /// Invoked when `分享` is tapped.
-  final VoidCallback onShareTap;
+  /// Invoked when `分享` is tapped, carrying the button's global bounds for
+  /// iPad/macOS popover anchoring when laid out.
+  final ValueChanged<Rect?> onShareTap;
 
   @override
   Widget build(BuildContext context) {
@@ -89,13 +90,15 @@ class WatchActionBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: _ActionButtonSlot(
-            key: const ValueKey<String>('watch-action-share'),
-            icon: isCupertino ? CupertinoIcons.share : Icons.share_rounded,
-            label: '分享',
-            foregroundColor: colorScheme.onSurface,
-            backgroundColor: extraColors.subtleSurface,
-            onTap: onShareTap,
+          child: Builder(
+            builder: (shareContext) => _ActionButtonSlot(
+              key: const ValueKey<String>('watch-action-share'),
+              icon: isCupertino ? CupertinoIcons.share : Icons.share_rounded,
+              label: '分享',
+              foregroundColor: colorScheme.onSurface,
+              backgroundColor: extraColors.subtleSurface,
+              onTap: () => onShareTap(_resolveShareOrigin(shareContext)),
+            ),
           ),
         ),
       ],
@@ -169,6 +172,17 @@ class WatchActionBar extends StatelessWidget {
         );
     }
   }
+}
+
+Rect? _resolveShareOrigin(BuildContext context) {
+  final renderObject = context.findRenderObject();
+  if (renderObject is! RenderBox ||
+      !renderObject.attached ||
+      !renderObject.hasSize ||
+      renderObject.size.isEmpty) {
+    return null;
+  }
+  return renderObject.localToGlobal(Offset.zero) & renderObject.size;
 }
 
 final class _DownloadPresentation {

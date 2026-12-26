@@ -26,6 +26,7 @@ void main() {
     late _FakeDownloadRepository downloadRepo;
     late _FakePreferencesRepository prefsRepo;
     late List<ShareParams> capturedShares;
+    Object? shareError;
 
     setUp(() {
       fakeEngine = _FakeWatchVideoEngine();
@@ -111,6 +112,7 @@ void main() {
       downloadRepo = _FakeDownloadRepository();
       prefsRepo = _FakePreferencesRepository(UserPreferences.defaults);
       capturedShares = <ShareParams>[];
+      shareError = null;
     });
 
     tearDown(() {
@@ -170,6 +172,9 @@ void main() {
           downloadRepositoryProvider.overrideWithValue(downloadRepo),
           preferencesRepositoryProvider.overrideWithValue(prefsRepo),
           sctvShareHandlerProvider.overrideWithValue((params) async {
+            if (shareError != null) {
+              throw shareError!;
+            }
             capturedShares.add(params);
             return ShareResult.unavailable;
           }),
@@ -254,13 +259,22 @@ void main() {
         expect(find.text('本期节目'), findsOneWidget);
         expect(find.text('暂无视频'), findsOneWidget);
 
-        // Verify tapping Share shares episode title + broadcast info.
-        await tester.tap(find.byKey(const ValueKey<String>('watch-action-share')));
+        // Verify tapping Share shares episode title + broadcast info with anchor bounds.
+        final shareFinder = find.byKey(const ValueKey<String>('watch-action-share'));
+        final expectedOrigin = tester.getRect(shareFinder);
+        await tester.tap(shareFinder);
         await tester.pumpAndSettle();
         expect(capturedShares, hasLength(1));
         expect(capturedShares.single.files, isNull);
         expect(capturedShares.single.text, contains('第一条新闻'));
         expect(capturedShares.single.text, contains('四川新闻联播'));
+        expect(capturedShares.single.sharePositionOrigin, equals(expectedOrigin));
+
+        // Verify share errors are caught cleanly and surface feedback.
+        shareError = Exception('share failed');
+        await tester.tap(shareFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('分享失败，请重试'), findsOneWidget);
       },
     );
 
@@ -494,12 +508,19 @@ void main() {
         expect(find.text('离线新闻二'), findsOneWidget);
         expect(find.text('在线查看该节目 ›'), findsOneWidget);
 
-        // Share button shares the verified local file.
-        await tester.tap(find.byKey(const ValueKey<String>('watch-action-share')));
+        // Share button shares the verified local file with anchor bounds.
+        final offlineShareFinder =
+            find.byKey(const ValueKey<String>('watch-action-share'));
+        final offlineShareOrigin = tester.getRect(offlineShareFinder);
+        await tester.tap(offlineShareFinder);
         await tester.pumpAndSettle();
         expect(capturedShares, hasLength(1));
         expect(capturedShares.single.files, hasLength(1));
         expect(capturedShares.single.files!.single.path, equals('/tmp/sctv/off1.mp4'));
+        expect(
+          capturedShares.single.sharePositionOrigin,
+          equals(offlineShareOrigin),
+        );
 
         // Tapping online link navigates to online Watch route.
         await tester.tap(find.text('在线查看该节目 ›'));
@@ -717,6 +738,130 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'toggling fullscreen and resizing across tablet breakpoint keeps player surface mounted',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        expect(fakeEngine.viewMountCount, equals(1));
+        expect(fakeEngine.viewDisposeCount, equals(0));
+
+        // Enter fullscreen and return to portrait.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('player-fullscreen-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeEngine.viewMountCount, equals(1));
+        expect(fakeEngine.viewDisposeCount, equals(0));
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('player-fullscreen-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeEngine.viewMountCount, equals(1));
+        expect(fakeEngine.viewDisposeCount, equals(0));
+
+        // Resize across the 600px tablet breakpoint and back to phone width.
+        _setViewport(tester, const Size(900, 700));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey<String>('watch-tablet-left')), findsOneWidget);
+        expect(fakeEngine.viewMountCount, equals(1));
+        expect(fakeEngine.viewDisposeCount, equals(0));
+
+        _setViewport(tester, const Size(390, 844));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey<String>('watch-tablet-left')), findsNothing);
+        expect(fakeEngine.viewMountCount, equals(1));
+        expect(fakeEngine.viewDisposeCount, equals(0));
+      },
+    );
+
+    testWidgets(
+      'long-pressing a second row while batch-selecting preserves existing selection and toggles it',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        final row1 = find.byKey(const ValueKey<String>('episode-row-v-1'));
+        final row2 = find.byKey(const ValueKey<String>('episode-row-v-2'));
+        await tester.ensureVisible(row1);
+        await tester.pumpAndSettle();
+
+        await tester.longPress(row1);
+        await tester.pumpAndSettle();
+        expect(find.text('加入下载队列 (1)'), findsOneWidget);
+
+        // Long-pressing v-2 preserves v-1 and adds v-2.
+        await tester.ensureVisible(row2);
+        await tester.pumpAndSettle();
+        await tester.longPress(row2);
+        await tester.pumpAndSettle();
+        expect(find.text('加入下载队列 (2)'), findsOneWidget);
+
+        // Long-pressing v-2 again removes only v-2 while keeping v-1 selected.
+        await tester.longPress(row2);
+        await tester.pumpAndSettle();
+        expect(find.text('加入下载队列 (1)'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'enqueueSelectedBatch failure shows feedback and preserves batch selection for retry',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        addTearDown(() => _resetViewport(tester));
+
+        downloadRepo.shouldThrowOnEnqueueBatch = true;
+
+        await tester.pumpWidget(
+          buildWatchApp(
+            initialLocation: SctvRoutes.watch(programmeId: '1001'),
+          ),
+        );
+        await openWatch(tester);
+
+        final row1 = find.byKey(const ValueKey<String>('episode-row-v-1'));
+        await tester.ensureVisible(row1);
+        await tester.pumpAndSettle();
+        await tester.longPress(row1);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('全选'));
+        await tester.pumpAndSettle();
+        expect(find.text('加入下载队列 (2)'), findsOneWidget);
+
+        await tester.tap(find.text('加入下载队列 (2)'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('加入下载队列失败，请重试'), findsOneWidget);
+        expect(find.text('加入下载队列 (2)'), findsOneWidget);
+
+        // Retry succeeds and exits batch mode.
+        downloadRepo.shouldThrowOnEnqueueBatch = false;
+        await tester.tap(find.text('加入下载队列 (2)'));
+        await tester.pumpAndSettle();
+
+        expect(downloadRepo.batchRequests, hasLength(1));
+        expect(find.text('加入下载队列 (2)'), findsNothing);
+        expect(find.text('已加入 2 个下载任务'), findsOneWidget);
+      },
+    );
   });
 }
 
@@ -736,13 +881,18 @@ final class _FakeWatchVideoEngine implements SctvVideoEngine {
   final List<String> loadedFiles = <String>[];
   final List<String> loadedUrls = <String>[];
   int pauseCalls = 0;
+  int viewMountCount = 0;
+  int viewDisposeCount = 0;
 
   @override
   Stream<SctvEngineSnapshot> get stateStream => _controller.stream;
 
   @override
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain}) {
-    return const ColoredBox(color: SctvColors.cinemaBlack);
+    return _MountedSurfaceProbe(
+      onMount: () => viewMountCount++,
+      onDispose: () => viewDisposeCount++,
+    );
   }
 
   void _emit(SctvEngineSnapshot snapshot) {
@@ -979,6 +1129,7 @@ final class _FakeDownloadRepository implements DownloadRepository {
   final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
   final List<List<DownloadRequest>> batchRequests = <List<DownloadRequest>>[];
   final List<DownloadRequest> singleRequests = <DownloadRequest>[];
+  bool shouldThrowOnEnqueueBatch = false;
   final StreamController<List<DownloadTaskRecord>> _controller =
       StreamController<List<DownloadTaskRecord>>.broadcast();
 
@@ -1051,6 +1202,9 @@ final class _FakeDownloadRepository implements DownloadRepository {
 
   @override
   Future<void> enqueueBatch(List<DownloadRequest> requests) async {
+    if (shouldThrowOnEnqueueBatch) {
+      throw const StorageFailure(message: 'disk full');
+    }
     batchRequests.add(List<DownloadRequest>.unmodifiable(requests));
     for (final request in requests) {
       await enqueue(request);
@@ -1159,5 +1313,37 @@ final class _FakePreferencesRepository implements PreferencesRepository {
   @override
   void dispose() {
     unawaited(_controller.close());
+  }
+}
+
+final class _MountedSurfaceProbe extends StatefulWidget {
+  const _MountedSurfaceProbe({
+    required this.onMount,
+    required this.onDispose,
+  });
+
+  final VoidCallback onMount;
+  final VoidCallback onDispose;
+
+  @override
+  State<_MountedSurfaceProbe> createState() => _MountedSurfaceProbeState();
+}
+
+final class _MountedSurfaceProbeState extends State<_MountedSurfaceProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(color: SctvColors.cinemaBlack);
   }
 }

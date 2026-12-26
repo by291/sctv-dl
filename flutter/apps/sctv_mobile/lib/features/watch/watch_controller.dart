@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -767,9 +768,27 @@ class WatchController extends Notifier<WatchState> {
   /// Enters contextual multi-select batch download mode.
   ///
   /// When [initialContentId] corresponds to a playable episode, it is
-  /// pre-selected immediately; unplayable items are ignored.
+  /// pre-selected immediately; unplayable items are ignored. Calling this while
+  /// already in batch-select mode preserves the existing selection instead of
+  /// wiping it.
   void enterBatchSelect([String? initialContentId]) {
     if (state.playableContents.isEmpty) {
+      return;
+    }
+    if (state.isBatchSelecting) {
+      if (initialContentId != null) {
+        final match = state.contents
+            .where((item) => item.id == initialContentId)
+            .firstOrNull;
+        if (match != null &&
+            _isContentPlayable(match) &&
+            !state.selectedBatchContentIds.contains(match.id)) {
+          state = state.copyWith(
+            selectedBatchContentIds:
+                Set<String>.of(state.selectedBatchContentIds)..add(match.id),
+          );
+        }
+      }
       return;
     }
     final initialSet = <String>{};
@@ -853,11 +872,16 @@ class WatchController extends Notifier<WatchState> {
       );
     }
 
-    exitBatchSelect();
     if (requests.isEmpty) {
+      exitBatchSelect();
       return 0;
     }
+    // Exit multi-select only after enqueueBatch succeeds so failures preserve
+    // the user's selected episodes for immediate retry.
     await ref.read(downloadRepositoryProvider).enqueueBatch(requests);
+    if (ref.mounted) {
+      exitBatchSelect();
+    }
     return requests.length;
   }
 
@@ -936,9 +960,13 @@ class WatchController extends Notifier<WatchState> {
 
   /// Shares the verified local video file when downloaded, otherwise shares the
   /// episode title and broadcast information via `share_plus`.
+  ///
+  /// Forward [sharePositionOrigin] from the invoking button's global bounds so
+  /// iPad/macOS popover share sheets anchor safely.
   Future<void> shareItem({
     required SctvPlaybackItem item,
     required DownloadTaskRecord? existingTask,
+    Rect? sharePositionOrigin,
   }) async {
     final shareHandler = ref.read(sctvShareHandlerProvider);
     final downloadRepo = ref.read(downloadRepositoryProvider);
@@ -960,6 +988,7 @@ class WatchController extends Notifier<WatchState> {
           ShareParams(
             files: <XFile>[XFile(localPath)],
             text: summary,
+            sharePositionOrigin: sharePositionOrigin,
           ),
         );
         return;
@@ -973,12 +1002,18 @@ class WatchController extends Notifier<WatchState> {
         ShareParams(
           files: <XFile>[XFile(item.offlineLocalPath!.trim())],
           text: summary,
+          sharePositionOrigin: sharePositionOrigin,
         ),
       );
       return;
     }
 
-    await shareHandler(ShareParams(text: summary));
+    await shareHandler(
+      ShareParams(
+        text: summary,
+        sharePositionOrigin: sharePositionOrigin,
+      ),
+    );
   }
 
   String _errorMessageOf(Object error) {

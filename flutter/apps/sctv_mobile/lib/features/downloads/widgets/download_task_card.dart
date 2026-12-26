@@ -318,8 +318,9 @@ class CompletedDownloadTaskCard extends StatelessWidget {
   /// Re-queues this task from scratch after external file removal.
   final VoidCallback onRetryMissing;
 
-  /// Shares the local video file via `share_plus`.
-  final VoidCallback onShare;
+  /// Shares the local video file via `share_plus`, carrying the button's
+  /// global bounds for iPad/macOS popover anchoring when laid out.
+  final ValueChanged<Rect?> onShare;
 
   /// Saves the local video file to the iOS Photos library via `gal`.
   final VoidCallback onSaveToPhotos;
@@ -497,13 +498,17 @@ class CompletedDownloadTaskCard extends StatelessWidget {
                 const SizedBox(width: 2),
               ],
               if (fileExists)
-                _CompactIconButton(
-                  key: ValueKey<String>('download-share-${task.contentId}'),
-                  tooltip: '分享',
-                  icon: isCupertino ? CupertinoIcons.share : Icons.share_outlined,
-                  color: colorScheme.onSurfaceVariant,
-                  isCupertino: isCupertino,
-                  onPressed: onShare,
+                Builder(
+                  builder: (shareContext) => _CompactIconButton(
+                    key: ValueKey<String>('download-share-${task.contentId}'),
+                    tooltip: '分享',
+                    icon: isCupertino
+                        ? CupertinoIcons.share
+                        : Icons.share_outlined,
+                    color: colorScheme.onSurfaceVariant,
+                    isCupertino: isCupertino,
+                    onPressed: () => onShare(_resolveShareOrigin(shareContext)),
+                  ),
                 ),
               _CompactIconButton(
                 key: ValueKey<String>('download-delete-${task.contentId}'),
@@ -624,6 +629,17 @@ class _CompactIconButton extends StatelessWidget {
       icon: Icon(icon, size: 19, color: color),
     );
   }
+}
+
+Rect? _resolveShareOrigin(BuildContext context) {
+  final renderObject = context.findRenderObject();
+  if (renderObject is! RenderBox ||
+      !renderObject.attached ||
+      !renderObject.hasSize ||
+      renderObject.size.isEmpty) {
+    return null;
+  }
+  return renderObject.localToGlobal(Offset.zero) & renderObject.size;
 }
 
 String _formatBytes(int bytes) {

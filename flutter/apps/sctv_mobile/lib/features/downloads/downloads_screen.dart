@@ -160,7 +160,10 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     return null;
   }
 
-  Future<void> _handleShare(DownloadTaskRecord task) async {
+  Future<void> _handleShare(
+    DownloadTaskRecord task, {
+    Rect? sharePositionOrigin,
+  }) async {
     final path = _resolveReadablePath(task);
     if (path == null) {
       showAdaptiveFeedback(context, message: '无法读取本地视频文件');
@@ -179,6 +182,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
         ShareParams(
           files: <XFile>[XFile(path)],
           text: summaryParts.join(' · '),
+          sharePositionOrigin: sharePositionOrigin,
         ),
       );
     } catch (_) {
@@ -435,7 +439,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   ),
                 ),
                 onRetryMissing: () => unawaited(_handleRetry(task.contentId)),
-                onShare: () => unawaited(_handleShare(task)),
+                onShare: (origin) => unawaited(
+                  _handleShare(task, sharePositionOrigin: origin),
+                ),
                 onSaveToPhotos: () => unawaited(_handleSaveToPhotos(task)),
                 onDelete: () => unawaited(_handleDeleteCompleted(task)),
               );

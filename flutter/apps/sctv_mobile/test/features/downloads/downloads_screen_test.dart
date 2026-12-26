@@ -162,15 +162,20 @@ void main() {
         expect(find.text('保存到相册'), findsNothing);
         expect(find.text('文件已移除 · 重新下载'), findsOneWidget);
 
-        // Share completed file via injected share handler.
-        await tester.tap(
-          find.byKey(const ValueKey<String>('download-share-done-ok')),
-        );
+        // Share completed file via injected share handler with anchor bounds.
+        final shareFinder =
+            find.byKey(const ValueKey<String>('download-share-done-ok'));
+        final expectedShareOrigin = tester.getRect(shareFinder);
+        await tester.tap(shareFinder);
         await tester.pumpAndSettle();
         expect(sharedPayloads, hasLength(1));
         expect(
           sharedPayloads.single.files?.single.path,
           equals('/docs/SCTV/done_ok.mp4'),
+        );
+        expect(
+          sharedPayloads.single.sharePositionOrigin,
+          equals(expectedShareOrigin),
         );
 
         // Delete dialog includes 同时删除本地视频文件 checkbox.
