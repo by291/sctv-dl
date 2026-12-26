@@ -4,7 +4,7 @@ import { Tooltip } from '@ark-ui/react/tooltip';
 import { sanitizeVideoFilename } from '@sctv/core';
 import type { ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
-import { AlertCircle, Check, Download, Play } from 'lucide-react';
+import { AlertCircle, Bookmark, Check, Download, Play } from 'lucide-react';
 
 import type { WatchHistoryEntry } from '../../services/storage/watch-history-store.js';
 import { formatPublishTime } from '../../shared/format-time.js';
@@ -20,10 +20,12 @@ export interface EpisodeRowProps {
   broadcastDate: string | null;
   isActive: boolean;
   isSelected: boolean;
+  isSaved?: boolean | undefined;
   batchMode: boolean;
   historyEntry: WatchHistoryEntry | undefined;
   onPlay: (item: ProgrammeContent) => void;
   onToggleSelection: (contentId: string, nextChecked: boolean) => void;
+  onToggleBookmark?: ((item: ProgrammeContent) => void) | undefined;
   onDownloadSingle?:
     | ((item: ProgrammeContent, filename: string) => void)
     | undefined;
@@ -31,18 +33,20 @@ export interface EpisodeRowProps {
 
 /**
  * Single side-playlist episode row with 16:9 thumbnail, watch progress track,
- * Ark UI tooltip for truncated titles, overlay batch checkbox, and hover
- * single-download button.
+ * Ark UI tooltip for truncated titles, overlay batch checkbox, subtle saved
+ * bookmark marker, and hover quick actions (bookmark + download).
  */
 export function EpisodeRow({
   item,
   broadcastDate,
   isActive,
   isSelected,
+  isSaved = false,
   batchMode,
   historyEntry,
   onPlay,
   onToggleSelection,
+  onToggleBookmark,
   onDownloadSingle,
 }: EpisodeRowProps) {
   const isPlayable = item.playable;
@@ -136,6 +140,15 @@ export function EpisodeRow({
           {formattedPubTime && (
             <span className={styles.pubTime}>{formattedPubTime}</span>
           )}
+          {isSaved && (
+            <span
+              className={styles.savedMark}
+              title="已收藏"
+              aria-label="已收藏"
+            >
+              <Bookmark size={11} fill="currentColor" aria-hidden="true" />
+            </span>
+          )}
           {isActive ? (
             <span className={styles.playingTag}>
               <span className={styles.playingBars} aria-hidden="true">
@@ -222,17 +235,39 @@ export function EpisodeRow({
 
       {interactiveAction}
 
-      {/* Rendered as a sibling of the play `<button>` to avoid invalid nested buttons. */}
+      {/* Rendered as siblings of the play `<button>` to avoid invalid nested buttons. */}
       {!batchMode && isPlayable && (
-        <button
-          type="button"
-          className={styles.downloadButtonSide}
-          aria-label={`下载 ${item.title}`}
-          title={`下载 ${filename}`}
-          onClick={() => onDownloadSingle?.(item, filename)}
-        >
-          <Download size={14} aria-hidden="true" />
-        </button>
+        <div className={styles.rowActionsSide}>
+          {onToggleBookmark && (
+            <button
+              type="button"
+              aria-pressed={isSaved}
+              className={clsx(
+                styles.actionButtonSide,
+                isSaved && styles.actionButtonSideActive,
+              )}
+              aria-label={isSaved ? `取消收藏 ${item.title}` : `收藏 ${item.title}`}
+              title={isSaved ? '取消收藏' : '收藏'}
+              onClick={() => onToggleBookmark(item)}
+            >
+              <Bookmark
+                size={14}
+                fill={isSaved ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={styles.actionButtonSide}
+            aria-label={`下载 ${item.title}`}
+            title={`下载 ${filename}`}
+            onClick={() => onDownloadSingle?.(item, filename)}
+          >
+            <Download size={14} aria-hidden="true" />
+          </button>
+        </div>
       )}
     </li>
   );

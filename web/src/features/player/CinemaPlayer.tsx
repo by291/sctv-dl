@@ -3,6 +3,7 @@ import type { ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
 import {
   AlertCircle,
+  Bookmark,
   Check,
   Download,
   Film,
@@ -13,6 +14,7 @@ import {
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 
 import { programmeApi } from '../../services/api/programme-api.js';
+import { useSavedVideosStore } from '../../services/storage/saved-videos-store.js';
 import { formatPublishTime } from '../../shared/format-time.js';
 import { Button } from '../../ui/Button.js';
 import { Skeleton } from '../../ui/Skeleton.js';
@@ -101,6 +103,10 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
     const [linkCopied, setLinkCopied] = useState<boolean>(false);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    // Select stable store references so Zustand v5 never allocates inside selectors.
+    const savedEntries = useSavedVideosStore((state) => state.entries);
+    const toggleSavedVideo = useSavedVideosStore((state) => state.toggle);
+
     useEffect(() => {
       return () => {
         if (copyTimerRef.current !== null) {
@@ -155,6 +161,40 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
         type: 'success',
         title: '已开始下载视频',
         description: filenamePreview,
+      });
+    };
+
+    const isSaved = useMemo(
+      () =>
+        Boolean(
+          content &&
+            savedEntries.some((entry) => entry.contentId === content.id),
+        ),
+      [content, savedEntries],
+    );
+
+    // Only allow bookmarking playable clips once the broadcast edition dateId
+    // has resolved so clicking a saved entry always opens a valid watch route.
+    const canBookmark = Boolean(content && isPlayable && dateId);
+
+    const handleToggleBookmark = () => {
+      if (!content || !canBookmark) {
+        return;
+      }
+
+      const nowSaved = toggleSavedVideo({
+        programmeId,
+        programmeName,
+        dateId,
+        date: broadcastDate ?? '',
+        contentId: content.id,
+        title: content.title,
+        coverUrl: content.coverUrl,
+      });
+
+      appToaster.create({
+        type: 'info',
+        title: nowSaved ? '已收藏视频' : '已取消收藏',
       });
     };
 
@@ -280,6 +320,28 @@ export const CinemaPlayer = forwardRef<CinemaPlayerHandle, CinemaPlayerProps>(
                   onClick={handleDownloadVideo}
                 >
                   下载视频
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  pill
+                  size="sm"
+                  disabled={!canBookmark}
+                  aria-pressed={isSaved}
+                  className={clsx(
+                    styles.bookmarkButton,
+                    isSaved && styles.bookmarkButtonActive,
+                  )}
+                  leftIcon={
+                    <Bookmark
+                      size={15}
+                      fill={isSaved ? 'currentColor' : 'none'}
+                      aria-hidden="true"
+                    />
+                  }
+                  onClick={handleToggleBookmark}
+                >
+                  {isSaved ? '已收藏' : '收藏'}
                 </Button>
 
                 <Button

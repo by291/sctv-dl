@@ -27,6 +27,7 @@ import { usePlayerShortcuts } from '../src/features/player/use-player-shortcuts.
 import type { PlayerShortcutHandlers } from '../src/features/player/use-player-shortcuts.js';
 import { programmeApi } from '../src/services/api/programme-api.js';
 import { usePreferencesStore } from '../src/services/storage/preferences-store.js';
+import { useSavedVideosStore } from '../src/services/storage/saved-videos-store.js';
 import { useWatchHistoryStore } from '../src/services/storage/watch-history-store.js';
 import { AppToaster, appToaster } from '../src/ui/Toaster.js';
 
@@ -285,6 +286,7 @@ describe('CinemaPlayer', () => {
   beforeEach(() => {
     window.localStorage.clear();
     usePreferencesStore.getState().hydrate();
+    useSavedVideosStore.getState().hydrate();
     useWatchHistoryStore.getState().hydrate();
   });
 
@@ -625,6 +627,66 @@ describe('CinemaPlayer', () => {
       harness.instances[2]!.option.controls?.find((c) => c.name === 'quality')
         ?.html,
     ).toBe('原画');
+  });
+
+  it('toggles video bookmark in the toolbar and disables bookmarking for unplayable or unresolved editions', async () => {
+    const user = userEvent.setup();
+    const harness = createFakePlayerHarness();
+
+    const { rerender } = render(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+
+    const bookmarkBtn = screen.getByRole('button', { name: '收藏' });
+    expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(bookmarkBtn).not.toBeDisabled();
+
+    await user.click(bookmarkBtn);
+    expect(useSavedVideosStore.getState().has(HD_CONTENT.id)).toBe(true);
+    expect(screen.getByRole('button', { name: '已收藏' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: '已收藏' }));
+    expect(useSavedVideosStore.getState().has(HD_CONTENT.id)).toBe(false);
+    expect(screen.getByRole('button', { name: '收藏' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    // Unplayable video cannot be bookmarked.
+    rerender(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2017-07-01"
+        content={UNPLAYABLE_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '收藏' })).toBeDisabled();
+
+    // Missing resolved dateId disables bookmarking so broken routes are never saved.
+    rerender(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId=""
+        broadcastDate="2026-12-24"
+        content={HD_CONTENT}
+        createPlayer={harness.factory}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '收藏' })).toBeDisabled();
   });
 });
 
