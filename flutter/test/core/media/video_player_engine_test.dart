@@ -53,12 +53,18 @@ void main() {
 
         expect(factory.createdHandles, hasLength(1));
         final first = factory.createdHandles.single;
-        expect(first.url, equals(Uri.parse('https://fscgc.scgchc.com/clip_1.mp4')));
+        expect(
+          first.url,
+          equals(Uri.parse('https://fscgc.scgchc.com/clip_1.mp4')),
+        );
         expect(
           first.headers,
           equals(const <String, String>{'Referer': 'https://kscgc.sctv.com/'}),
         );
-        expect(first.seekHistory, equals(<Duration>[const Duration(seconds: 30)]));
+        expect(
+          first.seekHistory,
+          equals(<Duration>[const Duration(seconds: 30)]),
+        );
         expect(first.speedHistory, equals(<double>[1.25]));
         expect(find.byKey(ValueKey<int>(first.id)), findsOneWidget);
 
@@ -69,9 +75,13 @@ void main() {
           isEmpty,
         );
 
-        // Unmount Watch view: releases old decoder cleanly.
+        // Unmounting the view detaches only the host; explicit releasePlayback
+        // owns native decoder teardown on Watch exit.
         showPlayer.value = false;
         await tester.pump();
+        expect(first.disposed, isFalse);
+
+        await engine.releasePlayback();
         expect(first.disposed, isTrue);
 
         // Re-enter Watch and load second clip immediately: zero error flash.
@@ -307,9 +317,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(
-              body: Builder(builder: engine.buildView),
-            ),
+            home: Scaffold(body: Builder(builder: engine.buildView)),
           ),
         );
 
@@ -345,8 +353,8 @@ class _FakeVideoPlayerHandleFactory implements VideoPlayerHandleFactory {
     this.nextInitError,
     this.initialSize = const Size(1280, 720),
   }) : _initCompleters = List<Completer<void>>.of(
-          initCompleters ?? const <Completer<void>>[],
-        );
+         initCompleters ?? const <Completer<void>>[],
+       );
 
   final List<Completer<void>> _initCompleters;
   Object? nextInitError;
@@ -533,8 +541,11 @@ class _FakePipAdapter implements SctvPipAdapter {
   final bool supported;
   final StreamController<bool> _activeController =
       StreamController<bool>.broadcast();
+  final StreamController<void> _dismissedController =
+      StreamController<void>.broadcast();
   int? lastWidth;
   int? lastHeight;
+  bool? lastAutoEnterEnabled;
 
   void emitActive(bool active) {
     if (!_activeController.isClosed) {
@@ -542,8 +553,17 @@ class _FakePipAdapter implements SctvPipAdapter {
     }
   }
 
+  void emitDismissed() {
+    if (!_dismissedController.isClosed) {
+      _dismissedController.add(null);
+    }
+  }
+
   @override
   Stream<bool> get isPipActiveStream => _activeController.stream;
+
+  @override
+  Stream<void> get pipDismissedStream => _dismissedController.stream;
 
   @override
   Future<bool> isSupported() async => supported;
@@ -556,7 +576,20 @@ class _FakePipAdapter implements SctvPipAdapter {
   }
 
   @override
+  Future<bool> setAutoEnterEnabled({
+    required bool enabled,
+    required int width,
+    required int height,
+  }) async {
+    lastAutoEnterEnabled = enabled;
+    lastWidth = width;
+    lastHeight = height;
+    return supported;
+  }
+
+  @override
   Future<void> dispose() async {
     await _activeController.close();
+    await _dismissedController.close();
   }
 }

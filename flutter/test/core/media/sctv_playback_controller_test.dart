@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/providers.dart';
+import 'package:sctv_mobile/core/data/data.dart';
 import 'package:sctv_mobile/core/media/sctv_audio_handler.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_controller.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_state.dart';
 import 'package:sctv_mobile/core/media/sctv_video_engine.dart';
-import 'package:sctv_mobile/core/media/video_player_engine.dart';
+import 'package:sctv_mobile/core/model/model.dart';
 
 void main() {
   group('SctvPlaybackController', () {
@@ -301,7 +300,9 @@ void main() {
           updatedAtEpochMs: 1000,
         );
 
-        await controller().loadQueue(items: <SctvPlaybackItem>[tooEarly, tooLate]);
+        await controller().loadQueue(
+          items: <SctvPlaybackItem>[tooEarly, tooLate],
+        );
         expect(fakeEngine.loadedNetworks[0].startAt, isNull);
         expect(currentState().resumeHint, isNull);
 
@@ -390,33 +391,33 @@ void main() {
       },
     );
 
-    test('setTemporarySpeed does not overwrite persisted default speed', () async {
-      final item = _sampleItem(
-        contentId: 'speed-1',
-        videoUrl: 'https://fscgc.scgchc.com/speed.mp4',
-      );
-      await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+    test(
+      'setTemporarySpeed does not overwrite persisted default speed',
+      () async {
+        final item = _sampleItem(
+          contentId: 'speed-1',
+          videoUrl: 'https://fscgc.scgchc.com/speed.mp4',
+        );
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
 
-      await controller().setSpeed(1.25);
-      expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.25));
-      expect(fakeEngine.speedHistory.last, equals(1.25));
+        await controller().setSpeed(1.25);
+        expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.25));
+        expect(fakeEngine.speedHistory.last, equals(1.25));
 
-      await controller().setTemporarySpeed(2.0);
-      expect(fakeEngine.speedHistory.last, equals(2.0));
-      expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.25));
+        await controller().setTemporarySpeed(2.0);
+        expect(fakeEngine.speedHistory.last, equals(2.0));
+        expect(prefsRepo.current.defaultPlaybackSpeed, equals(1.25));
 
-      await controller().setTemporarySpeed(null);
-      expect(fakeEngine.speedHistory.last, equals(1.25));
-    });
+        await controller().setTemporarySpeed(null);
+        expect(fakeEngine.speedHistory.last, equals(1.25));
+      },
+    );
 
     test(
       'Critical #1: late completed and playing snapshots after stopAndClearSession neither advance queue nor republish media state',
       () async {
         prefsRepo.seed(
-          UserPreferences.defaults.copyWith(
-            autoPlay: true,
-            autoPlayNext: true,
-          ),
+          UserPreferences.defaults.copyWith(autoPlay: true, autoPlayNext: true),
         );
         final items = <SctvPlaybackItem>[
           _sampleItem(
@@ -469,22 +470,68 @@ void main() {
     );
 
     test(
-      'Important #1: resolveLocalMediaUri encodes Chinese, spaces, #, ?, % and preserves content:// and file:// URIs',
-      () {
-        const rawPath =
-            '/Documents/SCTV/2026-12-25_阿坝特工程“特”在哪儿 #1?100%.mp4';
-        final encoded = resolveLocalMediaUri(rawPath);
-        expect(encoded, equals(Uri.file(rawPath).toString()));
-        expect(encoded, contains('%20'));
-        expect(encoded, contains('%23'));
-        expect(encoded, contains('%3F'));
-        expect(encoded, contains('%25'));
+      'Review Focus #3: OS notification stop pauses and keeps loaded queue resumable, and PiP dismiss pauses while expand keeps playing',
+      () async {
+        final item = _sampleItem(
+          contentId: 'pip-and-stop',
+          videoUrl: 'https://fscgc.scgchc.com/pip.mp4',
+        );
+        await controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 40),
+            duration: Duration(seconds: 200),
+            isPipSupported: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(currentState().isPlaying, isTrue);
 
-        const contentUri = 'content://media/external/video/media/42';
-        expect(resolveLocalMediaUri(contentUri), equals(contentUri));
+        // OS notification stop pauses & clears notification, but tapping Play
+        // resumes the loaded queue instead of staying permanently bricked.
+        await audioSink.triggerStop();
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+        expect(audioSink.clearSessionCallCount, equals(1));
 
-        const encodedFileUri = 'file:///tmp/already%20encoded.mp4';
-        expect(resolveLocalMediaUri(encodedFileUri), equals(encodedFileUri));
+        final playCountBeforeResume = fakeEngine.playCallCount;
+        await controller().play();
+        expect(fakeEngine.playCallCount, equals(playCountBeforeResume + 1));
+        expect(currentState().isPlaying, isTrue);
+
+        // Entering and expanding PiP (without dismissal) keeps playback running.
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 50),
+            duration: Duration(seconds: 200),
+            isPipSupported: true,
+            isPipActive: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(currentState().isPipActive, isTrue);
+
+        fakeEngine.emit(
+          const SctvEngineSnapshot(
+            phase: SctvEnginePhase.playing,
+            position: Duration(seconds: 52),
+            duration: Duration(seconds: 200),
+            isPipSupported: true,
+            isPipActive: false,
+          ),
+        );
+        await pumpEventQueue();
+        expect(currentState().isPipActive, isFalse);
+        expect(currentState().isPlaying, isTrue);
+
+        // Explicit PiP dismissal pauses playback and flushes watch progress.
+        final pauseBeforeDismiss = fakeEngine.pauseCallCount;
+        fakeEngine.emitPipDismissed();
+        await pumpEventQueue();
+        expect(fakeEngine.pauseCallCount, equals(pauseBeforeDismiss + 1));
+        expect(currentState().status, equals(SctvPlaybackStatus.paused));
+        expect(historyRepo.byId['pip-and-stop']?.positionMs, equals(52000));
       },
     );
 
@@ -535,7 +582,9 @@ void main() {
           contentId: 'dispose-mid-load',
           videoUrl: 'https://fscgc.scgchc.com/dispose.mp4',
         );
-        final loadFuture = controller().loadQueue(items: <SctvPlaybackItem>[item]);
+        final loadFuture = controller().loadQueue(
+          items: <SctvPlaybackItem>[item],
+        );
         await _pumpMicrotasks();
 
         container.dispose();
@@ -561,10 +610,7 @@ void main() {
       'completed snapshot arriving mid-stopAndClearSession history flush does not auto-play next and preserves flushed snapshot',
       () async {
         prefsRepo.seed(
-          UserPreferences.defaults.copyWith(
-            autoPlay: true,
-            autoPlayNext: true,
-          ),
+          UserPreferences.defaults.copyWith(autoPlay: true, autoPlayNext: true),
         );
         final items = <SctvPlaybackItem>[
           _sampleItem(
@@ -649,7 +695,9 @@ void main() {
         await controller().loadQueue(items: <SctvPlaybackItem>[item]);
         final switchPlayGate = Completer<void>();
         fakeEngine.pendingPlayCompleter = switchPlayGate;
-        final switchFuture = controller().switchQuality(DownloadQuality.standard);
+        final switchFuture = controller().switchQuality(
+          DownloadQuality.standard,
+        );
         await _pumpMicrotasks();
         await controller().pause();
         switchPlayGate.complete();
@@ -773,10 +821,7 @@ class LoadedNetworkCall {
 }
 
 class LoadedFileCall {
-  const LoadedFileCall({
-    required this.path,
-    this.startAt,
-  });
+  const LoadedFileCall({required this.path, this.startAt});
 
   final String path;
   final Duration? startAt;
@@ -788,6 +833,8 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   final bool pipSupported;
   final StreamController<SctvEngineSnapshot> _stateController =
       StreamController<SctvEngineSnapshot>.broadcast();
+  final StreamController<void> _pipDismissedController =
+      StreamController<void>.broadcast();
 
   final List<LoadedNetworkCall> loadedNetworks = <LoadedNetworkCall>[];
   final List<LoadedFileCall> loadedFiles = <LoadedFileCall>[];
@@ -797,6 +844,8 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   int playCallCount = 0;
   int pauseCallCount = 0;
   int pipEnableCallCount = 0;
+  int releasePlaybackCallCount = 0;
+  bool? lastPipAutoEnterEnabled;
   String? errorOnNextLoad;
   Completer<void>? pendingPlayCompleter;
   bool disposed = false;
@@ -807,10 +856,17 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
     }
   }
 
+  void emitPipDismissed() {
+    if (!_pipDismissedController.isClosed) {
+      _pipDismissedController.add(null);
+    }
+  }
+
   void disposeSync() {
     if (!disposed) {
       disposed = true;
       unawaited(_stateController.close());
+      unawaited(_pipDismissedController.close());
     }
   }
 
@@ -836,10 +892,7 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   }
 
   @override
-  Future<void> loadFile({
-    required String path,
-    Duration? startAt,
-  }) async {
+  Future<void> loadFile({required String path, Duration? startAt}) async {
     loadedFiles.add(LoadedFileCall(path: path, startAt: startAt));
   }
 
@@ -878,12 +931,26 @@ class FakeSctvVideoEngine implements SctvVideoEngine {
   }
 
   @override
+  Future<bool> setPipAutoEnterEnabled(bool enabled) async {
+    lastPipAutoEnterEnabled = enabled;
+    return pipSupported;
+  }
+
+  @override
+  Future<void> releasePlayback() async {
+    releasePlaybackCallCount++;
+  }
+
+  @override
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain}) {
     return const SizedBox.expand();
   }
 
   @override
   Stream<SctvEngineSnapshot> get stateStream => _stateController.stream;
+
+  @override
+  Stream<void> get pipDismissedStream => _pipDismissedController.stream;
 
   @override
   Future<void> dispose() async {
@@ -950,7 +1017,10 @@ class _FakeDownloadRepository implements DownloadRepository {
   Future<void> cancel(String contentId) async {}
 
   @override
-  Future<void> delete(String contentId, {required bool deleteLocalFile}) async {}
+  Future<void> delete(
+    String contentId, {
+    required bool deleteLocalFile,
+  }) async {}
 
   @override
   Future<void> dispose() async {}
@@ -1046,6 +1116,11 @@ class _FakeAudioSessionSink implements SctvMediaSessionSink {
   int clearSessionCallCount = 0;
   int publishNowPlayingCallCount = 0;
   int publishStateCallCount = 0;
+  Future<void> Function()? _onStop;
+
+  Future<void> triggerStop() async {
+    await _onStop?.call();
+  }
 
   @override
   void attachCallbacks({
@@ -1056,10 +1131,14 @@ class _FakeAudioSessionSink implements SctvMediaSessionSink {
     required Future<void> Function() onSkipToPrevious,
     required Future<void> Function(double speed) onSetSpeed,
     required Future<void> Function() onStop,
-  }) {}
+  }) {
+    _onStop = onStop;
+  }
 
   @override
-  void detachCallbacks() {}
+  void detachCallbacks() {
+    _onStop = null;
+  }
 
   @override
   Future<void> publishNowPlaying({

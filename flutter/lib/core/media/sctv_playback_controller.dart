@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sctv_mobile/app/providers.dart';
 import 'package:sctv_mobile/core/data/data.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 
-import 'package:sctv_mobile/app/providers.dart';
 import 'sctv_audio_handler.dart';
 import 'sctv_playback_state.dart';
 import 'sctv_video_engine.dart';
@@ -17,7 +17,7 @@ const Duration sctvHistorySaveInterval = Duration(seconds: 5);
 const int sctvMinResumePositionMs = 5000;
 
 /// Maximum completion fraction eligible for automatic resume (`< 95%`).
-const double sctvMaxResumeFraction = 0.95;
+const double sctvMaxResumeFraction = sctvCompletionFraction;
 
 /// Provider supplying the active [SctvVideoEngine] instance.
 ///
@@ -41,6 +41,7 @@ final sctvPlaybackClockProvider = Provider<DateTime Function()>((ref) {
 /// throttled watch history persistence, and OS media session publishing.
 class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   StreamSubscription<SctvEngineSnapshot>? _engineSubscription;
+  StreamSubscription<void>? _pipDismissedSubscription;
   SctvVideoEngine? _engine;
   SctvMediaSessionSink? _mediaSession;
   WatchHistoryRepository? _historyRepo;
@@ -75,6 +76,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _persistedSpeed = preferences.defaultPlaybackSpeed;
 
     _engineSubscription = engine.stateStream.listen(_onEngineSnapshot);
+    _pipDismissedSubscription = engine.pipDismissedStream.listen((_) {
+      unawaited(pause());
+    });
 
     mediaSession?.attachCallbacks(
       onPlay: play,
@@ -83,7 +87,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       onSkipToNext: playNext,
       onSkipToPrevious: playPrevious,
       onSetSpeed: setSpeed,
-      onStop: stopAndClearSession,
+      onStop: pauseFromSystemStop,
     );
 
     unawaited(_refreshPipSupport(engine));
@@ -92,6 +96,8 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       _flushHistoryOnDispose();
       unawaited(_engineSubscription?.cancel());
       _engineSubscription = null;
+      unawaited(_pipDismissedSubscription?.cancel());
+      _pipDismissedSubscription = null;
       _mediaSession?.detachCallbacks();
     });
 
@@ -106,7 +112,6 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   Future<void> loadQueue({
     required List<SctvPlaybackItem> items,
     int initialIndex = 0,
-    bool isOfflineQueue = false,
   }) async {
     await _flushHistoryImmediately();
     if (!ref.mounted) {
@@ -145,10 +150,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       errorMessage: null,
     );
 
-    await _loadItemAt(
-      safeIndex,
-      forceAutoPlay: null,
-    );
+    await _loadItemAt(safeIndex, forceAutoPlay: null);
   }
 
   /// Switches playback to the queue item at [index], honoring `autoPlay`.
@@ -247,10 +249,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
 
   /// Seeks to `00:00`, dismisses the auto-resume hint, and resumes playback.
   Future<void> restartFromBeginning() async {
-    state = state.copyWith(
-      resumeHint: null,
-      resumeHintPosition: null,
-    );
+    state = state.copyWith(resumeHint: null, resumeHintPosition: null);
     await seekTo(Duration.zero);
     if (!ref.mounted) {
       return;
@@ -265,10 +264,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     if (state.resumeHint == null) {
       return;
     }
-    state = state.copyWith(
-      resumeHint: null,
-      resumeHintPosition: null,
-    );
+    state = state.copyWith(resumeHint: null, resumeHintPosition: null);
   }
 
   /// Switches the active quality tier while preserving exact seek position and
@@ -286,7 +282,8 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
 
     final preservePosition = state.position;
-    final shouldResume = _intendedPlaying ||
+    final shouldResume =
+        _intendedPlaying ||
         state.status == SctvPlaybackStatus.playing ||
         state.status == SctvPlaybackStatus.buffering;
 
@@ -299,49 +296,18 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     if (verifiedDownload != null &&
         verifiedLocalPath != null &&
         downloadedQuality == quality) {
-      final generation = ++_loadGeneration;
-      _completedHandledGeneration = -1;
-      state = state.copyWith(
-        status: SctvPlaybackStatus.loading,
-        activeQuality: quality,
+      await _applyQualitySwitch(
+        engine: engine,
+        quality: quality,
         qualityBadgeLabel: '${qualityLabelFor(quality)} · 已离线',
         isPlayingOfflineFile: true,
-        position: preservePosition,
-        errorMessage: null,
+        preservePosition: preservePosition,
+        shouldResume: shouldResume,
+        loadSource: () => engine.loadFile(
+          path: verifiedLocalPath,
+          startAt: preservePosition > Duration.zero ? preservePosition : null,
+        ),
       );
-      await engine.loadFile(
-        path: verifiedLocalPath,
-        startAt: preservePosition > Duration.zero ? preservePosition : null,
-      );
-      if (!ref.mounted || generation != _loadGeneration) {
-        return;
-      }
-      await engine.setSpeed(_effectiveSpeed);
-      if (!ref.mounted || _sessionStopped || generation != _loadGeneration) {
-        return;
-      }
-      if (state.hasError) {
-        _intendedPlaying = false;
-        return;
-      }
-      // Preserve a user pause that arrived while loadFile/setSpeed was awaiting.
-      final resumeNow = shouldResume && _intendedPlaying && !_sessionStopped;
-      _intendedPlaying = resumeNow;
-      if (resumeNow) {
-        await engine.play();
-        if (!ref.mounted ||
-            _sessionStopped ||
-            !_intendedPlaying ||
-            generation != _loadGeneration) {
-          return;
-        }
-        if (!state.hasError) {
-          state = state.copyWith(status: SctvPlaybackStatus.playing);
-        }
-      } else {
-        state = state.copyWith(status: SctvPlaybackStatus.paused);
-      }
-      await _publishMediaState();
       return;
     }
 
@@ -356,22 +322,42 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       return;
     }
 
+    await _applyQualitySwitch(
+      engine: engine,
+      quality: quality,
+      qualityBadgeLabel: qualityLabelFor(quality),
+      isPlayingOfflineFile: false,
+      preservePosition: preservePosition,
+      shouldResume: shouldResume,
+      loadSource: () => engine.loadNetwork(
+        url: targetUrl,
+        headers: buildTrustedRefererHeaders(targetUrl),
+        startAt: preservePosition > Duration.zero ? preservePosition : null,
+      ),
+    );
+  }
+
+  Future<void> _applyQualitySwitch({
+    required SctvVideoEngine engine,
+    required DownloadQuality quality,
+    required String qualityBadgeLabel,
+    required bool isPlayingOfflineFile,
+    required Duration preservePosition,
+    required bool shouldResume,
+    required Future<void> Function() loadSource,
+  }) async {
     final generation = ++_loadGeneration;
     _completedHandledGeneration = -1;
     state = state.copyWith(
       status: SctvPlaybackStatus.loading,
       activeQuality: quality,
-      qualityBadgeLabel: qualityLabelFor(quality),
-      isPlayingOfflineFile: false,
+      qualityBadgeLabel: qualityBadgeLabel,
+      isPlayingOfflineFile: isPlayingOfflineFile,
       position: preservePosition,
       errorMessage: null,
     );
 
-    await engine.loadNetwork(
-      url: targetUrl,
-      headers: buildTrustedRefererHeaders(targetUrl),
-      startAt: preservePosition > Duration.zero ? preservePosition : null,
-    );
+    await loadSource();
     if (!ref.mounted || _sessionStopped || generation != _loadGeneration) {
       return;
     }
@@ -384,6 +370,8 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       _intendedPlaying = false;
       return;
     }
+
+    // Preserve a user pause that arrived while loading the new stream.
     final resumeNow = shouldResume && _intendedPlaying && !_sessionStopped;
     _intendedPlaying = resumeNow;
     if (resumeNow) {
@@ -400,6 +388,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     } else {
       state = state.copyWith(status: SctvPlaybackStatus.paused);
     }
+
     await _publishMediaState();
   }
 
@@ -410,7 +399,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
     _persistedSpeed = speed;
     _temporarySpeed = null;
-    await ref.read(preferencesRepositoryProvider).setDefaultPlaybackSpeed(speed);
+    await ref
+        .read(preferencesRepositoryProvider)
+        .setDefaultPlaybackSpeed(speed);
     if (!ref.mounted) {
       return;
     }
@@ -460,8 +451,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     if (index < 0 || index >= state.queue.length) {
       return;
     }
-    final resumeOverride =
-        _lastKnownPosition > Duration.zero ? _lastKnownPosition : null;
+    final resumeOverride = _lastKnownPosition > Duration.zero
+        ? _lastKnownPosition
+        : null;
     await _loadItemAt(
       index,
       forceAutoPlay: true,
@@ -543,8 +535,32 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     );
   }
 
-  /// Pauses playback cleanly, persists watch progress immediately, and clears
-  /// the active OS media session notification on Watch screen exit.
+  /// Flushes the current playback position to Drift immediately (for example,
+  /// when the host app transitions to background/inactive/detached).
+  Future<void> flushWatchProgress() => _flushHistoryImmediately();
+
+  /// Updates Android API 31+ automatic Picture-in-Picture entry state.
+  Future<void> setPipAutoEnterEnabled(bool enabled) async {
+    final engine = _engine;
+    if (engine == null) {
+      return;
+    }
+    await engine.setPipAutoEnterEnabled(enabled);
+  }
+
+  /// Handles OS media-session `stop()` (notification dismiss) by pausing and
+  /// clearing the notification while keeping the active Watch queue resumable.
+  Future<void> pauseFromSystemStop() async {
+    await pause();
+    if (!ref.mounted) {
+      return;
+    }
+    await _mediaSession?.clearSession();
+    await _engine?.setPipAutoEnterEnabled(false);
+  }
+
+  /// Pauses playback cleanly, persists watch progress immediately, releases
+  /// the native decoder, and clears the active OS media session on Watch exit.
   Future<void> stopAndClearSession() async {
     final snapshotItem = _hasLoadedCurrentItem ? _activeItem : null;
     final snapshotPosition = _lastKnownPosition;
@@ -563,6 +579,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     final mediaSession = _mediaSession;
 
     final pauseFuture = engine?.pause();
+    unawaited(engine?.setPipAutoEnterEnabled(false));
     if (snapshotItem != null) {
       final now = _clock();
       _lastHistorySaveAt = now;
@@ -574,6 +591,10 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       );
     }
     await pauseFuture;
+    if (generation != _loadGeneration) {
+      return;
+    }
+    await engine?.releasePlayback();
     if (generation != _loadGeneration) {
       return;
     }
@@ -647,15 +668,17 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     DownloadTaskRecord? verifiedDownload;
     String? verifiedLocalPath;
     try {
-      final completed = await downloadRepo.getCompletedByContentId(item.contentId);
+      final completed = await downloadRepo.getCompletedByContentId(
+        item.contentId,
+      );
       if (completed != null) {
         final exists = await downloadRepo.verifyLocalFileExists(completed);
         if (exists) {
           verifiedDownload = completed;
           verifiedLocalPath =
               (completed.localFilePath?.trim().isNotEmpty ?? false)
-                  ? completed.localFilePath
-                  : completed.sharedStoragePath;
+              ? completed.localFilePath
+              : completed.sharedStoragePath;
         }
       }
     } catch (_) {
@@ -700,8 +723,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     if (verifiedDownload != null &&
         verifiedLocalPath != null &&
         verifiedLocalPath.isNotEmpty) {
-      final localQuality =
-          downloadQualityFromLabel(verifiedDownload.qualityLabel);
+      final localQuality = downloadQualityFromLabel(
+        verifiedDownload.qualityLabel,
+      );
       state = state.copyWith(
         activeQuality: localQuality,
         qualityBadgeLabel: '${qualityLabelFor(localQuality)} · 已离线',
@@ -795,7 +819,20 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   }
 
   void _onEngineSnapshot(SctvEngineSnapshot snapshot) {
-    if (!ref.mounted || _sessionStopped) {
+    if (!ref.mounted) {
+      return;
+    }
+
+    // Always propagate PiP capability/active state even while the session is
+    // idle or preparing to load so isPipSupported is never dropped.
+    if (_sessionStopped) {
+      if (state.isPipSupported != snapshot.isPipSupported ||
+          state.isPipActive != snapshot.isPipActive) {
+        state = state.copyWith(
+          isPipSupported: snapshot.isPipSupported,
+          isPipActive: snapshot.isPipActive,
+        );
+      }
       return;
     }
     final previousStatus = state.status;
@@ -807,9 +844,10 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     _lastKnownPosition = snapshot.position;
 
     final nextStatus = switch (snapshot.phase) {
-      SctvEnginePhase.idle => state.status == SctvPlaybackStatus.loading
-          ? SctvPlaybackStatus.loading
-          : SctvPlaybackStatus.idle,
+      SctvEnginePhase.idle =>
+        state.status == SctvPlaybackStatus.loading
+            ? SctvPlaybackStatus.loading
+            : SctvPlaybackStatus.idle,
       SctvEnginePhase.loading => SctvPlaybackStatus.loading,
       SctvEnginePhase.ready =>
         _intendedPlaying ? SctvPlaybackStatus.ready : SctvPlaybackStatus.paused,
@@ -824,6 +862,13 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
       _intendedPlaying = true;
     }
 
+    final nextSpeed =
+        (_temporarySpeed == null &&
+            snapshot.speed.isFinite &&
+            snapshot.speed > 0)
+        ? snapshot.speed
+        : state.speed;
+
     state = state.copyWith(
       status: nextStatus,
       position: snapshot.position,
@@ -831,12 +876,21 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
           ? snapshot.duration
           : state.duration,
       bufferedPosition: snapshot.bufferedPosition,
+      speed: nextSpeed,
       isPipSupported: snapshot.isPipSupported,
       isPipActive: snapshot.isPipActive,
       errorMessage: snapshot.phase == SctvEnginePhase.error
           ? (snapshot.errorMessage ?? '视频播放失败，请重试')
           : null,
     );
+
+    if (previousStatus != nextStatus) {
+      unawaited(
+        _engine?.setPipAutoEnterEnabled(
+          nextStatus == SctvPlaybackStatus.playing,
+        ),
+      );
+    }
 
     if (!_hasLoadedCurrentItem || _activeItem == null) {
       return;
@@ -851,7 +905,9 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     }
 
     final item = _activeItem;
-    if (item != null && previousDuration != state.duration && state.duration > Duration.zero) {
+    if (item != null &&
+        previousDuration != state.duration &&
+        state.duration > Duration.zero) {
       unawaited(
         _mediaSession?.publishNowPlaying(
           contentId: item.contentId,
@@ -903,7 +959,8 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
   void _maybeSaveHistoryThrottled() {
     final now = _clock();
     final lastSave = _lastHistorySaveAt;
-    if (lastSave != null && now.difference(lastSave) < sctvHistorySaveInterval) {
+    if (lastSave != null &&
+        now.difference(lastSave) < sctvHistorySaveInterval) {
       return;
     }
     _lastHistorySaveAt = now;
@@ -953,8 +1010,12 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
     if (historyRepo == null) {
       return;
     }
-    final positionMs = position.inMilliseconds < 0 ? 0 : position.inMilliseconds;
-    final durationMs = duration.inMilliseconds < 0 ? 0 : duration.inMilliseconds;
+    final positionMs = position.inMilliseconds < 0
+        ? 0
+        : position.inMilliseconds;
+    final durationMs = duration.inMilliseconds < 0
+        ? 0
+        : duration.inMilliseconds;
     try {
       await historyRepo.upsert(
         WatchHistoryEntry(
@@ -1042,10 +1103,7 @@ class SctvPlaybackController extends Notifier<SctvPlaybackState> {
 }
 
 final class _SelectedOnlineStream {
-  const _SelectedOnlineStream({
-    required this.quality,
-    required this.url,
-  });
+  const _SelectedOnlineStream({required this.quality, required this.url});
 
   final DownloadQuality quality;
   final String url;
@@ -1054,5 +1112,5 @@ final class _SelectedOnlineStream {
 /// Global Riverpod provider exposing [SctvPlaybackController] and [SctvPlaybackState].
 final sctvPlaybackControllerProvider =
     NotifierProvider<SctvPlaybackController, SctvPlaybackState>(
-  SctvPlaybackController.new,
-);
+      SctvPlaybackController.new,
+    );

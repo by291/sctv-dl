@@ -368,7 +368,6 @@ class WatchController extends Notifier<WatchState> {
         await playbackController.pause();
         await playbackController.loadQueue(
           items: const <SctvPlaybackItem>[],
-          isOfflineQueue: true,
         );
         if (!ref.mounted || generation != _loadGeneration) {
           return;
@@ -397,8 +396,7 @@ class WatchController extends Notifier<WatchState> {
       await ref.read(sctvPlaybackControllerProvider.notifier).loadQueue(
             items: queueItems,
             initialIndex: targetIndex,
-            isOfflineQueue: true,
-          );
+            );
     } catch (_) {
       if (!ref.mounted || generation != _loadGeneration) {
         return;
@@ -696,7 +694,6 @@ class WatchController extends Notifier<WatchState> {
       await playbackController.loadQueue(
         items: queueItems,
         initialIndex: initialIndex,
-        isOfflineQueue: false,
       );
     } else {
       // Clear any prior playback session so stale metadata and action buttons
@@ -704,7 +701,6 @@ class WatchController extends Notifier<WatchState> {
       await playbackController.pause();
       await playbackController.loadQueue(
         items: const <SctvPlaybackItem>[],
-        isOfflineQueue: false,
       );
     }
   }
@@ -742,8 +738,7 @@ class WatchController extends Notifier<WatchState> {
       await ref.read(sctvPlaybackControllerProvider.notifier).loadQueue(
             items: <SctvPlaybackItem>[SctvPlaybackItem.fromDownload(completed)],
             initialIndex: 0,
-            isOfflineQueue: true,
-          );
+            );
       return true;
     } catch (_) {
       // Every caller surfaces its own guarded error state when fallback returns false.

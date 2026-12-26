@@ -104,15 +104,15 @@ final class SctvEngineSnapshot {
 
   @override
   int get hashCode => Object.hash(
-        phase,
-        position,
-        duration,
-        bufferedPosition,
-        speed,
-        isPipSupported,
-        isPipActive,
-        errorMessage,
-      );
+    phase,
+    position,
+    duration,
+    bufferedPosition,
+    speed,
+    isPipSupported,
+    isPipActive,
+    errorMessage,
+  );
 }
 
 /// Thin abstraction decoupling playback orchestration and UI from the concrete
@@ -127,10 +127,7 @@ abstract interface class SctvVideoEngine {
   });
 
   /// Loads a verified local video file or content URI with zero network access.
-  Future<void> loadFile({
-    required String path,
-    Duration? startAt,
-  });
+  Future<void> loadFile({required String path, Duration? startAt});
 
   /// Starts or resumes playback.
   Future<void> play();
@@ -150,11 +147,21 @@ abstract interface class SctvVideoEngine {
   /// Attempts to enter native Picture-in-Picture mode.
   Future<bool> enablePictureInPicture();
 
+  /// Updates Android API 31+ automatic Picture-in-Picture entry on home-swipe.
+  Future<bool> setPipAutoEnterEnabled(bool enabled);
+
+  /// Releases the currently loaded native decoder while keeping the engine alive
+  /// for subsequent Watch sessions.
+  Future<void> releasePlayback();
+
   /// Builds the video rendering surface widget for placement inside the player frame.
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain});
 
   /// Broadcast stream of normalized engine snapshots.
   Stream<SctvEngineSnapshot> get stateStream;
+
+  /// Broadcast stream emitting when the user explicitly dismisses Android PiP.
+  Stream<void> get pipDismissedStream;
 
   /// Releases native player resources and closes streams.
   Future<void> dispose();

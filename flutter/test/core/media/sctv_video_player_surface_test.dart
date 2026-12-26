@@ -4,13 +4,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sctv_mobile/core/data/data.dart';
-import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/app/providers.dart';
+import 'package:sctv_mobile/core/data/data.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_controller.dart';
 import 'package:sctv_mobile/core/media/sctv_playback_state.dart';
 import 'package:sctv_mobile/core/media/sctv_video_engine.dart';
 import 'package:sctv_mobile/core/media/ui/sctv_video_player_surface.dart';
+import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
 
 void main() {
@@ -56,40 +56,42 @@ void main() {
       TargetPlatform platform = TargetPlatform.android,
       Size size = const Size(390, 220),
     }) async {
-      await container.read(sctvPlaybackControllerProvider.notifier).loadQueue(
-        items: <SctvPlaybackItem>[
-          SctvPlaybackItem.fromContent(
-            programmeId: 'p1',
-            programmeName: '四川新闻联播',
-            dateId: 'd1',
-            broadcastDate: '2026-12-26',
-            content: const ProgrammeContent(
-              id: 'v1',
-              title: '第一条新闻',
-              coverUrl: null,
-              videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
-              standardVideoUrl: 'https://fscgc.scgchc.com/v1_sd.mp4',
-              pubTime: '2026-12-26 19:00:00',
-              playable: true,
-            ),
-          ),
-          SctvPlaybackItem.fromContent(
-            programmeId: 'p1',
-            programmeName: '四川新闻联播',
-            dateId: 'd1',
-            broadcastDate: '2026-12-26',
-            content: const ProgrammeContent(
-              id: 'v2',
-              title: '第二条新闻',
-              coverUrl: null,
-              videoUrl: 'https://fscgc.scgchc.com/v2.mp4',
-              standardVideoUrl: null,
-              pubTime: '2026-12-26 19:05:00',
-              playable: true,
-            ),
-          ),
-        ],
-      );
+      await container
+          .read(sctvPlaybackControllerProvider.notifier)
+          .loadQueue(
+            items: <SctvPlaybackItem>[
+              SctvPlaybackItem.fromContent(
+                programmeId: 'p1',
+                programmeName: '四川新闻联播',
+                dateId: 'd1',
+                broadcastDate: '2026-12-26',
+                content: const ProgrammeContent(
+                  id: 'v1',
+                  title: '第一条新闻',
+                  coverUrl: null,
+                  videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
+                  standardVideoUrl: 'https://fscgc.scgchc.com/v1_sd.mp4',
+                  pubTime: '2026-12-26 19:00:00',
+                  playable: true,
+                ),
+              ),
+              SctvPlaybackItem.fromContent(
+                programmeId: 'p1',
+                programmeName: '四川新闻联播',
+                dateId: 'd1',
+                broadcastDate: '2026-12-26',
+                content: const ProgrammeContent(
+                  id: 'v2',
+                  title: '第二条新闻',
+                  coverUrl: null,
+                  videoUrl: 'https://fscgc.scgchc.com/v2.mp4',
+                  standardVideoUrl: null,
+                  pubTime: '2026-12-26 19:05:00',
+                  playable: true,
+                ),
+              ),
+            ],
+          );
       fakeEngine.emit(
         SctvEngineSnapshot(
           phase: SctvEnginePhase.playing,
@@ -202,8 +204,9 @@ void main() {
           size: const Size(844, 390),
         );
 
-        final gestureFinder =
-            find.byKey(const ValueKey<String>('player-gesture-layer'));
+        final gestureFinder = find.byKey(
+          const ValueKey<String>('player-gesture-layer'),
+        );
         expect(gestureFinder, findsOneWidget);
         final rect = tester.getRect(gestureFinder);
 
@@ -258,38 +261,33 @@ void main() {
       },
     );
 
-    testWidgets(
-      'landscape double-tap left/right seeks -10s/+10s',
-      (tester) async {
-        await pumpSurface(
-          tester,
-          isFullscreen: true,
-          size: const Size(844, 390),
-        );
-        final rect = tester.getRect(
-          find.byKey(const ValueKey<String>('player-gesture-layer')),
-        );
+    testWidgets('landscape double-tap left/right seeks -10s/+10s', (
+      tester,
+    ) async {
+      await pumpSurface(tester, isFullscreen: true, size: const Size(844, 390));
+      final rect = tester.getRect(
+        find.byKey(const ValueKey<String>('player-gesture-layer')),
+      );
 
-        // Double-tap left third -> -10s (30s -> 20s).
-        final leftPoint = Offset(rect.left + rect.width * 0.15, rect.center.dy);
-        await tester.tapAt(leftPoint);
-        await tester.pump(const Duration(milliseconds: 60));
-        await tester.tapAt(leftPoint);
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(fakeEngine.seekHistory.last, equals(const Duration(seconds: 20)));
+      // Double-tap left third -> -10s (30s -> 20s).
+      final leftPoint = Offset(rect.left + rect.width * 0.15, rect.center.dy);
+      await tester.tapAt(leftPoint);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(leftPoint);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fakeEngine.seekHistory.last, equals(const Duration(seconds: 20)));
 
-        // Double-tap right third -> +10s (20s -> 30s).
-        final rightPoint = Offset(rect.left + rect.width * 0.85, rect.center.dy);
-        await tester.tapAt(rightPoint);
-        await tester.pump(const Duration(milliseconds: 60));
-        await tester.tapAt(rightPoint);
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(fakeEngine.seekHistory.last, equals(const Duration(seconds: 30)));
+      // Double-tap right third -> +10s (20s -> 30s).
+      final rightPoint = Offset(rect.left + rect.width * 0.85, rect.center.dy);
+      await tester.tapAt(rightPoint);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(rightPoint);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fakeEngine.seekHistory.last, equals(const Duration(seconds: 30)));
 
-        // Drain transient HUD timer cleanly.
-        await tester.pump(const Duration(seconds: 1));
-      },
-    );
+      // Drain transient HUD timer cleanly.
+      await tester.pump(const Duration(seconds: 1));
+    });
 
     testWidgets(
       'resume hint banner displays saved timestamp and restarts from 00:00',
@@ -435,7 +433,9 @@ void main() {
           ),
         );
         // Reset state duration to zero explicitly via prepareForLoading + snapshot.
-        container.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
+        container
+            .read(sctvPlaybackControllerProvider.notifier)
+            .prepareForLoading();
         await tester.pump();
 
         // Now load a clip with saved history (position 96s, duration 200s):
@@ -452,25 +452,27 @@ void main() {
           durationMs: 200000,
           updatedAtEpochMs: 1000,
         );
-        await container.read(sctvPlaybackControllerProvider.notifier).loadQueue(
-          items: <SctvPlaybackItem>[
-            SctvPlaybackItem.fromContent(
-              programmeId: 'p1',
-              programmeName: '四川新闻联播',
-              dateId: 'd1',
-              broadcastDate: '2026-12-26',
-              content: const ProgrammeContent(
-                id: 'v1',
-                title: '第一条新闻',
-                coverUrl: null,
-                videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
-                standardVideoUrl: null,
-                pubTime: '2026-12-26 19:00:00',
-                playable: true,
-              ),
-            ),
-          ],
-        );
+        await container
+            .read(sctvPlaybackControllerProvider.notifier)
+            .loadQueue(
+              items: <SctvPlaybackItem>[
+                SctvPlaybackItem.fromContent(
+                  programmeId: 'p1',
+                  programmeName: '四川新闻联播',
+                  dateId: 'd1',
+                  broadcastDate: '2026-12-26',
+                  content: const ProgrammeContent(
+                    id: 'v1',
+                    title: '第一条新闻',
+                    coverUrl: null,
+                    videoUrl: 'https://fscgc.scgchc.com/v1.mp4',
+                    standardVideoUrl: null,
+                    pubTime: '2026-12-26 19:00:00',
+                    playable: true,
+                  ),
+                ),
+              ],
+            );
         await tester.pump();
 
         final seededSlider = tester.widget<Slider>(
@@ -480,10 +482,12 @@ void main() {
         expect(seededSlider.value, equals(96000.0));
 
         // Even when duration is truly 0 while position > 0, slider stays at 0.0.
-        await container.read(sctvPlaybackControllerProvider.notifier).seekTo(
-          const Duration(seconds: 45),
-        );
-        container.read(sctvPlaybackControllerProvider.notifier).prepareForLoading();
+        await container
+            .read(sctvPlaybackControllerProvider.notifier)
+            .seekTo(const Duration(seconds: 45));
+        container
+            .read(sctvPlaybackControllerProvider.notifier)
+            .prepareForLoading();
         await tester.pump();
         final zeroDurationSlider = tester.widget<Slider>(
           find.byKey(const ValueKey<String>('player-scrubber')),
@@ -534,6 +538,50 @@ void main() {
           equals(DownloadQuality.standard),
         );
         expect(find.text('画质'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'hides all overlay controls and gestures when PiP mode is active',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sctvVideoEngineProvider.overrideWithValue(fakeEngine),
+              watchHistoryRepositoryProvider.overrideWithValue(historyRepo),
+              downloadRepositoryProvider.overrideWithValue(downloadRepo),
+              preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+            ],
+            child: MaterialApp(
+              theme: SctvTheme.light(),
+              home: Scaffold(
+                body: SctvVideoPlayerSurface(
+                  isFullscreen: false,
+                  isPipMode: true,
+                  onBack: () {},
+                  onToggleFullscreen: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          find.byKey(const ValueKey<String>('player-pip-surface')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('player-play-pause-button')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('player-scrubber')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('player-back-button')),
+          findsNothing,
+        );
       },
     );
   });
@@ -591,12 +639,21 @@ class _FakeSurfaceVideoEngine implements SctvVideoEngine {
   Future<bool> enablePictureInPicture() async => pipSupported;
 
   @override
+  Future<bool> setPipAutoEnterEnabled(bool enabled) async => pipSupported;
+
+  @override
+  Future<void> releasePlayback() async {}
+
+  @override
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain}) {
     return const SizedBox.expand();
   }
 
   @override
   Stream<SctvEngineSnapshot> get stateStream => _stateController.stream;
+
+  @override
+  Stream<void> get pipDismissedStream => const Stream<void>.empty();
 
   @override
   Future<void> dispose() async {
@@ -672,7 +729,10 @@ class _FakeDownloadRepository implements DownloadRepository {
   Future<void> cancel(String contentId) async {}
 
   @override
-  Future<void> delete(String contentId, {required bool deleteLocalFile}) async {}
+  Future<void> delete(
+    String contentId, {
+    required bool deleteLocalFile,
+  }) async {}
 
   @override
   Future<void> dispose() async {}

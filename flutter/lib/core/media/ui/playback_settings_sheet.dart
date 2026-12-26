@@ -6,7 +6,6 @@ import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
 
 import '../sctv_playback_controller.dart';
-import '../sctv_playback_state.dart';
 
 /// Opens the platform-adaptive in-player settings sheet containing:
 /// - `自动播放`
@@ -24,11 +23,12 @@ Future<void> showPlaybackSettingsSheet(BuildContext context) {
 /// Opens a dark cinema right-side drawer in landscape fullscreen for picking
 /// playback speed without blinding the viewer with a bright portrait sheet.
 Future<void> showFullscreenSpeedDrawer(BuildContext context) {
-  return _showFullscreenRightDrawer(
+  return showCinemaSideDrawer<void>(
     context,
     title: '倍速',
+    width: 240,
     barrierLabel: '关闭倍速选择',
-    contentBuilder: (dialogContext) => _FullscreenSpeedDrawerList(
+    bodyBuilder: (dialogContext) => _FullscreenSpeedDrawerList(
       onSelected: () => Navigator.of(dialogContext).pop(),
     ),
   );
@@ -37,80 +37,14 @@ Future<void> showFullscreenSpeedDrawer(BuildContext context) {
 /// Opens a dark cinema right-side drawer in landscape fullscreen for switching
 /// stream quality (`原画` / `标清`) while keeping most of the video visible.
 Future<void> showFullscreenQualityDrawer(BuildContext context) {
-  return _showFullscreenRightDrawer(
+  return showCinemaSideDrawer<void>(
     context,
     title: '画质',
+    width: 240,
     barrierLabel: '关闭画质选择',
-    contentBuilder: (dialogContext) => _FullscreenQualityDrawerList(
+    bodyBuilder: (dialogContext) => _FullscreenQualityDrawerList(
       onSelected: () => Navigator.of(dialogContext).pop(),
     ),
-  );
-}
-
-Future<void> _showFullscreenRightDrawer(
-  BuildContext context, {
-  required String title,
-  required String barrierLabel,
-  required WidgetBuilder contentBuilder,
-}) {
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: barrierLabel,
-    barrierColor: Colors.black38,
-    transitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (dialogContext, _, _) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: Material(
-          color: const Color(0xEE12151E),
-          child: SafeArea(
-            left: false,
-            child: SizedBox(
-              width: 224,
-              height: double.infinity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
-                    child: Row(
-                      children: <Widget>[
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          color: Colors.white70,
-                          onPressed: () => Navigator.of(dialogContext).pop(),
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: Colors.white12),
-                  Expanded(child: contentBuilder(dialogContext)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-    transitionBuilder: (_, animation, _, child) {
-      final offset = Tween<Offset>(
-        begin: const Offset(1.0, 0.0),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-      );
-      return SlideTransition(position: offset, child: child);
-    },
   );
 }
 
@@ -132,7 +66,7 @@ class _FullscreenSpeedDrawerList extends ConsumerWidget {
       children: <Widget>[
         for (final speed in sctvPlaybackSpeeds)
           _FullscreenDrawerOptionTile(
-            label: '${_formatPlaybackSpeed(speed)}x',
+            label: formatPlaybackSpeed(speed),
             selected: (currentSpeed - speed).abs() < 0.01,
             enabled: true,
             onTap: () {
@@ -166,10 +100,12 @@ class _FullscreenQualityDrawerList extends ConsumerWidget {
     );
     final controller = ref.read(sctvPlaybackControllerProvider.notifier);
 
-    final canOriginal = qualityState.hasOriginalUrl ||
+    final canOriginal =
+        qualityState.hasOriginalUrl ||
         (qualityState.isPlayingOfflineFile &&
             qualityState.activeQuality == DownloadQuality.original);
-    final canStandard = qualityState.hasStandardUrl ||
+    final canStandard =
+        qualityState.hasStandardUrl ||
         (qualityState.isPlayingOfflineFile &&
             qualityState.activeQuality == DownloadQuality.standard);
 
@@ -177,7 +113,8 @@ class _FullscreenQualityDrawerList extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       children: <Widget>[
         _FullscreenDrawerOptionTile(
-          label: qualityState.isPlayingOfflineFile &&
+          label:
+              qualityState.isPlayingOfflineFile &&
                   qualityState.activeQuality == DownloadQuality.original
               ? '原画 · 已离线'
               : '原画',
@@ -189,7 +126,8 @@ class _FullscreenQualityDrawerList extends ConsumerWidget {
           },
         ),
         _FullscreenDrawerOptionTile(
-          label: qualityState.isPlayingOfflineFile &&
+          label:
+              qualityState.isPlayingOfflineFile &&
                   qualityState.activeQuality == DownloadQuality.standard
               ? '标清 · 已离线'
               : '标清',
@@ -223,8 +161,8 @@ class _FullscreenDrawerOptionTile extends StatelessWidget {
     final foregroundColor = !enabled
         ? Colors.white30
         : selected
-            ? SctvColors.darkPrimary
-            : Colors.white;
+        ? SctvColors.darkPrimary
+        : Colors.white;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -268,13 +206,6 @@ class _FullscreenDrawerOptionTile extends StatelessWidget {
   }
 }
 
-String _formatPlaybackSpeed(double speed) {
-  if (speed == speed.roundToDouble()) {
-    return speed.toStringAsFixed(1);
-  }
-  return speed.toString();
-}
-
 class _PlaybackSettingsSheetBody extends ConsumerWidget {
   const _PlaybackSettingsSheetBody();
 
@@ -300,10 +231,12 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final extraColors = SctvExtraColors.of(context);
 
-    final canOriginal = settings.hasOriginalUrl ||
+    final canOriginal =
+        settings.hasOriginalUrl ||
         (settings.isPlayingOfflineFile &&
             settings.activeQuality == DownloadQuality.original);
-    final canStandard = settings.hasStandardUrl ||
+    final canStandard =
+        settings.hasStandardUrl ||
         (settings.isPlayingOfflineFile &&
             settings.activeQuality == DownloadQuality.standard);
 
@@ -340,24 +273,28 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
             runSpacing: 8,
             children: <Widget>[
               _OptionPill(
-                label: settings.isPlayingOfflineFile &&
+                label:
+                    settings.isPlayingOfflineFile &&
                         settings.activeQuality == DownloadQuality.original
                     ? '原画 · 已离线'
                     : '原画',
                 selected: settings.activeQuality == DownloadQuality.original,
                 enabled: canOriginal,
-                onTap: () =>
-                    unawaited(controller.switchQuality(DownloadQuality.original)),
+                onTap: () => unawaited(
+                  controller.switchQuality(DownloadQuality.original),
+                ),
               ),
               _OptionPill(
-                label: settings.isPlayingOfflineFile &&
+                label:
+                    settings.isPlayingOfflineFile &&
                         settings.activeQuality == DownloadQuality.standard
                     ? '标清 · 已离线'
                     : '标清',
                 selected: settings.activeQuality == DownloadQuality.standard,
                 enabled: canStandard,
-                onTap: () =>
-                    unawaited(controller.switchQuality(DownloadQuality.standard)),
+                onTap: () => unawaited(
+                  controller.switchQuality(DownloadQuality.standard),
+                ),
               ),
             ],
           ),
@@ -376,7 +313,7 @@ class _PlaybackSettingsSheetBody extends ConsumerWidget {
             children: <Widget>[
               for (final speed in sctvPlaybackSpeeds)
                 _OptionPill(
-                  label: '${_formatPlaybackSpeed(speed)}x',
+                  label: formatPlaybackSpeed(speed),
                   selected: (settings.speed - speed).abs() < 0.01,
                   enabled: true,
                   onTap: () => unawaited(controller.setSpeed(speed)),
@@ -461,8 +398,8 @@ class _OptionPill extends StatelessWidget {
     final foregroundColor = !enabled
         ? colorScheme.onSurfaceVariant.withValues(alpha: 0.45)
         : selected
-            ? colorScheme.primary
-            : colorScheme.onSurface;
+        ? colorScheme.primary
+        : colorScheme.onSurface;
     final borderColor = selected
         ? colorScheme.primary.withValues(alpha: 0.65)
         : Colors.transparent;

@@ -97,8 +97,9 @@ class SctvAudioHandler extends BaseAudioHandler
       });
 
       await _interruptionSubscription?.cancel();
-      _interruptionSubscription =
-          session.interruptionEventStream.listen(_handleInterruption);
+      _interruptionSubscription = session.interruptionEventStream.listen(
+        _handleInterruption,
+      );
     } catch (error) {
       debugPrint('Failed to configure audio_session: $error');
     }
@@ -162,17 +163,18 @@ class SctvAudioHandler extends BaseAudioHandler
     String? coverUrl,
     Duration? duration,
   }) async {
-    final safeArtUri =
-        (coverUrl != null && isTrustedMediaUrl(coverUrl))
-            ? Uri.tryParse(coverUrl)
-            : null;
+    final safeArtUri = (coverUrl != null && isTrustedMediaUrl(coverUrl))
+        ? Uri.tryParse(coverUrl)
+        : null;
     mediaItem.add(
       MediaItem(
         id: contentId,
         title: title,
         artist: programmeName,
         album: programmeName,
-        duration: duration != null && duration > Duration.zero ? duration : null,
+        duration: duration != null && duration > Duration.zero
+            ? duration
+            : null,
         artUri: safeArtUri,
         artHeaders: safeArtUri != null
             ? const <String, String>{'Referer': sctvRefererOrigin}
@@ -206,8 +208,7 @@ class SctvAudioHandler extends BaseAudioHandler
       SctvPlaybackStatus.buffering => AudioProcessingState.buffering,
       SctvPlaybackStatus.ready ||
       SctvPlaybackStatus.playing ||
-      SctvPlaybackStatus.paused =>
-        AudioProcessingState.ready,
+      SctvPlaybackStatus.paused => AudioProcessingState.ready,
       SctvPlaybackStatus.completed => AudioProcessingState.completed,
       SctvPlaybackStatus.error => AudioProcessingState.error,
     };
@@ -251,10 +252,7 @@ class SctvAudioHandler extends BaseAudioHandler
     _pausedByInterruption = false;
     mediaItem.add(null);
     playbackState.add(
-      PlaybackState(
-        processingState: AudioProcessingState.idle,
-        playing: false,
-      ),
+      PlaybackState(processingState: AudioProcessingState.idle, playing: false),
     );
     try {
       await _audioSession?.setActive(false);
@@ -317,7 +315,7 @@ Future<SctvAudioHandler> initSctvAudioHandler() async {
       androidNotificationChannelId: 'com.sctv.dl.flutter.playback',
       androidNotificationChannelName: '正在播放',
       androidNotificationChannelDescription: '观察四川视频后台播放与锁屏控制',
-      androidNotificationIcon: 'mipmap/ic_launcher',
+      androidNotificationIcon: 'drawable/ic_stat_sctv',
       notificationColor: SctvColors.lightPrimary,
       androidShowNotificationBadge: false,
       androidNotificationClickStartsActivity: true,

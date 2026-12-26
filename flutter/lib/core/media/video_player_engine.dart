@@ -9,19 +9,6 @@ import 'package:video_player/video_player.dart';
 
 import 'sctv_video_engine.dart';
 
-/// Normalizes a local video path or URI for native playback.
-///
-/// Preserves Android `content://` URIs and already-encoded `file://` URIs
-/// verbatim while encoding raw filesystem paths via [Uri.file] so Chinese
-/// characters, spaces, `#`, `?`, and `%` remain valid URI components.
-@visibleForTesting
-String resolveLocalMediaUri(String path) {
-  if (path.startsWith('content://') || path.startsWith('file://')) {
-    return path;
-  }
-  return Uri.file(path).toString();
-}
-
 /// Thin abstraction over [VideoPlayerController] enabling deterministic unit
 /// and widget tests for [VideoPlayerEngine] without platform channels.
 @visibleForTesting
@@ -90,11 +77,21 @@ abstract interface class SctvPipAdapter {
   /// Stream of Picture-in-Picture active state transitions.
   Stream<bool> get isPipActiveStream;
 
+  /// Stream emitting when the user explicitly dismisses the Android PiP window.
+  Stream<void> get pipDismissedStream;
+
   /// Returns whether Picture-in-Picture is supported on the current platform.
   Future<bool> isSupported();
 
   /// Attempts to enter Picture-in-Picture with the preferred video aspect ratio.
   Future<bool> enterPip({required int width, required int height});
+
+  /// Updates Android API 31+ automatic PiP entry state.
+  Future<bool> setAutoEnterEnabled({
+    required bool enabled,
+    required int width,
+    required int height,
+  });
 
   /// Releases channel handlers and stream controllers.
   Future<void> dispose();
@@ -165,10 +162,7 @@ class _DefaultVideoPlayerHandleFactory implements VideoPlayerHandleFactory {
     required VideoPlayerOptions options,
   }) {
     return _OfficialVideoPlayerHandle(
-      VideoPlayerController.contentUri(
-        contentUri,
-        videoPlayerOptions: options,
-      ),
+      VideoPlayerController.contentUri(contentUri, videoPlayerOptions: options),
     );
   }
 
@@ -178,39 +172,72 @@ class _DefaultVideoPlayerHandleFactory implements VideoPlayerHandleFactory {
     required VideoPlayerOptions options,
   }) {
     return _OfficialVideoPlayerHandle(
-      VideoPlayerController.file(
-        file,
-        videoPlayerOptions: options,
-      ),
+      VideoPlayerController.file(file, videoPlayerOptions: options),
     );
+  }
+}
+
+/// Shared process-wide MethodChannel dispatcher preventing one disposed
+/// [VideoPlayerEngine] instance from clobbering another active instance's handler.
+final class _PipChannelDispatcher {
+  static const MethodChannel _channel = MethodChannel('com.sctv.dl/pip');
+  static final Set<_MethodChannelPipAdapter> _listeners =
+      <_MethodChannelPipAdapter>{};
+  static bool _handlerRegistered = false;
+
+  static void attach(_MethodChannelPipAdapter adapter) {
+    _listeners.add(adapter);
+    if (!_handlerRegistered) {
+      _handlerRegistered = true;
+      _channel.setMethodCallHandler(_handleNativeCall);
+    }
+  }
+
+  static void detach(_MethodChannelPipAdapter adapter) {
+    _listeners.remove(adapter);
+    if (_listeners.isEmpty && _handlerRegistered) {
+      _handlerRegistered = false;
+      _channel.setMethodCallHandler(null);
+    }
+  }
+
+  static Future<void> _handleNativeCall(MethodCall call) async {
+    for (final listener in List<_MethodChannelPipAdapter>.of(_listeners)) {
+      listener.handleNativeCall(call);
+    }
   }
 }
 
 class _MethodChannelPipAdapter implements SctvPipAdapter {
   _MethodChannelPipAdapter() {
     if (_isAndroid) {
-      _channel.setMethodCallHandler(_handleNativeCall);
+      _PipChannelDispatcher.attach(this);
     }
   }
 
-  static const MethodChannel _channel = MethodChannel('com.sctv.dl/pip');
-
   final StreamController<bool> _pipActiveController =
       StreamController<bool>.broadcast();
+  final StreamController<void> _pipDismissedController =
+      StreamController<void>.broadcast();
   bool _isDisposed = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  Future<void> _handleNativeCall(MethodCall call) async {
+  void handleNativeCall(MethodCall call) {
     if (_isDisposed) {
       return;
     }
-    if (call.method == 'onPipModeChanged') {
-      final active = call.arguments == true;
-      if (!_pipActiveController.isClosed) {
-        _pipActiveController.add(active);
-      }
+    switch (call.method) {
+      case 'onPipModeChanged':
+        final active = call.arguments == true;
+        if (!_pipActiveController.isClosed) {
+          _pipActiveController.add(active);
+        }
+      case 'onPipDismissed':
+        if (!_pipDismissedController.isClosed) {
+          _pipDismissedController.add(null);
+        }
     }
   }
 
@@ -218,12 +245,17 @@ class _MethodChannelPipAdapter implements SctvPipAdapter {
   Stream<bool> get isPipActiveStream => _pipActiveController.stream;
 
   @override
+  Stream<void> get pipDismissedStream => _pipDismissedController.stream;
+
+  @override
   Future<bool> isSupported() async {
     if (_isDisposed || !_isAndroid) {
       return false;
     }
     try {
-      final supported = await _channel.invokeMethod<bool>('isSupported');
+      final supported = await _PipChannelDispatcher._channel.invokeMethod<bool>(
+        'isSupported',
+      );
       return supported == true;
     } catch (_) {
       return false;
@@ -236,7 +268,7 @@ class _MethodChannelPipAdapter implements SctvPipAdapter {
       return false;
     }
     try {
-      final entered = await _channel.invokeMethod<bool>(
+      final entered = await _PipChannelDispatcher._channel.invokeMethod<bool>(
         'enterPip',
         <String, Object>{
           'width': width > 0 ? width : 16,
@@ -250,15 +282,38 @@ class _MethodChannelPipAdapter implements SctvPipAdapter {
   }
 
   @override
+  Future<bool> setAutoEnterEnabled({
+    required bool enabled,
+    required int width,
+    required int height,
+  }) async {
+    if (_isDisposed || !_isAndroid) {
+      return false;
+    }
+    try {
+      final updated = await _PipChannelDispatcher._channel
+          .invokeMethod<bool>('setAutoEnterEnabled', <String, Object>{
+            'enabled': enabled,
+            'width': width > 0 ? width : 16,
+            'height': height > 0 ? height : 9,
+          });
+      return updated == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
   Future<void> dispose() async {
     if (_isDisposed) {
       return;
     }
     _isDisposed = true;
     if (_isAndroid) {
-      _channel.setMethodCallHandler(null);
+      _PipChannelDispatcher.detach(this);
     }
     await _pipActiveController.close();
+    await _pipDismissedController.close();
   }
 }
 
@@ -282,9 +337,10 @@ class VideoPlayerEngine implements SctvVideoEngine {
   // or natural video dimensions change, shielding _VideoPlayerViewHost from
   // rebuilding its Texture tree on every playback position/buffer tick.
   final ValueNotifier<({bool isInitialized, Size size})> _viewLayoutNotifier =
-      ValueNotifier<({bool isInitialized, Size size})>(
-    (isInitialized: false, size: Size.zero),
-  );
+      ValueNotifier<({bool isInitialized, Size size})>((
+        isInitialized: false,
+        size: Size.zero,
+      ));
 
   StreamSubscription<bool>? _pipSubscription;
   VideoPlayerEngineHandle? _currentHandle;
@@ -311,22 +367,24 @@ class VideoPlayerEngine implements SctvVideoEngine {
   VideoPlayerEngine({
     @visibleForTesting VideoPlayerHandleFactory? handleFactory,
     @visibleForTesting SctvPipAdapter? pipAdapter,
-  })  : _handleFactory =
-            handleFactory ?? const _DefaultVideoPlayerHandleFactory(),
-        _pipAdapter = pipAdapter ?? _MethodChannelPipAdapter() {
+  }) : _handleFactory =
+           handleFactory ?? const _DefaultVideoPlayerHandleFactory(),
+       _pipAdapter = pipAdapter ?? _MethodChannelPipAdapter() {
     _pipSubscription = _pipAdapter.isPipActiveStream.listen((isPipActive) {
       _emit(_snapshot.copyWith(isPipActive: isPipActive));
     });
   }
 
   VideoPlayerOptions get _playerOptions => VideoPlayerOptions(
-        allowBackgroundPlayback: true,
-        mixWithOthers:
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
-      );
+    allowBackgroundPlayback: true,
+    mixWithOthers: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+  );
 
   @override
   Stream<SctvEngineSnapshot> get stateStream => _stateController.stream;
+
+  @override
+  Stream<void> get pipDismissedStream => _pipAdapter.pipDismissedStream;
 
   @override
   Future<void> loadNetwork({
@@ -380,10 +438,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
   }
 
   @override
-  Future<void> loadFile({
-    required String path,
-    Duration? startAt,
-  }) async {
+  Future<void> loadFile({required String path, Duration? startAt}) async {
     if (_isDisposed) {
       return;
     }
@@ -400,10 +455,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
         final file = path.startsWith('file://')
             ? File.fromUri(Uri.parse(path))
             : File(path);
-        return _handleFactory.createFile(
-          file: file,
-          options: _playerOptions,
-        );
+        return _handleFactory.createFile(file: file, options: _playerOptions);
       },
     );
   }
@@ -570,6 +622,38 @@ class VideoPlayerEngine implements SctvVideoEngine {
   }
 
   @override
+  Future<bool> setPipAutoEnterEnabled(bool enabled) async {
+    if (_isDisposed) {
+      return false;
+    }
+    final size = _currentHandle?.value.size ?? Size.zero;
+    final width = size.width > 0 ? size.width.round() : 16;
+    final height = size.height > 0 ? size.height.round() : 9;
+    return _pipAdapter.setAutoEnterEnabled(
+      enabled: enabled,
+      width: width,
+      height: height,
+    );
+  }
+
+  @override
+  Future<void> releasePlayback() async {
+    if (_isDisposed) {
+      return;
+    }
+    _loadGeneration++;
+    _hasPlayedCurrent = false;
+    await _releaseCurrentHandle();
+    _emit(
+      SctvEngineSnapshot(
+        phase: SctvEnginePhase.idle,
+        isPipSupported: _snapshot.isPipSupported,
+        isPipActive: _snapshot.isPipActive,
+      ),
+    );
+  }
+
+  @override
   Widget buildView(BuildContext context, {BoxFit fit = BoxFit.contain}) {
     return _VideoPlayerViewHost(
       activeHandleNotifier: _activeHandleNotifier,
@@ -607,14 +691,10 @@ class VideoPlayerEngine implements SctvVideoEngine {
     if (_isDisposed || hostToken != _activeHostToken) {
       return;
     }
+    // Detach only the texture host token; explicit session teardown owns
+    // native decoder disposal via [releasePlayback] so layout reparenting can
+    // never kill an active stream silently.
     _activeHostToken = null;
-    _loadGeneration++;
-    _hasPlayedCurrent = false;
-    unawaited(_releaseCurrentHandle());
-    _snapshot = SctvEngineSnapshot(
-      phase: SctvEnginePhase.idle,
-      isPipSupported: _snapshot.isPipSupported,
-    );
   }
 
   Future<void> _releaseCurrentHandle() async {
@@ -647,10 +727,7 @@ class VideoPlayerEngine implements SctvVideoEngine {
     } catch (_) {}
   }
 
-  void _onHandleChanged(
-    VideoPlayerEngineHandle sourceHandle,
-    int generation,
-  ) {
+  void _onHandleChanged(VideoPlayerEngineHandle sourceHandle, int generation) {
     if (_isDisposed ||
         generation != _loadGeneration ||
         !identical(sourceHandle, _currentHandle)) {
