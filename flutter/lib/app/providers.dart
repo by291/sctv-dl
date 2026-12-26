@@ -2,21 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sctv_mobile/core/data/data.dart';
+import 'package:sctv_mobile/core/media/sctv_audio_handler.dart';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:sctv_mobile/core/ui/ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:sctv_mobile/core/media/sctv_audio_handler.dart';
-
-/// Host [SharedPreferences] instance injected during app bootstrap or tests.
-///
-/// Must be overridden in the root [ProviderScope] / [ProviderContainer] before
-/// reading [preferencesRepositoryProvider].
-final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
-  throw UnimplementedError(
-    'sharedPreferencesProvider must be overridden during app bootstrap.',
-  );
-});
 
 /// Persistent Drift SQLite database backing watch history, bookmarks, and downloads.
 final sctvDatabaseProvider = Provider<SctvDatabase>((ref) {
@@ -33,15 +21,17 @@ final sctvDatabaseProvider = Provider<SctvDatabase>((ref) {
 /// `Referer` is attached exclusively to trusted SCTV hosts.
 final upstreamProgrammeDataSourceProvider =
     Provider<UpstreamProgrammeDataSource>((ref) {
-  final dio = createSctvMetadataDio();
-  ref.onDispose(dio.close);
-  return UpstreamProgrammeDataSource(dio);
-});
+      final dio = createSctvDio();
+      ref.onDispose(dio.close);
+      return UpstreamProgrammeDataSource(dio);
+    });
 
 /// Programme catalogue, dates, and edition repository with singleflight TTL cache.
 final programmeRepositoryProvider = Provider<ProgrammeRepository>((ref) {
   final dataSource = ref.watch(upstreamProgrammeDataSourceProvider);
-  return ProgrammeRepository(dataSource);
+  final repository = ProgrammeRepository(dataSource);
+  ref.onDispose(repository.dispose);
+  return repository;
 });
 
 /// Watch history repository backed by [sctvDatabaseProvider] (100-entry cap).
@@ -56,12 +46,13 @@ final savedVideoRepositoryProvider = Provider<SavedVideoRepository>((ref) {
   return SavedVideoRepository(database);
 });
 
-/// SharedPreferences-backed user preferences repository.
+/// Persistent user preferences repository injected during app bootstrap or tests.
+///
+/// Must be overridden in the root [ProviderScope] / [ProviderContainer].
 final preferencesRepositoryProvider = Provider<PreferencesRepository>((ref) {
-  final sharedPreferences = ref.watch(sharedPreferencesProvider);
-  final repository = PreferencesRepository(sharedPreferences);
-  ref.onDispose(repository.dispose);
-  return repository;
+  throw UnimplementedError(
+    'preferencesRepositoryProvider must be overridden during app bootstrap.',
+  );
 });
 
 /// Platform download adapter wrapping `background_downloader` and OS exports.
@@ -84,16 +75,24 @@ final downloadManagerProvider = Provider<SctvDownloadManager>((ref) {
 /// Offline download repository exposing reactive tasks and queue commands.
 final downloadRepositoryProvider = Provider<DownloadRepository>((ref) {
   final manager = ref.watch(downloadManagerProvider);
-  final database = ref.watch(sctvDatabaseProvider);
-  final repository = DownloadRepository(
-    manager: manager,
-    database: database,
-  );
+  final repository = DownloadRepository(manager: manager);
   ref.onDispose(() {
     unawaited(repository.dispose());
   });
   return repository;
 });
+
+/// Shared verified local-file availability store across Watch and Downloads.
+final localFileAvailabilityStoreProvider = Provider<LocalFileAvailabilityStore>(
+  (ref) {
+    final downloadRepository = ref.watch(downloadRepositoryProvider);
+    final store = LocalFileAvailabilityStore(downloadRepository);
+    ref.onDispose(() {
+      unawaited(store.dispose());
+    });
+    return store;
+  },
+);
 
 /// Reactive stream of persisted [UserPreferences] consumed by theme, player, and Settings.
 final userPreferencesProvider = StreamProvider<UserPreferences>((ref) {

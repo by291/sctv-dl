@@ -11,10 +11,7 @@ part 'sctv_database.g.dart';
 /// IDs are stored as text because 19-digit Snowflake identifiers exceed safe
 /// floating-point precision on some runtimes.
 @DataClassName('WatchHistoryRow')
-@TableIndex(
-  name: 'idx_watch_history_updated_at',
-  columns: {#updatedAtEpochMs},
-)
+@TableIndex(name: 'idx_watch_history_updated_at', columns: {#updatedAtEpochMs})
 class WatchHistoryTable extends Table {
   @override
   String get tableName => 'watch_history';
@@ -60,10 +57,7 @@ class WatchHistoryTable extends Table {
 /// intentionally excluded so opening a bookmark always resolves fresh URLs or
 /// verified offline files.
 @DataClassName('SavedVideoRow')
-@TableIndex(
-  name: 'idx_saved_videos_saved_at',
-  columns: {#savedAtEpochMs},
-)
+@TableIndex(name: 'idx_saved_videos_saved_at', columns: {#savedAtEpochMs})
 class SavedVideosTable extends Table {
   @override
   String get tableName => 'saved_videos';
@@ -102,10 +96,7 @@ class SavedVideosTable extends Table {
 /// [status] stores the enum name rather than its ordinal to avoid brittle
 /// migrations if enum values are reordered or added later.
 @DataClassName('DownloadTaskRow')
-@TableIndex(
-  name: 'idx_download_tasks_updated_at',
-  columns: {#updatedAtEpochMs},
-)
+@TableIndex(name: 'idx_download_tasks_updated_at', columns: {#updatedAtEpochMs})
 class DownloadTasksTable extends Table {
   @override
   String get tableName => 'download_tasks';
@@ -140,8 +131,8 @@ class DownloadTasksTable extends Table {
   /// UTF-8 byte-bounded `.mp4` filename produced by `sanitizeVideoFilename`.
   TextColumn get sanitizedFilename => text().named('sanitized_filename')();
 
-  /// Serialized [DownloadStatus] enum name.
-  TextColumn get status => text().named('status')();
+  /// Serialized [DownloadStatus] stored via Drift's built-in `textEnum`.
+  TextColumn get status => textEnum<DownloadStatus>().named('status')();
 
   /// Bytes transferred so far.
   IntColumn get downloadedBytes =>
@@ -152,8 +143,9 @@ class DownloadTasksTable extends Table {
       integer().named('total_bytes').withDefault(const Constant<int>(-1))();
 
   /// Instantaneous transfer speed in bytes per second.
-  IntColumn get speedBytesPerSec =>
-      integer().named('speed_bytes_per_sec').withDefault(const Constant<int>(0))();
+  IntColumn get speedBytesPerSec => integer()
+      .named('speed_bytes_per_sec')
+      .withDefault(const Constant<int>(0))();
 
   /// App-private staging or local readable file path, or `null` if unset.
   TextColumn get localFilePath => text().named('local_file_path').nullable()();
@@ -166,12 +158,14 @@ class DownloadTasksTable extends Table {
   TextColumn get errorMessage => text().named('error_message').nullable()();
 
   /// Unix epoch timestamp in milliseconds when the task was created.
-  IntColumn get createdAtEpochMs =>
-      integer().named('created_at_epoch_ms').withDefault(const Constant<int>(0))();
+  IntColumn get createdAtEpochMs => integer()
+      .named('created_at_epoch_ms')
+      .withDefault(const Constant<int>(0))();
 
   /// Unix epoch timestamp in milliseconds when the task was last updated.
-  IntColumn get updatedAtEpochMs =>
-      integer().named('updated_at_epoch_ms').withDefault(const Constant<int>(0))();
+  IntColumn get updatedAtEpochMs => integer()
+      .named('updated_at_epoch_ms')
+      .withDefault(const Constant<int>(0))();
 
   @override
   Set<Column<Object>> get primaryKey => <Column<Object>>{contentId};
@@ -202,9 +196,9 @@ class WatchHistoryDao extends DatabaseAccessor<SctvDatabase>
 
   /// Looks up a single watch history row by [contentId].
   Future<WatchHistoryRow?> getByContentId(String contentId) {
-    return (select(watchHistoryTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .getSingleOrNull();
+    return (select(
+      watchHistoryTable,
+    )..where((row) => row.contentId.equals(contentId))).getSingleOrNull();
   }
 
   /// Atomically upserts [entry] and evicts rows beyond [maxEntries].
@@ -220,7 +214,8 @@ class WatchHistoryDao extends DatabaseAccessor<SctvDatabase>
   }) {
     final safeLimit = maxEntries < 0 ? 0 : maxEntries;
     return transaction(() async {
-      final existed = entry.contentId.present &&
+      final existed =
+          entry.contentId.present &&
           await getByContentId(entry.contentId.value) != null;
       await into(watchHistoryTable).insertOnConflictUpdate(entry);
 
@@ -252,9 +247,9 @@ class WatchHistoryDao extends DatabaseAccessor<SctvDatabase>
 
   /// Deletes the history row matching [contentId], if present.
   Future<int> deleteByContentId(String contentId) {
-    return (delete(watchHistoryTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .go();
+    return (delete(
+      watchHistoryTable,
+    )..where((row) => row.contentId.equals(contentId))).go();
   }
 
   /// Removes every row from `watch_history`.
@@ -295,23 +290,36 @@ class SavedVideoDao extends DatabaseAccessor<SctvDatabase>
 
   /// Looks up a single saved video row by [contentId].
   Future<SavedVideoRow?> getByContentId(String contentId) {
-    return (select(savedVideosTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .getSingleOrNull();
+    return (select(
+      savedVideosTable,
+    )..where((row) => row.contentId.equals(contentId))).getSingleOrNull();
   }
 
   /// Atomically upserts [entry] and evicts rows beyond [maxEntries].
   ///
   /// Negative limits are coerced to `0` because SQLite treats `LIMIT -1` as
-  /// unbounded.
+  /// unbounded. Skips [trimToLimit] when updating an existing row or while
+  /// total rows remain within [safeLimit], avoiding redundant subqueries and
+  /// table-invalidation broadcasts.
   Future<void> upsertAndTrim(
     SavedVideosTableCompanion entry, {
     int maxEntries = defaultMaxEntries,
   }) {
     final safeLimit = maxEntries < 0 ? 0 : maxEntries;
     return transaction(() async {
+      final existed =
+          entry.contentId.present &&
+          await getByContentId(entry.contentId.value) != null;
       await into(savedVideosTable).insertOnConflictUpdate(entry);
-      await trimToLimit(safeLimit);
+
+      if (safeLimit == 0 || !existed) {
+        final countRow = await customSelect(
+          'SELECT COUNT(*) AS cnt FROM saved_videos',
+        ).getSingle();
+        if (countRow.read<int>('cnt') > safeLimit) {
+          await trimToLimit(safeLimit);
+        }
+      }
     });
   }
 
@@ -322,6 +330,14 @@ class SavedVideoDao extends DatabaseAccessor<SctvDatabase>
     SavedVideosTableCompanion entry, {
     int maxEntries = defaultMaxEntries,
   }) {
+    if (!entry.contentId.present) {
+      throw ArgumentError.value(
+        entry,
+        'entry',
+        'SavedVideosTableCompanion.contentId must be present when toggling.',
+      );
+    }
+
     final safeLimit = maxEntries < 0 ? 0 : maxEntries;
     return transaction(() async {
       final contentId = entry.contentId.value;
@@ -332,7 +348,12 @@ class SavedVideoDao extends DatabaseAccessor<SctvDatabase>
       }
 
       await into(savedVideosTable).insertOnConflictUpdate(entry);
-      await trimToLimit(safeLimit);
+      final countRow = await customSelect(
+        'SELECT COUNT(*) AS cnt FROM saved_videos',
+      ).getSingle();
+      if (countRow.read<int>('cnt') > safeLimit) {
+        await trimToLimit(safeLimit);
+      }
       return true;
     });
   }
@@ -354,9 +375,9 @@ class SavedVideoDao extends DatabaseAccessor<SctvDatabase>
 
   /// Deletes the saved video row matching [contentId], if present.
   Future<int> deleteByContentId(String contentId) {
-    return (delete(savedVideosTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .go();
+    return (delete(
+      savedVideosTable,
+    )..where((row) => row.contentId.equals(contentId))).go();
   }
 
   /// Removes every row from `saved_videos`.
@@ -382,9 +403,9 @@ class DownloadTaskDao extends DatabaseAccessor<SctvDatabase>
 
   /// Looks up a single download task row by [contentId].
   Future<DownloadTaskRow?> getByContentId(String contentId) {
-    return (select(downloadTasksTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .getSingleOrNull();
+    return (select(
+      downloadTasksTable,
+    )..where((row) => row.contentId.equals(contentId))).getSingleOrNull();
   }
 
   /// Inserts or updates [entry] keyed by `content_id`.
@@ -394,9 +415,9 @@ class DownloadTaskDao extends DatabaseAccessor<SctvDatabase>
 
   /// Deletes the download task row matching [contentId], if present.
   Future<int> deleteByContentId(String contentId) {
-    return (delete(downloadTasksTable)
-          ..where((row) => row.contentId.equals(contentId)))
-        .go();
+    return (delete(
+      downloadTasksTable,
+    )..where((row) => row.contentId.equals(contentId))).go();
   }
 
   /// Removes every row from `download_tasks`.
@@ -422,14 +443,10 @@ class SctvDatabase extends _$SctvDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (migrator) async {
-          await migrator.createAll();
-        },
-        onUpgrade: (migrator, from, to) async {
-          // Schema version 1 is the initial baseline; add explicit step-wise
-          // migrations here when future releases increment [schemaVersion].
-        },
-      );
+    onCreate: (migrator) async {
+      await migrator.createAll();
+    },
+  );
 }
 
 /// Domain mapping helpers for [WatchHistoryRow].
@@ -522,7 +539,7 @@ extension DownloadTaskRowMapping on DownloadTaskRow {
       sourceUrl: sourceUrl,
       qualityLabel: qualityLabel,
       sanitizedFilename: sanitizedFilename,
-      status: _parseDownloadStatus(status),
+      status: status,
       downloadedBytes: downloadedBytes,
       totalBytes: totalBytes,
       speedBytesPerSec: speedBytesPerSec,
@@ -550,7 +567,7 @@ extension DownloadTaskRecordMapping on DownloadTaskRecord {
       sourceUrl: sourceUrl,
       qualityLabel: qualityLabel,
       sanitizedFilename: sanitizedFilename,
-      status: status.name,
+      status: status,
       downloadedBytes: Value<int>(downloadedBytes),
       totalBytes: Value<int>(totalBytes),
       speedBytesPerSec: Value<int>(speedBytesPerSec),
@@ -561,13 +578,4 @@ extension DownloadTaskRecordMapping on DownloadTaskRecord {
       updatedAtEpochMs: Value<int>(updatedAtEpochMs),
     );
   }
-}
-
-DownloadStatus _parseDownloadStatus(String raw) {
-  for (final value in DownloadStatus.values) {
-    if (value.name == raw) {
-      return value;
-    }
-  }
-  return DownloadStatus.failed;
 }

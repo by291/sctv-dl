@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sctv_mobile/core/data/data.dart';
+import 'package:sctv_mobile/core/media/sctv_audio_handler.dart';
 
 import 'app/providers.dart';
 import 'app/sctv_app.dart';
-import 'package:sctv_mobile/core/media/sctv_audio_handler.dart';
 
 /// Application entry point bootstrapping persistent preferences, OS media
 /// session integration, and launching [SctvApp].
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final sharedPreferences = await SharedPreferences.getInstance();
+  final preferencesRepository = await PreferencesRepository.create();
   final audioHandler = await _initAudioHandlerQuietly();
 
   final container = ProviderContainer(
     overrides: [
-      sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+      preferencesRepositoryProvider.overrideWithValue(preferencesRepository),
       sctvMediaSessionSinkProvider.overrideWithValue(audioHandler),
     ],
   );

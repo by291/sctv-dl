@@ -16,10 +16,10 @@ class WatchHistoryRepository {
   /// Streams all watch history entries ordered most-recently-updated first.
   Stream<List<WatchHistoryEntry>> watchAll() {
     return _database.watchHistoryDao.watchAll().map(
-          (rows) => List<WatchHistoryEntry>.unmodifiable(
-            rows.map((row) => row.toDomain()),
-          ),
-        );
+      (rows) => List<WatchHistoryEntry>.unmodifiable(
+        rows.map((row) => row.toDomain()),
+      ),
+    );
   }
 
   /// Fetches a single watch history entry by [contentId], or `null` if absent.

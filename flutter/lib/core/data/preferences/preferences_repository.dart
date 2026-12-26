@@ -3,12 +3,103 @@ import 'dart:async';
 import 'package:sctv_mobile/core/model/model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// SharedPreferences-backed repository exposing reactive [UserPreferences] and
-/// ordered async mutators.
+import '../stream_replay.dart';
+
+/// Synchronous-read, async-write key-value backing store for [PreferencesRepository].
+abstract interface class PreferencesStore {
+  /// Returns the cached value for [key] without throwing on type mismatch.
+  Object? get(String key);
+
+  /// Persists a string [value] for [key].
+  Future<void> setString(String key, String value);
+
+  /// Persists a boolean [value] for [key].
+  Future<void> setBool(String key, bool value);
+
+  /// Persists a double [value] for [key].
+  Future<void> setDouble(String key, double value);
+
+  /// Persists a string list [value] for [key].
+  Future<void> setStringList(String key, List<String> value);
+
+  /// Removes [key] from persistent storage.
+  Future<void> remove(String key);
+}
+
+/// Production [PreferencesStore] backed by [SharedPreferencesWithCache].
 ///
-/// Unknown enum names, blank or duplicate pinned IDs, and non-finite or
-/// non-positive playback speeds degrade safely to [UserPreferences.defaults] on
-/// load so corrupted preferences never block startup.
+/// Uses clean unprefixed keys with zero legacy `flutter.`-prefix migration shim.
+final class SharedPreferencesWithCacheStore implements PreferencesStore {
+  final SharedPreferencesWithCache _prefs;
+
+  /// Wraps an already-initialized [SharedPreferencesWithCache].
+  const SharedPreferencesWithCacheStore(this._prefs);
+
+  @override
+  Object? get(String key) => _prefs.get(key);
+
+  @override
+  Future<void> setString(String key, String value) =>
+      _prefs.setString(key, value);
+
+  @override
+  Future<void> setBool(String key, bool value) => _prefs.setBool(key, value);
+
+  @override
+  Future<void> setDouble(String key, double value) =>
+      _prefs.setDouble(key, value);
+
+  @override
+  Future<void> setStringList(String key, List<String> value) =>
+      _prefs.setStringList(key, value);
+
+  @override
+  Future<void> remove(String key) => _prefs.remove(key);
+}
+
+/// Lightweight in-memory [PreferencesStore] for fast deterministic unit tests.
+final class InMemoryPreferencesStore implements PreferencesStore {
+  final Map<String, Object> _data;
+
+  /// Creates an [InMemoryPreferencesStore] seeded with optional [initialValues].
+  InMemoryPreferencesStore([Map<String, Object>? initialValues])
+    : _data = Map<String, Object>.of(initialValues ?? const <String, Object>{});
+
+  @override
+  Object? get(String key) => _data[key];
+
+  @override
+  Future<void> setString(String key, String value) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> setBool(String key, bool value) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> setDouble(String key, double value) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> setStringList(String key, List<String> value) async {
+    _data[key] = List<String>.unmodifiable(value);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    _data.remove(key);
+  }
+}
+
+/// Persisted user preferences repository exposing synchronous [current] reads,
+/// a replay-on-subscribe broadcast stream, and serialized async mutators.
+///
+/// Corrupted values, mismatched primitive types, unknown enum names, blank or
+/// duplicate pinned IDs, and invalid speeds degrade safely to
+/// [UserPreferences.defaults] so startup can never crash on bad local state.
 class PreferencesRepository {
   static const String _themeModeKey = 'sctv.theme_mode';
   static const String _useDynamicColorKey = 'sctv.use_dynamic_color';
@@ -20,53 +111,61 @@ class PreferencesRepository {
       'sctv.default_download_quality';
   static const String _wifiOnlyDownloadsKey = 'sctv.wifi_only_downloads';
 
-  final SharedPreferences _prefs;
-  final StreamController<UserPreferences> _controller =
-      StreamController<UserPreferences>.broadcast();
+  static const Set<String> _knownKeys = <String>{
+    _themeModeKey,
+    _useDynamicColorKey,
+    _pinnedProgrammeIdsKey,
+    _defaultPlaybackSpeedKey,
+    _autoPlayKey,
+    _autoPlayNextKey,
+    _defaultDownloadQualityKey,
+    _wifiOnlyDownloadsKey,
+  };
 
-  UserPreferences _current;
+  final PreferencesStore _store;
+  final ReplayValueStream<UserPreferences> _stream;
   Future<void> _writeChain = Future<void>.value();
 
-  /// Creates a [PreferencesRepository] synchronously hydrated from [_prefs].
-  PreferencesRepository(this._prefs) : _current = _readFrom(_prefs);
+  /// Creates a [PreferencesRepository] synchronously hydrated from [_store].
+  PreferencesRepository(this._store)
+    : _stream = ReplayValueStream<UserPreferences>(_readFrom(_store));
+
+  /// Convenience factory wrapping a pre-created [SharedPreferencesWithCache].
+  factory PreferencesRepository.fromSharedPreferences(
+    SharedPreferencesWithCache prefs,
+  ) => PreferencesRepository(SharedPreferencesWithCacheStore(prefs));
+
+  /// Creates and hydrates a production [PreferencesRepository] backed by
+  /// [SharedPreferencesWithCache] restricted to SCTV's explicit key allowlist.
+  static Future<PreferencesRepository> create() async {
+    final prefs = await SharedPreferencesWithCache.create(
+      cacheOptions: const SharedPreferencesWithCacheOptions(
+        allowList: _knownKeys,
+      ),
+    );
+    return PreferencesRepository.fromSharedPreferences(prefs);
+  }
 
   /// Latest persisted [UserPreferences] snapshot.
-  UserPreferences get current => _current;
+  UserPreferences get current => _stream.current;
 
   /// Broadcast stream emitting [current] immediately on subscription and after
   /// every preference change.
-  Stream<UserPreferences> watch() {
-    return Stream<UserPreferences>.multi(
-      (controller) {
-        controller.add(_current);
-        if (_controller.isClosed) {
-          controller.close();
-          return;
-        }
-        final subscription = _controller.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = subscription.cancel;
-      },
-      isBroadcast: true,
-    );
-  }
+  Stream<UserPreferences> watch() => _stream.watch();
 
   /// Persists the selected light/dark/system [mode].
   Future<void> setThemeMode(ThemePreference mode) {
     return _enqueue(() async {
-      await _prefs.setString(_themeModeKey, mode.name);
-      _commit(_current.copyWith(themeMode: mode));
+      await _store.setString(_themeModeKey, mode.name);
+      _stream.emit(current.copyWith(themeMode: mode));
     });
   }
 
   /// Persists whether Android dynamic wallpaper theming is enabled.
   Future<void> setUseDynamicColor(bool enabled) {
     return _enqueue(() async {
-      await _prefs.setBool(_useDynamicColorKey, enabled);
-      _commit(_current.copyWith(useDynamicColor: enabled));
+      await _store.setBool(_useDynamicColorKey, enabled);
+      _stream.emit(current.copyWith(useDynamicColor: enabled));
     });
   }
 
@@ -79,7 +178,7 @@ class PreferencesRepository {
     }
 
     return _enqueue(() async {
-      final updated = List<String>.of(_current.pinnedProgrammeIds);
+      final updated = List<String>.of(current.pinnedProgrammeIds);
       if (updated.contains(normalizedId)) {
         updated.remove(normalizedId);
       } else {
@@ -87,11 +186,16 @@ class PreferencesRepository {
       }
 
       if (updated.isEmpty) {
-        await _prefs.remove(_pinnedProgrammeIdsKey);
+        await _store.remove(_pinnedProgrammeIdsKey);
       } else {
-        await _prefs.setStringList(_pinnedProgrammeIdsKey, updated);
+        await _store.setStringList(_pinnedProgrammeIdsKey, updated);
       }
-      _commit(_current.copyWith(pinnedProgrammeIds: updated));
+
+      _stream.emit(
+        current.copyWith(
+          pinnedProgrammeIds: List<String>.unmodifiable(updated),
+        ),
+      );
     });
   }
 
@@ -108,102 +212,114 @@ class PreferencesRepository {
     }
 
     return _enqueue(() async {
-      await _prefs.setDouble(_defaultPlaybackSpeedKey, speed);
-      _commit(_current.copyWith(defaultPlaybackSpeed: speed));
+      await _store.setDouble(_defaultPlaybackSpeedKey, speed);
+      _stream.emit(current.copyWith(defaultPlaybackSpeed: speed));
     });
   }
 
   /// Persists whether opening or switching episodes starts playback automatically.
   Future<void> setAutoPlay(bool enabled) {
     return _enqueue(() async {
-      await _prefs.setBool(_autoPlayKey, enabled);
-      _commit(_current.copyWith(autoPlay: enabled));
+      await _store.setBool(_autoPlayKey, enabled);
+      _stream.emit(current.copyWith(autoPlay: enabled));
     });
   }
 
   /// Persists whether finishing an episode automatically advances to the next clip.
   Future<void> setAutoPlayNext(bool enabled) {
     return _enqueue(() async {
-      await _prefs.setBool(_autoPlayNextKey, enabled);
-      _commit(_current.copyWith(autoPlayNext: enabled));
+      await _store.setBool(_autoPlayNextKey, enabled);
+      _stream.emit(current.copyWith(autoPlayNext: enabled));
     });
   }
 
   /// Persists the preferred MP4 [quality] tier for newly queued downloads.
   Future<void> setDefaultDownloadQuality(DownloadQuality quality) {
     return _enqueue(() async {
-      await _prefs.setString(_defaultDownloadQualityKey, quality.name);
-      _commit(_current.copyWith(defaultDownloadQuality: quality));
+      await _store.setString(_defaultDownloadQualityKey, quality.name);
+      _stream.emit(current.copyWith(defaultDownloadQuality: quality));
     });
   }
 
   /// Persists whether background downloads should wait for Wi-Fi.
   Future<void> setWifiOnlyDownloads(bool enabled) {
     return _enqueue(() async {
-      await _prefs.setBool(_wifiOnlyDownloadsKey, enabled);
-      _commit(_current.copyWith(wifiOnlyDownloads: enabled));
+      await _store.setBool(_wifiOnlyDownloadsKey, enabled);
+      _stream.emit(current.copyWith(wifiOnlyDownloads: enabled));
     });
   }
 
-  /// Closes the underlying broadcast stream controller.
+  /// Closes the underlying broadcast stream.
   void dispose() {
-    if (!_controller.isClosed) {
-      _controller.close();
-    }
+    unawaited(_stream.close());
   }
 
-  /// Serializes writes so unawaited back-to-back mutations (for example, rapid
-  /// `togglePin` taps) never overwrite each other, while isolating failures so
-  /// a rejected write does not stall later mutations.
   Future<void> _enqueue(Future<void> Function() action) {
     final next = _writeChain.then((_) => action());
     _writeChain = next.catchError((Object _) {});
     return next;
   }
 
-  void _commit(UserPreferences next) {
-    if (_current == next) {
-      return;
-    }
-    _current = next;
-    if (!_controller.isClosed) {
-      _controller.add(next);
-    }
-  }
-
-  static UserPreferences _readFrom(SharedPreferences prefs) {
+  static UserPreferences _readFrom(PreferencesStore store) {
     const defaults = UserPreferences.defaults;
 
-    final themeMode = _parseEnumByName(
-          ThemePreference.values,
-          prefs.getString(_themeModeKey),
-        ) ??
-        defaults.themeMode;
+    final rawTheme = _readString(store, _themeModeKey);
+    final themeMode = rawTheme != null
+        ? ThemePreference.values.asNameMap()[rawTheme] ?? defaults.themeMode
+        : defaults.themeMode;
 
-    final downloadQuality = _parseEnumByName(
-          DownloadQuality.values,
-          prefs.getString(_defaultDownloadQualityKey),
-        ) ??
-        defaults.defaultDownloadQuality;
+    final rawQuality = _readString(store, _defaultDownloadQualityKey);
+    final downloadQuality = rawQuality != null
+        ? DownloadQuality.values.asNameMap()[rawQuality] ??
+              defaults.defaultDownloadQuality
+        : defaults.defaultDownloadQuality;
 
-    final rawSpeed = prefs.getDouble(_defaultPlaybackSpeedKey);
-    final playbackSpeed = (rawSpeed != null && rawSpeed.isFinite && rawSpeed > 0)
+    final rawSpeed = _readDouble(store, _defaultPlaybackSpeedKey);
+    final playbackSpeed =
+        (rawSpeed != null && rawSpeed.isFinite && rawSpeed > 0)
         ? rawSpeed
         : defaults.defaultPlaybackSpeed;
 
     return UserPreferences(
       themeMode: themeMode,
       useDynamicColor:
-          prefs.getBool(_useDynamicColorKey) ?? defaults.useDynamicColor,
-      pinnedProgrammeIds:
-          _decodePinnedIds(prefs.getStringList(_pinnedProgrammeIdsKey)),
+          _readBool(store, _useDynamicColorKey) ?? defaults.useDynamicColor,
+      pinnedProgrammeIds: _decodePinnedIds(
+        _readStringList(store, _pinnedProgrammeIdsKey),
+      ),
       defaultPlaybackSpeed: playbackSpeed,
-      autoPlay: prefs.getBool(_autoPlayKey) ?? defaults.autoPlay,
-      autoPlayNext: prefs.getBool(_autoPlayNextKey) ?? defaults.autoPlayNext,
+      autoPlay: _readBool(store, _autoPlayKey) ?? defaults.autoPlay,
+      autoPlayNext: _readBool(store, _autoPlayNextKey) ?? defaults.autoPlayNext,
       defaultDownloadQuality: downloadQuality,
       wifiOnlyDownloads:
-          prefs.getBool(_wifiOnlyDownloadsKey) ?? defaults.wifiOnlyDownloads,
+          _readBool(store, _wifiOnlyDownloadsKey) ?? defaults.wifiOnlyDownloads,
     );
+  }
+
+  static String? _readString(PreferencesStore store, String key) {
+    final raw = store.get(key);
+    return raw is String ? raw : null;
+  }
+
+  static bool? _readBool(PreferencesStore store, String key) {
+    final raw = store.get(key);
+    return raw is bool ? raw : null;
+  }
+
+  static double? _readDouble(PreferencesStore store, String key) {
+    final raw = store.get(key);
+    return raw is double ? raw : null;
+  }
+
+  static List<String>? _readStringList(PreferencesStore store, String key) {
+    final raw = store.get(key);
+    if (raw is List<String>) {
+      return raw;
+    }
+    if (raw is List<Object?>) {
+      return raw.whereType<String>().toList(growable: false);
+    }
+    return null;
   }
 
   static List<String> _decodePinnedIds(List<String>? rawIds) {
@@ -220,17 +336,5 @@ class PreferencesRepository {
       }
     }
     return List<String>.unmodifiable(result);
-  }
-
-  static T? _parseEnumByName<T extends Enum>(List<T> values, String? rawName) {
-    if (rawName == null) {
-      return null;
-    }
-    for (final value in values) {
-      if (value.name == rawName) {
-        return value;
-      }
-    }
-    return null;
   }
 }

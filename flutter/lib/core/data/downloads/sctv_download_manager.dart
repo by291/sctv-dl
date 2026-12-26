@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:sctv_mobile/core/model/model.dart';
@@ -63,16 +64,18 @@ class SctvDownloadManager {
   static const int maxConcurrentDownloads = 2;
 
   /// Minimum interval between intermediate SQLite progress writes per task.
-  static const Duration defaultProgressPersistInterval =
-      Duration(milliseconds: 450);
+  static const Duration defaultProgressPersistInterval = Duration(
+    milliseconds: 450,
+  );
 
   /// Minimum interval between progress-driven stream snapshot broadcasts.
   ///
   /// Lifecycle status transitions (`queued`, `downloading`, `paused`,
   /// `completed`, `failed`, `canceled`) bypass this throttle and emit
   /// immediately so controls stay responsive.
-  static const Duration defaultProgressEmitInterval =
-      Duration(milliseconds: 200);
+  static const Duration defaultProgressEmitInterval = Duration(
+    milliseconds: 200,
+  );
 
   static const String _originalQualityLabel = '原画';
   static const String _standardQualityLabel = '标清';
@@ -81,6 +84,8 @@ class SctvDownloadManager {
   static const String _interruptedDownloadMessage = '下载已中断，请点击重试';
 
   static final RegExp _attemptTaskIdPattern = RegExp(r'^(.+)#[A-Za-z0-9_-]+$');
+
+  static const int _maxSupersededEntries = 256;
 
   final SctvDatabase _database;
   final PreferencesRepository _preferencesRepository;
@@ -94,7 +99,9 @@ class SctvDownloadManager {
   final Map<String, int> _lastProgressPersistMs = <String, int>{};
   final Map<String, String> _activeEngineTaskIdByContentId = <String, String>{};
   final Map<String, String> _contentIdByEngineTaskId = <String, String>{};
-  final Set<String> _supersededEngineTaskIds = <String>{};
+  final LinkedHashSet<String> _supersededEngineTaskIds =
+      LinkedHashSet<String>();
+  final Map<String, int> _expectedPauseAckCount = <String, int>{};
   final Set<String> _activeIds = <String>{};
   final Set<String> _hydratedDownloadingIds = <String>{};
   final Set<String> _pausedInEngineIds = <String>{};
@@ -126,12 +133,12 @@ class SctvDownloadManager {
     int Function()? nowMs,
     Duration progressPersistInterval = defaultProgressPersistInterval,
     Duration progressEmitInterval = defaultProgressEmitInterval,
-  })  : _database = database,
-        _preferencesRepository = preferencesRepository,
-        _engine = engine,
-        _nowMs = nowMs ?? _systemNowMs,
-        _progressPersistInterval = progressPersistInterval,
-        _progressEmitInterval = progressEmitInterval;
+  }) : _database = database,
+       _preferencesRepository = preferencesRepository,
+       _engine = engine,
+       _nowMs = nowMs ?? _systemNowMs,
+       _progressPersistInterval = progressPersistInterval,
+       _progressEmitInterval = progressEmitInterval;
 
   /// Initializes the underlying engine, hydrates persisted rows from Drift,
   /// subscribes to live updates, and drains eligible queued tasks.
@@ -146,7 +153,7 @@ class SctvDownloadManager {
         return;
       }
       await _ensureEngineInitializedLocked();
-      await _ensureHydratedLocked();
+      await _ensureHydratedLocked(deferReconcile: true);
       _emitSnapshot();
     });
     // Reconcile prior-session downloading rows in a follow-up serialized turn
@@ -159,6 +166,22 @@ class SctvDownloadManager {
       await _reconcileOrphanedDownloadingTasksLocked();
       await _drainQueueLocked();
       _emitSnapshot();
+    });
+  }
+
+  /// Returns the completed [DownloadTaskRecord] for [contentId] from the
+  /// hydrated manager state, or `null` if no completed task exists.
+  Future<DownloadTaskRecord?> getCompletedByContentId(String contentId) {
+    return _runSerialized(() async {
+      if (_disposed) {
+        return null;
+      }
+      await _ensureHydratedLocked();
+      final record = _tasks[contentId];
+      if (record == null || record.status != DownloadStatus.completed) {
+        return null;
+      }
+      return record;
     });
   }
 
@@ -186,26 +209,23 @@ class SctvDownloadManager {
   /// Emits smooth in-memory progress updates while durable lifecycle transitions
   /// and throttled progress snapshots persist to Drift.
   Stream<List<DownloadTaskRecord>> watchAll() {
-    return Stream<List<DownloadTaskRecord>>.multi(
-      (controller) {
-        if (_disposed) {
-          controller.close();
-          return;
-        }
-        if (_hydrated) {
-          controller.add(_sortedTasks());
-        } else {
-          unawaited(_hydrateAndEmit());
-        }
-        final subscription = _tasksController.stream.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-        controller.onCancel = subscription.cancel;
-      },
-      isBroadcast: true,
-    );
+    return Stream<List<DownloadTaskRecord>>.multi((controller) {
+      if (_disposed) {
+        unawaited(controller.close());
+        return;
+      }
+      if (_hydrated) {
+        controller.add(_sortedTasks());
+      } else {
+        unawaited(_hydrateAndEmit());
+      }
+      final subscription = _tasksController.stream.listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
+      controller.onCancel = subscription.cancel;
+    }, isBroadcast: true);
   }
 
   /// Streams the count of active (`queued + downloading`) tasks, omitting
@@ -247,6 +267,9 @@ class SctvDownloadManager {
     ];
 
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       var changed = false;
@@ -314,6 +337,9 @@ class SctvDownloadManager {
   /// when an active slot opens.
   Future<void> pause(String contentId) {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureHydratedLocked();
       final changed = await _pauseOneLocked(contentId);
       if (changed) {
@@ -327,6 +353,9 @@ class SctvDownloadManager {
   /// are already occupied.
   Future<void> resume(String contentId) {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       final record = _tasks[contentId];
@@ -354,6 +383,9 @@ class SctvDownloadManager {
   /// Pauses all `queued` and `downloading` tasks without promoting queued items.
   Future<void> pauseAll() {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureHydratedLocked();
       var changed = false;
 
@@ -389,15 +421,23 @@ class SctvDownloadManager {
   /// [maxConcurrentDownloads] immediately.
   Future<void> resumeAll() {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
-      final pausedTasks = _tasks.values
-          .where((task) => task.status == DownloadStatus.paused)
-          .toList(growable: false)
-        ..sort((a, b) {
-          final byCreated = a.createdAtEpochMs.compareTo(b.createdAtEpochMs);
-          return byCreated != 0 ? byCreated : a.contentId.compareTo(b.contentId);
-        });
+      final pausedTasks =
+          _tasks.values
+              .where((task) => task.status == DownloadStatus.paused)
+              .toList(growable: false)
+            ..sort((a, b) {
+              final byCreated = a.createdAtEpochMs.compareTo(
+                b.createdAtEpochMs,
+              );
+              return byCreated != 0
+                  ? byCreated
+                  : a.contentId.compareTo(b.contentId);
+            });
 
       if (pausedTasks.isEmpty) {
         return;
@@ -430,6 +470,9 @@ class SctvDownloadManager {
   /// so late async `canceled` or progress callbacks cannot clobber the retry.
   Future<void> retry(String contentId) {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureEngineInitializedLocked();
       await _ensureHydratedLocked();
       final existing = _tasks[contentId];
@@ -466,6 +509,7 @@ class SctvDownloadManager {
       _pendingQueue.add(contentId);
       await _persistLocked(reset);
       _emitSnapshot();
+      await _ensureNotificationPermissionOnceLocked();
       await _drainQueueLocked();
     });
   }
@@ -473,6 +517,9 @@ class SctvDownloadManager {
   /// Cancels [contentId] and starts the next `queued` task if an active slot freed up.
   Future<void> cancel(String contentId) {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureHydratedLocked();
       final existing = _tasks[contentId];
       if (existing == null) {
@@ -490,7 +537,16 @@ class SctvDownloadManager {
         await _cancelEngineQuietly(previousEngineTaskId);
       }
 
-      final canceled = existing.copyWith(
+      if (_disposed) {
+        return;
+      }
+      // Re-read after awaiting engine cancellation so fresh byte counters are preserved.
+      final latest = _tasks[contentId];
+      if (latest == null) {
+        return;
+      }
+
+      final canceled = latest.copyWith(
         status: DownloadStatus.canceled,
         speedBytesPerSec: 0,
         errorMessage: null,
@@ -506,6 +562,9 @@ class SctvDownloadManager {
   /// Deletes [contentId] from Drift and optionally removes its exported local file.
   Future<void> delete(String contentId, {required bool deleteLocalFile}) {
     return _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureHydratedLocked();
       final existing = _tasks.remove(contentId);
       _pendingQueue.remove(contentId);
@@ -556,13 +615,19 @@ class SctvDownloadManager {
 
   Future<void> _hydrateAndEmit() async {
     await _runSerialized(() async {
+      if (_disposed) {
+        return;
+      }
       await _ensureHydratedLocked();
       _emitSnapshot();
     });
   }
 
-  Future<void> _ensureHydratedLocked() async {
+  Future<void> _ensureHydratedLocked({bool deferReconcile = false}) async {
     if (_hydrated) {
+      if (!deferReconcile && !_reconciled) {
+        await _reconcileOrphanedDownloadingTasksLocked();
+      }
       return;
     }
     final rows = await _database.downloadTaskDao.watchAll().first;
@@ -589,6 +654,12 @@ class SctvDownloadManager {
       }
     }
     _hydrated = true;
+
+    // Reconcile immediately on lazy entry points (when initialize() was not
+    // called first) so prior-session downloading rows cannot deadlock slots.
+    if (!deferReconcile) {
+      await _reconcileOrphanedDownloadingTasksLocked();
+    }
   }
 
   /// Reconciles prior-session `downloading` rows against the OS downloader's
@@ -739,7 +810,8 @@ class SctvDownloadManager {
       return true;
     }
 
-    final engineTaskId = _activeEngineTaskIdByContentId[record.contentId] ??
+    final engineTaskId =
+        _activeEngineTaskIdByContentId[record.contentId] ??
         _registerNewAttemptLocked(record.contentId);
     _activeIds.add(record.contentId);
     final downloading = record.copyWith(
@@ -762,6 +834,7 @@ class SctvDownloadManager {
     if (!resumed) {
       _activeIds.remove(record.contentId);
       _supersedeCurrentAttemptLocked(record.contentId);
+      await _cancelEngineQuietly(engineTaskId);
       return false;
     }
     return true;
@@ -820,7 +893,8 @@ class SctvDownloadManager {
     }
 
     if (existing.status == DownloadStatus.downloading) {
-      final engineTaskId = _activeEngineTaskIdByContentId[contentId] ?? contentId;
+      final engineTaskId =
+          _activeEngineTaskIdByContentId[contentId] ?? contentId;
       // Transfer bytes are already finished once export starts; only cancel/delete apply.
       if (_exportingEngineTaskIds.contains(engineTaskId)) {
         return false;
@@ -832,13 +906,27 @@ class SctvDownloadManager {
       } catch (_) {
         pauseAccepted = false;
       }
-      if (!pauseAccepted) {
+      if (!pauseAccepted || _disposed) {
         return false;
       }
+
+      // Absorb the matching async TaskStatus.paused echo from the OS engine so
+      // a rapid pause -> resume cannot be re-paused by the delayed callback.
+      _expectedPauseAckCount[engineTaskId] =
+          (_expectedPauseAckCount[engineTaskId] ?? 0) + 1;
+
       _activeIds.remove(contentId);
       _pausedInEngineIds.add(contentId);
       _lastProgressPersistMs.remove(contentId);
-      final paused = existing.copyWith(
+
+      // Re-read after awaiting _engine.pause so fresh byte counters written by
+      // _onProgressEvent during the await are preserved.
+      final latest = _tasks[contentId];
+      if (latest == null) {
+        return false;
+      }
+
+      final paused = latest.copyWith(
         status: DownloadStatus.paused,
         speedBytesPerSec: 0,
         updatedAtEpochMs: _nowMs(),
@@ -857,6 +945,9 @@ class SctvDownloadManager {
     }
     unawaited(
       _runSerialized(() async {
+        if (_disposed) {
+          return;
+        }
         await _ensureHydratedLocked();
         await _handleStatusEventLocked(event);
       }),
@@ -896,7 +987,18 @@ class SctvDownloadManager {
           _emitSnapshot();
         }
       case DownloadEngineTaskStatus.paused:
-        if (record.status == DownloadStatus.canceled ||
+        final pendingAcks = _expectedPauseAckCount[event.taskId] ?? 0;
+        if (pendingAcks > 0) {
+          if (pendingAcks == 1) {
+            _expectedPauseAckCount.remove(event.taskId);
+          } else {
+            _expectedPauseAckCount[event.taskId] = pendingAcks - 1;
+          }
+          return;
+        }
+
+        if (record.status == DownloadStatus.paused ||
+            record.status == DownloadStatus.canceled ||
             record.status == DownloadStatus.completed ||
             record.status == DownloadStatus.failed) {
           return;
@@ -1014,8 +1116,9 @@ class SctvDownloadManager {
       _supersedeCurrentAttemptLocked(contentId);
 
       if (exportError != null || exported == null) {
-        final message =
-            exportError is ProgrammeFailure ? exportError.message : '保存视频文件失败';
+        final message = exportError is ProgrammeFailure
+            ? exportError.message
+            : '保存视频文件失败';
         await _failTaskLocked(latest, message);
         await _drainQueueLocked();
         return;
@@ -1023,8 +1126,9 @@ class SctvDownloadManager {
 
       final completed = latest.copyWith(
         status: DownloadStatus.completed,
-        downloadedBytes:
-            latest.totalBytes > 0 ? latest.totalBytes : latest.downloadedBytes,
+        downloadedBytes: latest.totalBytes > 0
+            ? latest.totalBytes
+            : latest.downloadedBytes,
         speedBytesPerSec: 0,
         localFilePath: exported.localFilePath,
         sharedStoragePath: exported.sharedStoragePath,
@@ -1054,14 +1158,17 @@ class SctvDownloadManager {
       return;
     }
 
-    final resolvedTotal =
-        event.totalBytes > 0 ? event.totalBytes : existing.totalBytes;
+    final resolvedTotal = event.totalBytes > 0
+        ? event.totalBytes
+        : existing.totalBytes;
     final resolvedDownloaded = event.downloadedBytes >= 0
         ? event.downloadedBytes
         : (resolvedTotal > 0
-            ? (event.progress.clamp(0.0, 1.0) * resolvedTotal).round()
-            : existing.downloadedBytes);
-    final resolvedSpeed = event.speedBytesPerSec >= 0 ? event.speedBytesPerSec : 0;
+              ? (event.progress.clamp(0.0, 1.0) * resolvedTotal).round()
+              : existing.downloadedBytes);
+    final resolvedSpeed = event.speedBytesPerSec >= 0
+        ? event.speedBytesPerSec
+        : 0;
 
     // Keep updatedAtEpochMs steady on intermediate progress ticks so active
     // downloads do not jump around in the list order every ~450 ms.
@@ -1081,6 +1188,9 @@ class SctvDownloadManager {
       final engineTaskId = event.taskId;
       unawaited(
         _runSerialized(() async {
+          if (_disposed) {
+            return;
+          }
           if (_resolveActiveContentId(engineTaskId) != contentId) {
             return;
           }
@@ -1101,11 +1211,19 @@ class SctvDownloadManager {
     return engineTaskId;
   }
 
-  /// Marks the active attempt (or prior-session [contentId]) as superseded so
-  /// any late async callback carrying that ID is dropped.
+  /// Marks the active attempt as superseded and prunes old attempt maps so
+  /// late async callbacks carrying that ID are dropped without unbounded growth.
   String _supersedeCurrentAttemptLocked(String contentId) {
-    final previous = _activeEngineTaskIdByContentId.remove(contentId) ?? contentId;
+    final previous =
+        _activeEngineTaskIdByContentId.remove(contentId) ?? contentId;
+    _contentIdByEngineTaskId.remove(previous);
+    _expectedPauseAckCount.remove(previous);
+
+    _supersededEngineTaskIds.remove(previous);
     _supersededEngineTaskIds.add(previous);
+    while (_supersededEngineTaskIds.length > _maxSupersededEntries) {
+      _supersededEngineTaskIds.remove(_supersededEngineTaskIds.first);
+    }
     return previous;
   }
 
@@ -1122,13 +1240,7 @@ class SctvDownloadManager {
     }
 
     // Handle events recovered after a process restart whose taskId originated
-    // in a previous session (`contentId` or `contentId#<seq>`).
-    if (_tasks.containsKey(engineTaskId)) {
-      return _activeEngineTaskIdByContentId.containsKey(engineTaskId)
-          ? null
-          : engineTaskId;
-    }
-
+    // in a previous session (`contentId#<nonce>_<seq>`).
     final match = _attemptTaskIdPattern.firstMatch(engineTaskId);
     if (match != null) {
       final candidateContentId = match.group(1)!;
@@ -1278,9 +1390,9 @@ class SctvDownloadManager {
 
   /// Serializes state-mutating operations so concurrent UI taps and engine
   /// callbacks never race on active slot accounting or Drift writes.
-  Future<void> _runSerialized(Future<void> Function() action) {
-    final next = _serialOp.then((_) => action());
-    _serialOp = next.catchError((Object _) {});
+  Future<T> _runSerialized<T>(Future<T> Function() action) {
+    final next = _serialOp.then<T>((_) => action());
+    _serialOp = next.then<void>((_) {}, onError: (Object _) {});
     return next;
   }
 
@@ -1288,13 +1400,15 @@ class SctvDownloadManager {
     DownloadRequest request,
     DownloadQuality preferredDefault,
   ) {
-    if (request.contentId.trim().isEmpty) {
-      throw const MalformedFailure(message: '视频标识不能为空');
+    if (!validateEntityId(request.contentId)) {
+      throw const MalformedFailure(message: '视频标识无效');
     }
 
     final preferred = request.preferredQuality ?? preferredDefault;
-    final (String? selectedUrl, String qualityLabel) =
-        _selectStreamAndQuality(request, preferred);
+    final (String? selectedUrl, String qualityLabel) = _selectStreamAndQuality(
+      request,
+      preferred,
+    );
 
     if (selectedUrl == null || !isTrustedMediaUrl(selectedUrl)) {
       throw const MalformedFailure(message: _untrustedUrlMessage);

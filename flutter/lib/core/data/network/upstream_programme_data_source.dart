@@ -16,7 +16,6 @@ const double _successEnvelopeCode = 200.0;
 // while keeping small payloads synchronous to avoid isolate startup latency.
 const int _isolateDecodeThresholdBytes = 32 * 1024;
 
-final RegExp _isoDatePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 final RegExp _contentLengthPattern = RegExp(r'^\d+$');
 
 /// Direct-connect upstream metadata client for `gw.scgchc.com`.
@@ -42,10 +41,10 @@ class UpstreamProgrammeDataSource {
     this._dio, {
     String origin = sctvApiOrigin,
     int maxBodyBytes = sctvMaxMetadataBytes,
-  })  : _origin = origin.endsWith('/')
-            ? origin.substring(0, origin.length - 1)
-            : origin,
-        _maxBodyBytes = maxBodyBytes {
+  }) : _origin = origin.endsWith('/')
+           ? origin.substring(0, origin.length - 1)
+           : origin,
+       _maxBodyBytes = maxBodyBytes {
     if (maxBodyBytes < 1) {
       throw ArgumentError.value(
         maxBodyBytes,
@@ -57,8 +56,9 @@ class UpstreamProgrammeDataSource {
 
   /// Fetches and normalizes the programme catalogue (`page=0&size=100`).
   Future<List<Programme>> fetchProgrammes() async {
-    final rawBytes =
-        await _requestRawBytes('$_origin/app/v1/programs?page=0&size=100');
+    final rawBytes = await _requestRawBytes(
+      '$_origin/app/v1/programs?page=0&size=100',
+    );
     return _decodeOffMainThreadIfLarge(rawBytes, _decodeAndParseProgrammes);
   }
 
@@ -136,10 +136,7 @@ class UpstreamProgrammeDataSource {
       throw const HttpFailure(message: '上游响应缺少状态码');
     }
     if (statusCode >= 300 && statusCode < 400) {
-      throw HttpFailure(
-        statusCode: statusCode,
-        message: '上游返回了不允许的重定向',
-      );
+      throw HttpFailure(statusCode: statusCode, message: '上游返回了不允许的重定向');
     }
     if (statusCode < 200 || statusCode >= 300) {
       throw HttpFailure(
@@ -218,9 +215,7 @@ class UpstreamProgrammeDataSource {
         }
         return HttpFailure(
           statusCode: statusCode,
-          message: statusCode != null
-              ? '上游请求失败（HTTP $statusCode）'
-              : '上游请求失败',
+          message: statusCode != null ? '上游请求失败（HTTP $statusCode）' : '上游请求失败',
           cause: error,
         );
       case DioExceptionType.cancel:
@@ -267,10 +262,7 @@ String _decodeUtf8Strict(Uint8List bytes) {
   try {
     return utf8.decode(bytes, allowMalformed: false);
   } on FormatException catch (error) {
-    throw MalformedFailure(
-      message: '上游响应包含无效的 UTF-8 字节',
-      cause: error,
-    );
+    throw MalformedFailure(message: '上游响应包含无效的 UTF-8 字节', cause: error);
   }
 }
 
@@ -278,10 +270,7 @@ Object? _decodeJson(String text) {
   try {
     return jsonDecode(text);
   } on FormatException catch (error) {
-    throw MalformedFailure(
-      message: '上游响应不是有效的 JSON',
-      cause: error,
-    );
+    throw MalformedFailure(message: '上游响应不是有效的 JSON', cause: error);
   }
 }
 
@@ -357,7 +346,7 @@ List<BroadcastDate> _parseDates(Object? data) {
     }
 
     final date = _requireExactString(entry['date'], failureMessage);
-    if (!_isoDatePattern.hasMatch(date)) {
+    if (!isStrictIsoDate(date)) {
       throw const MalformedFailure(message: failureMessage);
     }
 
@@ -385,8 +374,7 @@ List<ProgrammeContent> _parseContents(Object? data) {
     }
 
     final videoUrl = _normalizeOptionalMediaUrl(entry['video']);
-    final standardVideoUrl =
-        _normalizeOptionalMediaUrl(entry['videoStandard']);
+    final standardVideoUrl = _normalizeOptionalMediaUrl(entry['videoStandard']);
 
     contents.add(
       ProgrammeContent(
@@ -396,7 +384,7 @@ List<ProgrammeContent> _parseContents(Object? data) {
         videoUrl: videoUrl,
         standardVideoUrl: standardVideoUrl,
         pubTime: _extractOptionalTrimmedText(entry['pubTime']),
-        playable: videoUrl != null,
+        playable: videoUrl != null || standardVideoUrl != null,
       ),
     );
   }

@@ -1372,15 +1372,17 @@ class $DownloadTasksTableTable extends DownloadTasksTable
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       );
-  static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
-  late final GeneratedColumn<String> status = GeneratedColumn<String>(
-    'status',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
+  late final GeneratedColumnWithTypeConverter<DownloadStatus, String> status =
+      GeneratedColumn<String>(
+        'status',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<DownloadStatus>(
+        $DownloadTasksTableTable.$converterstatus,
+      );
   static const VerificationMeta _downloadedBytesMeta = const VerificationMeta(
     'downloadedBytes',
   );
@@ -1600,14 +1602,6 @@ class $DownloadTasksTableTable extends DownloadTasksTable
     } else if (isInserting) {
       context.missing(_sanitizedFilenameMeta);
     }
-    if (data.containsKey('status')) {
-      context.handle(
-        _statusMeta,
-        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_statusMeta);
-    }
     if (data.containsKey('downloaded_bytes')) {
       context.handle(
         _downloadedBytesMeta,
@@ -1726,10 +1720,12 @@ class $DownloadTasksTableTable extends DownloadTasksTable
         DriftSqlType.string,
         data['${effectivePrefix}sanitized_filename'],
       )!,
-      status: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}status'],
-      )!,
+      status: $DownloadTasksTableTable.$converterstatus.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}status'],
+        )!,
+      ),
       downloadedBytes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}downloaded_bytes'],
@@ -1769,6 +1765,9 @@ class $DownloadTasksTableTable extends DownloadTasksTable
   $DownloadTasksTableTable createAlias(String alias) {
     return $DownloadTasksTableTable(attachedDatabase, alias);
   }
+
+  static JsonTypeConverter2<DownloadStatus, String, String> $converterstatus =
+      const EnumNameConverter<DownloadStatus>(DownloadStatus.values);
 }
 
 class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
@@ -1802,8 +1801,8 @@ class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
   /// UTF-8 byte-bounded `.mp4` filename produced by `sanitizeVideoFilename`.
   final String sanitizedFilename;
 
-  /// Serialized [DownloadStatus] enum name.
-  final String status;
+  /// Serialized [DownloadStatus] stored via Drift's built-in `textEnum`.
+  final DownloadStatus status;
 
   /// Bytes transferred so far.
   final int downloadedBytes;
@@ -1866,7 +1865,11 @@ class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
     map['source_url'] = Variable<String>(sourceUrl);
     map['quality_label'] = Variable<String>(qualityLabel);
     map['sanitized_filename'] = Variable<String>(sanitizedFilename);
-    map['status'] = Variable<String>(status);
+    {
+      map['status'] = Variable<String>(
+        $DownloadTasksTableTable.$converterstatus.toSql(status),
+      );
+    }
     map['downloaded_bytes'] = Variable<int>(downloadedBytes);
     map['total_bytes'] = Variable<int>(totalBytes);
     map['speed_bytes_per_sec'] = Variable<int>(speedBytesPerSec);
@@ -1934,7 +1937,9 @@ class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
       sourceUrl: serializer.fromJson<String>(json['sourceUrl']),
       qualityLabel: serializer.fromJson<String>(json['qualityLabel']),
       sanitizedFilename: serializer.fromJson<String>(json['sanitizedFilename']),
-      status: serializer.fromJson<String>(json['status']),
+      status: $DownloadTasksTableTable.$converterstatus.fromJson(
+        serializer.fromJson<String>(json['status']),
+      ),
       downloadedBytes: serializer.fromJson<int>(json['downloadedBytes']),
       totalBytes: serializer.fromJson<int>(json['totalBytes']),
       speedBytesPerSec: serializer.fromJson<int>(json['speedBytesPerSec']),
@@ -1961,7 +1966,9 @@ class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
       'sourceUrl': serializer.toJson<String>(sourceUrl),
       'qualityLabel': serializer.toJson<String>(qualityLabel),
       'sanitizedFilename': serializer.toJson<String>(sanitizedFilename),
-      'status': serializer.toJson<String>(status),
+      'status': serializer.toJson<String>(
+        $DownloadTasksTableTable.$converterstatus.toJson(status),
+      ),
       'downloadedBytes': serializer.toJson<int>(downloadedBytes),
       'totalBytes': serializer.toJson<int>(totalBytes),
       'speedBytesPerSec': serializer.toJson<int>(speedBytesPerSec),
@@ -1984,7 +1991,7 @@ class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
     String? sourceUrl,
     String? qualityLabel,
     String? sanitizedFilename,
-    String? status,
+    DownloadStatus? status,
     int? downloadedBytes,
     int? totalBytes,
     int? speedBytesPerSec,
@@ -2154,7 +2161,7 @@ class DownloadTasksTableCompanion extends UpdateCompanion<DownloadTaskRow> {
   final Value<String> sourceUrl;
   final Value<String> qualityLabel;
   final Value<String> sanitizedFilename;
-  final Value<String> status;
+  final Value<DownloadStatus> status;
   final Value<int> downloadedBytes;
   final Value<int> totalBytes;
   final Value<int> speedBytesPerSec;
@@ -2197,7 +2204,7 @@ class DownloadTasksTableCompanion extends UpdateCompanion<DownloadTaskRow> {
     required String sourceUrl,
     required String qualityLabel,
     required String sanitizedFilename,
-    required String status,
+    required DownloadStatus status,
     this.downloadedBytes = const Value.absent(),
     this.totalBytes = const Value.absent(),
     this.speedBytesPerSec = const Value.absent(),
@@ -2273,7 +2280,7 @@ class DownloadTasksTableCompanion extends UpdateCompanion<DownloadTaskRow> {
     Value<String>? sourceUrl,
     Value<String>? qualityLabel,
     Value<String>? sanitizedFilename,
-    Value<String>? status,
+    Value<DownloadStatus>? status,
     Value<int>? downloadedBytes,
     Value<int>? totalBytes,
     Value<int>? speedBytesPerSec,
@@ -2342,7 +2349,9 @@ class DownloadTasksTableCompanion extends UpdateCompanion<DownloadTaskRow> {
       map['sanitized_filename'] = Variable<String>(sanitizedFilename.value);
     }
     if (status.present) {
-      map['status'] = Variable<String>(status.value);
+      map['status'] = Variable<String>(
+        $DownloadTasksTableTable.$converterstatus.toSql(status.value),
+      );
     }
     if (downloadedBytes.present) {
       map['downloaded_bytes'] = Variable<int>(downloadedBytes.value);
@@ -3048,7 +3057,7 @@ typedef $$DownloadTasksTableTableCreateCompanionBuilder =
       required String sourceUrl,
       required String qualityLabel,
       required String sanitizedFilename,
-      required String status,
+      required DownloadStatus status,
       Value<int> downloadedBytes,
       Value<int> totalBytes,
       Value<int> speedBytesPerSec,
@@ -3071,7 +3080,7 @@ typedef $$DownloadTasksTableTableUpdateCompanionBuilder =
       Value<String> sourceUrl,
       Value<String> qualityLabel,
       Value<String> sanitizedFilename,
-      Value<String> status,
+      Value<DownloadStatus> status,
       Value<int> downloadedBytes,
       Value<int> totalBytes,
       Value<int> speedBytesPerSec,
@@ -3142,9 +3151,10 @@ class $$DownloadTasksTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get status => $composableBuilder(
+  ColumnWithTypeConverterFilters<DownloadStatus, DownloadStatus, String>
+  get status => $composableBuilder(
     column: $table.status,
-    builder: (column) => ColumnFilters(column),
+    builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
   ColumnFilters<int> get downloadedBytes => $composableBuilder(
@@ -3342,7 +3352,7 @@ class $$DownloadTasksTableTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get status =>
+  GeneratedColumnWithTypeConverter<DownloadStatus, String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
 
   GeneratedColumn<int> get downloadedBytes => $composableBuilder(
@@ -3436,7 +3446,7 @@ class $$DownloadTasksTableTableTableManager
                 Value<String> sourceUrl = const Value.absent(),
                 Value<String> qualityLabel = const Value.absent(),
                 Value<String> sanitizedFilename = const Value.absent(),
-                Value<String> status = const Value.absent(),
+                Value<DownloadStatus> status = const Value.absent(),
                 Value<int> downloadedBytes = const Value.absent(),
                 Value<int> totalBytes = const Value.absent(),
                 Value<int> speedBytesPerSec = const Value.absent(),
@@ -3480,7 +3490,7 @@ class $$DownloadTasksTableTableTableManager
                 required String sourceUrl,
                 required String qualityLabel,
                 required String sanitizedFilename,
-                required String status,
+                required DownloadStatus status,
                 Value<int> downloadedBytes = const Value.absent(),
                 Value<int> totalBytes = const Value.absent(),
                 Value<int> speedBytesPerSec = const Value.absent(),

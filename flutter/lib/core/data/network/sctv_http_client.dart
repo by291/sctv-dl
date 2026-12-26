@@ -47,16 +47,21 @@ final class TrustedRefererInterceptor extends Interceptor {
   }
 }
 
-/// Creates a hardened [Dio] client for SCTV metadata and trusted image requests.
+/// Creates a hardened [Dio] client shared by upstream metadata APIs and the
+/// cover image cache manager.
 ///
 /// Redirects are strictly disabled (`followRedirects: false`, `maxRedirects: 0`)
 /// and only HTTP `200..299` responses pass [BaseOptions.validateStatus] so any
 /// `3xx` redirect fails explicitly instead of crossing trust boundaries.
-Dio createSctvMetadataDio({HttpClientAdapter? adapter}) {
+Dio createSctvDio({
+  HttpClientAdapter? adapter,
+  Duration connectTimeout = sctvConnectTimeout,
+  Duration receiveTimeout = sctvReceiveTimeout,
+}) {
   final dio = Dio(
     BaseOptions(
-      connectTimeout: sctvConnectTimeout,
-      receiveTimeout: sctvReceiveTimeout,
+      connectTimeout: connectTimeout,
+      receiveTimeout: receiveTimeout,
       followRedirects: false,
       maxRedirects: 0,
       validateStatus: _isSuccessStatus,
@@ -71,6 +76,10 @@ Dio createSctvMetadataDio({HttpClientAdapter? adapter}) {
 
   return dio;
 }
+
+/// Convenience alias retained for metadata data source wiring.
+Dio createSctvMetadataDio({HttpClientAdapter? adapter}) =>
+    createSctvDio(adapter: adapter);
 
 bool _isSuccessStatus(int? statusCode) =>
     statusCode != null && statusCode >= 200 && statusCode < 300;

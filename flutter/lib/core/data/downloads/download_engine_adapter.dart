@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sctv_mobile/core/model/model.dart';
@@ -178,10 +179,7 @@ abstract interface class DownloadEngineAdapter {
 
   /// Checks whether the exported file at [localFilePath] or [sharedStoragePath]
   /// still exists on disk without throwing on permission or I/O errors.
-  Future<bool> fileExists({
-    String? localFilePath,
-    String? sharedStoragePath,
-  });
+  Future<bool> fileExists({String? localFilePath, String? sharedStoragePath});
 
   /// Deletes the exported file at [localFilePath] or [sharedStoragePath] if present.
   Future<void> deleteLocalFile({
@@ -212,12 +210,15 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
   /// Export subfolder inside `Movies/` (Android) or `Documents/` (iOS).
   static const String exportDirectory = 'SCTV';
 
-  static const Duration _requestTimeout = Duration(seconds: 20);
+  static const MethodChannel _mediaStoreChannel = MethodChannel(
+    'com.sctv.dl/media_store',
+  );
   static const int _bytesPerDecimalMegabyte = 1000 * 1000;
   static const int _maxCollisionSuffixAttempts = 999;
 
   final TargetPlatform? _platformOverride;
   final Future<Directory> Function() _documentsDirectoryProvider;
+  final Future<bool> Function(String contentUri) _contentUriExists;
   final Map<String, DownloadTask> _tasksById = <String, DownloadTask>{};
   final StreamController<DownloadEngineStatusEvent> _statusController =
       StreamController<DownloadEngineStatusEvent>.broadcast();
@@ -230,23 +231,27 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
 
   /// Creates a [BackgroundDownloaderAdapter].
   ///
-  /// [downloader], [platform], and [documentsDirectoryProvider] are injectable
-  /// for deterministic testing without invoking platform channels.
+  /// [downloader], [platform], [documentsDirectoryProvider], and
+  /// [contentUriExists] are injectable for deterministic testing without
+  /// invoking platform channels.
   BackgroundDownloaderAdapter({
     FileDownloader? downloader,
     TargetPlatform? platform,
     Future<Directory> Function()? documentsDirectoryProvider,
-  })  : _downloader = downloader,
-        _platformOverride = platform,
-        _documentsDirectoryProvider =
-            documentsDirectoryProvider ?? getApplicationDocumentsDirectory;
+    Future<bool> Function(String contentUri)? contentUriExists,
+  }) : _downloader = downloader,
+       _platformOverride = platform,
+       _documentsDirectoryProvider =
+           documentsDirectoryProvider ?? getApplicationDocumentsDirectory,
+       _contentUriExists = contentUriExists ?? _defaultContentUriExists;
 
   TargetPlatform get _platform => _platformOverride ?? defaultTargetPlatform;
 
   FileDownloader get _requireDownloader => _downloader ??= FileDownloader();
 
   @override
-  Stream<DownloadEngineStatusEvent> get statusEvents => _statusController.stream;
+  Stream<DownloadEngineStatusEvent> get statusEvents =>
+      _statusController.stream;
 
   @override
   Stream<DownloadEngineProgressEvent> get progressEvents =>
@@ -260,7 +265,7 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
 
     final downloader = _requireDownloader;
     await downloader.configure(
-      globalConfig: (Config.requestTimeout, _requestTimeout),
+      globalConfig: (Config.requestTimeout, sctvReceiveTimeout),
       // background_downloader's Config.runInForeground accepts only
       // Config.always, Config.never, or a bool (passing Config.whenAble
       // throws an AssertionError and aborts callback registration).
@@ -303,8 +308,9 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
     // overlapping Android permission prompts.
     _notificationPermissionRequested = true;
     try {
-      await _requireDownloader.permissions
-          .request(PermissionType.notifications);
+      await _requireDownloader.permissions.request(
+        PermissionType.notifications,
+      );
     } catch (_) {
       // Denial or platform error must never block downloads; transfers proceed
       // cleanly without OS progress notifications.
@@ -314,8 +320,9 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
   @override
   Future<String?> findPausedEngineTaskId(String contentId) async {
     try {
-      final records =
-          await _requireDownloader.database.allRecords(group: downloadGroup);
+      final records = await _requireDownloader.database.allRecords(
+        group: downloadGroup,
+      );
       TaskRecord? newestMatch;
       for (final record in records) {
         if (record.status != TaskStatus.paused) {
@@ -528,9 +535,11 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
     required DownloadEngineTask task,
     String? stagingFilePath,
   }) async {
-    final resolvedStaging = stagingFilePath != null && stagingFilePath.isNotEmpty
+    final resolvedStaging =
+        stagingFilePath != null && stagingFilePath.isNotEmpty
         ? stagingFilePath
-        : await (_tasksById[task.taskId] ?? _buildDownloadTask(task)).filePath();
+        : await (_tasksById[task.taskId] ?? _buildDownloadTask(task))
+              .filePath();
 
     final stagingFile = File(resolvedStaging);
     if (!await stagingFile.exists()) {
@@ -543,8 +552,10 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
       await targetDir.create(recursive: true);
     }
 
-    final destinationPath =
-        await _resolveUniqueDestination(targetDir, task.filename);
+    final destinationPath = await _resolveUniqueDestination(
+      targetDir,
+      task.filename,
+    );
     await _moveFileAtomically(stagingFile, destinationPath);
     _tasksById.remove(task.taskId);
 
@@ -598,44 +609,14 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
   }) {
     final suffix = ' ($attempt)$extension';
     final maxStemBytes = sctvMaxFilenameUtf8Bytes - utf8.encode(suffix).length;
-    final boundedStem = _clampUtf8Runes(stem, maxStemBytes);
+    final boundedStem = clampToUtf8Bytes(stem, maxStemBytes);
     return '$boundedStem$suffix';
-  }
-
-  String _clampUtf8Runes(String input, int maxBytes) {
-    if (maxBytes <= 0 || input.isEmpty) {
-      return '';
-    }
-    var usedBytes = 0;
-    final buffer = StringBuffer();
-    for (final rune in input.runes) {
-      final byteLength = _utf8ByteLength(rune);
-      if (usedBytes + byteLength > maxBytes) {
-        break;
-      }
-      buffer.writeCharCode(rune);
-      usedBytes += byteLength;
-    }
-    return buffer.toString();
-  }
-
-  int _utf8ByteLength(int codePoint) {
-    if (codePoint <= 0x7F) {
-      return 1;
-    }
-    if (codePoint <= 0x7FF) {
-      return 2;
-    }
-    if (codePoint <= 0xFFFF) {
-      return 3;
-    }
-    return 4;
   }
 
   Future<bool> _singlePathExists(String rawPath) async {
     try {
       if (rawPath.startsWith('content://')) {
-        return false;
+        return await _contentUriExists(rawPath);
       }
       final filePath = _normalizeFilePath(rawPath);
       if (filePath == null) {
@@ -651,8 +632,8 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
     try {
       if (rawPath.startsWith('content://')) {
         final uri = Uri.tryParse(rawPath);
-        if (uri != null && _downloader != null) {
-          await _downloader!.uri.deleteFile(uri);
+        if (uri != null) {
+          await _requireDownloader.uri.deleteFile(uri);
         }
         return;
       }
@@ -729,9 +710,12 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
     }
 
     final clampedProgress = update.progress.clamp(0.0, 1.0);
-    final totalBytes = update.expectedFileSize >= 0 ? update.expectedFileSize : -1;
-    final downloadedBytes =
-        totalBytes > 0 ? (clampedProgress * totalBytes).round() : -1;
+    final totalBytes = update.expectedFileSize >= 0
+        ? update.expectedFileSize
+        : -1;
+    final downloadedBytes = totalBytes > 0
+        ? (clampedProgress * totalBytes).round()
+        : -1;
     final speedBytesPerSec = update.networkSpeed >= 0
         ? (update.networkSpeed * _bytesPerDecimalMegabyte).round()
         : 0;
@@ -750,11 +734,12 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
   DownloadEngineTaskStatus _mapTaskStatus(TaskStatus status) {
     return switch (status) {
       TaskStatus.enqueued => DownloadEngineTaskStatus.enqueued,
-      TaskStatus.running || TaskStatus.waitingToRetry =>
-        DownloadEngineTaskStatus.running,
+      TaskStatus.running ||
+      TaskStatus.waitingToRetry => DownloadEngineTaskStatus.running,
       TaskStatus.paused => DownloadEngineTaskStatus.paused,
       TaskStatus.complete => DownloadEngineTaskStatus.completed,
-      TaskStatus.notFound || TaskStatus.failed => DownloadEngineTaskStatus.failed,
+      TaskStatus.notFound ||
+      TaskStatus.failed => DownloadEngineTaskStatus.failed,
       TaskStatus.canceled => DownloadEngineTaskStatus.canceled,
     };
   }
@@ -769,5 +754,17 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
       TaskUrlException() => '视频下载地址无效',
       _ => '下载失败，请重试',
     };
+  }
+
+  static Future<bool> _defaultContentUriExists(String contentUri) async {
+    try {
+      final exists = await _mediaStoreChannel.invokeMethod<bool>(
+        'contentUriExists',
+        <String, Object>{'uri': contentUri},
+      );
+      return exists ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 }

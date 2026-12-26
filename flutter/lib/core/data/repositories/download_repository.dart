@@ -1,20 +1,18 @@
 import 'package:sctv_mobile/core/model/model.dart';
 
-import '../database/sctv_database.dart';
 import '../downloads/sctv_download_manager.dart';
 
 /// Repository exposing reactive offline download state and queue actions backed
-/// by [SctvDownloadManager] and Drift SQLite (`download_tasks`).
+/// by [SctvDownloadManager].
+///
+/// Every read and mutation routes through [SctvDownloadManager] so in-memory
+/// queue state and Drift SQLite stay strictly consistent.
 class DownloadRepository {
   final SctvDownloadManager _manager;
-  final SctvDatabase _database;
 
-  /// Creates a [DownloadRepository] wrapping [_manager] and [_database].
-  DownloadRepository({
-    required SctvDownloadManager manager,
-    required SctvDatabase database,
-  })  : _manager = manager,
-        _database = database;
+  /// Creates a [DownloadRepository] delegating to [_manager].
+  DownloadRepository({required SctvDownloadManager manager})
+    : _manager = manager;
 
   /// Initializes the underlying download engine and hydrates persisted tasks.
   Future<void> initialize() => _manager.initialize();
@@ -27,13 +25,8 @@ class DownloadRepository {
 
   /// Returns the completed [DownloadTaskRecord] for [contentId], or `null` if
   /// no completed record exists.
-  Future<DownloadTaskRecord?> getCompletedByContentId(String contentId) async {
-    final row = await _database.downloadTaskDao.getByContentId(contentId);
-    final record = row?.toDomain();
-    if (record == null || record.status != DownloadStatus.completed) {
-      return null;
-    }
-    return record;
+  Future<DownloadTaskRecord?> getCompletedByContentId(String contentId) {
+    return _manager.getCompletedByContentId(contentId);
   }
 
   /// Checks whether the local or shared video file backing [task] still exists

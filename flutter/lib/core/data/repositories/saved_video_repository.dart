@@ -16,10 +16,9 @@ class SavedVideoRepository {
   /// Streams all saved video bookmarks ordered most-recently-saved first.
   Stream<List<SavedVideoEntry>> watchAll() {
     return _database.savedVideoDao.watchAll().map(
-          (rows) => List<SavedVideoEntry>.unmodifiable(
-            rows.map((row) => row.toDomain()),
-          ),
-        );
+      (rows) =>
+          List<SavedVideoEntry>.unmodifiable(rows.map((row) => row.toDomain())),
+    );
   }
 
   /// Streams whether [contentId] is currently saved, omitting duplicate values.
