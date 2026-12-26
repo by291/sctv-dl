@@ -10,14 +10,17 @@ import android.graphics.Rect
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -79,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -764,12 +769,8 @@ private fun OnlineEpisodeHeaderAndActions(
     val hapticFeedback = LocalHapticFeedback.current
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = uiState.activeTitle.ifBlank { "加载中..." },
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        ExpandableWatchTitle(
+            title = uiState.activeTitle.ifBlank { "加载中..." },
         )
 
         val subtitle = listOfNotNull(
@@ -1010,12 +1011,8 @@ private fun OfflineClipMetadataSection(
     val displayBytes = task?.let { it.totalBytes.takeIf { size -> size > 0L } ?: it.downloadedBytes } ?: 0L
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = task?.title ?: "离线视频",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        ExpandableWatchTitle(
+            title = task?.title ?: "离线视频",
         )
 
         if (task != null) {
@@ -1107,6 +1104,57 @@ private fun OfflineClipMetadataSection(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableWatchTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    var isExpanded by remember(title) { mutableStateOf(false) }
+    var isOverflowing by remember(title) { mutableStateOf(false) }
+    val canExpand = isExpanded || isOverflowing
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = SctvMotion.effectsSpring(),
+        label = "watch_title_expand_arrow",
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(enabled = canExpand) { isExpanded = !isExpanded }
+            .animateContentSize(animationSpec = SctvMotion.effectsSpring()),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!isExpanded) {
+                    isOverflowing = result.hasVisualOverflow
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+
+        if (canExpand) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (isExpanded) "收起标题" else "展开标题",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(20.dp)
+                    .rotate(arrowRotation),
+            )
         }
     }
 }
