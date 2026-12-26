@@ -116,6 +116,15 @@ class SctvPreferencesDataSource @Inject constructor(
     }
 
     /**
+     * Persists whether opening or switching videos starts playback automatically.
+     */
+    suspend fun setAutoPlay(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[PreferencesKeys.AUTO_PLAY] = enabled
+        }
+    }
+
+    /**
      * Persists whether playback automatically advances to the next episode on completion.
      */
     suspend fun setAutoPlayNext(enabled: Boolean) {
@@ -161,6 +170,8 @@ class SctvPreferencesDataSource @Inject constructor(
                 ?: DEFAULT_PREFERENCES.useDynamicColor,
             pinnedProgrammeIds = decodeOrderedIds(this[PreferencesKeys.PINNED_PROGRAMME_IDS]),
             defaultPlaybackSpeed = playbackSpeed,
+            autoPlay = this[PreferencesKeys.AUTO_PLAY]
+                ?: DEFAULT_PREFERENCES.autoPlay,
             autoPlayNext = this[PreferencesKeys.AUTO_PLAY_NEXT]
                 ?: DEFAULT_PREFERENCES.autoPlayNext,
             defaultDownloadQuality = defaultDownloadQuality,
@@ -187,6 +198,7 @@ class SctvPreferencesDataSource @Inject constructor(
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val PINNED_PROGRAMME_IDS = stringPreferencesKey("pinned_programme_ids")
         val DEFAULT_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
+        val AUTO_PLAY = booleanPreferencesKey("auto_play")
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val DEFAULT_DOWNLOAD_QUALITY = stringPreferencesKey("default_download_quality")
         val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")

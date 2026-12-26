@@ -460,6 +460,10 @@ class SctvDownloadManagerTest {
             state.update { it.copy(defaultPlaybackSpeed = speed) }
         }
 
+        override suspend fun setAutoPlay(enabled: Boolean) {
+            state.update { it.copy(autoPlay = enabled) }
+        }
+
         override suspend fun setAutoPlayNext(enabled: Boolean) {
             state.update { it.copy(autoPlayNext = enabled) }
         }

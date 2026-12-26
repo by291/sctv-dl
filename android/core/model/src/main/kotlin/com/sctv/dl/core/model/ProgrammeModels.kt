@@ -136,6 +136,7 @@ data class UserPreferences(
     val useDynamicColor: Boolean = false,
     val pinnedProgrammeIds: List<String> = emptyList(),
     val defaultPlaybackSpeed: Float = 1.0f,
+    val autoPlay: Boolean = true,
     val autoPlayNext: Boolean = true,
     val defaultDownloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val wifiOnlyDownloads: Boolean = false,

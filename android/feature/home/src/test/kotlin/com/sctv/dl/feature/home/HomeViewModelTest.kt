@@ -556,6 +556,10 @@ class HomeViewModelTest {
             state.update { it.copy(defaultPlaybackSpeed = speed) }
         }
 
+        override suspend fun setAutoPlay(enabled: Boolean) {
+            state.update { it.copy(autoPlay = enabled) }
+        }
+
         override suspend fun setAutoPlayNext(enabled: Boolean) {
             state.update { it.copy(autoPlayNext = enabled) }
         }
@@ -593,6 +597,7 @@ class HomeViewModelTest {
         }
 
         override suspend fun setDefaultPlaybackSpeed(speed: Float) {}
+        override suspend fun setAutoPlay(enabled: Boolean) {}
         override suspend fun setAutoPlayNext(enabled: Boolean) {}
         override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) {}
         override suspend fun setWifiOnlyDownloads(enabled: Boolean) {}

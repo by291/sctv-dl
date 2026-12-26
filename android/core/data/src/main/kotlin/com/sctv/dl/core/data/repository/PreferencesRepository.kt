@@ -39,6 +39,11 @@ interface PreferencesRepository {
     suspend fun setDefaultPlaybackSpeed(speed: Float)
 
     /**
+     * Persists whether opening or switching videos starts playback automatically.
+     */
+    suspend fun setAutoPlay(enabled: Boolean)
+
+    /**
      * Persists whether playback automatically advances to the next episode on completion.
      */
     suspend fun setAutoPlayNext(enabled: Boolean)
@@ -78,6 +83,10 @@ class DefaultPreferencesRepository @Inject constructor(
 
     override suspend fun setDefaultPlaybackSpeed(speed: Float) {
         dataSource.setDefaultPlaybackSpeed(speed)
+    }
+
+    override suspend fun setAutoPlay(enabled: Boolean) {
+        dataSource.setAutoPlay(enabled)
     }
 
     override suspend fun setAutoPlayNext(enabled: Boolean) {

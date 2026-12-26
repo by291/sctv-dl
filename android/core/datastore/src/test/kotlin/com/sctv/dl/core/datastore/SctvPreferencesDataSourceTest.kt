@@ -32,6 +32,7 @@ class SctvPreferencesDataSourceTest {
         assertFalse(prefs.useDynamicColor)
         assertEquals(emptyList<String>(), prefs.pinnedProgrammeIds)
         assertEquals(1.0f, prefs.defaultPlaybackSpeed)
+        assertTrue(prefs.autoPlay)
         assertTrue(prefs.autoPlayNext)
         assertEquals(DownloadQuality.ORIGINAL, prefs.defaultDownloadQuality)
         assertFalse(prefs.wifiOnlyDownloads)
@@ -53,6 +54,9 @@ class SctvPreferencesDataSourceTest {
 
             dataSource.setDefaultPlaybackSpeed(1.5f)
             assertEquals(1.5f, awaitItem().defaultPlaybackSpeed)
+
+            dataSource.setAutoPlay(false)
+            assertFalse(awaitItem().autoPlay)
 
             dataSource.setAutoPlayNext(false)
             assertFalse(awaitItem().autoPlayNext)

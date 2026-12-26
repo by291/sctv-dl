@@ -157,28 +157,39 @@ class PlaybackCoordinatorTest {
     }
 
     @Test
-    fun `loadQueue applies saved speed and autoPlayNext and setters persist updates`() = runTest {
+    fun `loadQueue applies saved speed, autoPlay, and autoPlayNext and setters persist updates`() = runTest {
         val harness = createHarness(
             scope = this,
             initialPreferences = UserPreferences(
                 defaultPlaybackSpeed = 1.5f,
+                autoPlay = false,
                 autoPlayNext = false,
             ),
         )
 
-        harness.coordinator.loadQueue(listOf(queueItem("c1")), startIndex = 0)
+        harness.coordinator.loadQueue(listOf(queueItem("c1"), queueItem("c2")), startIndex = 0)
         runCurrent()
 
         assertEquals(1.5f, harness.engine.playbackSpeed)
         assertEquals(1.5f, harness.coordinator.playbackState.value.speed)
+        assertFalse(harness.engine.lastPlayWhenReady)
+        assertFalse(harness.coordinator.playbackState.value.autoPlay)
         assertFalse(harness.coordinator.playbackState.value.autoPlayNext)
 
+        // Switching episodes manually also respects autoPlay = false.
+        harness.coordinator.playIndex(1)
+        runCurrent()
+        assertFalse(harness.engine.lastPlayWhenReady)
+
         harness.coordinator.setSpeed(1.25f)
+        harness.coordinator.setAutoPlay(true)
         harness.coordinator.setAutoPlayNext(true)
         runCurrent()
 
         assertEquals(1.25f, harness.engine.playbackSpeed)
         assertEquals(1.25f, harness.preferences.current.defaultPlaybackSpeed)
+        assertTrue(harness.preferences.current.autoPlay)
+        assertTrue(harness.coordinator.playbackState.value.autoPlay)
         assertTrue(harness.preferences.current.autoPlayNext)
         assertTrue(harness.coordinator.playbackState.value.autoPlayNext)
     }
@@ -597,6 +608,10 @@ class PlaybackCoordinatorTest {
 
         override suspend fun setDefaultPlaybackSpeed(speed: Float) {
             state.update { it.copy(defaultPlaybackSpeed = speed) }
+        }
+
+        override suspend fun setAutoPlay(enabled: Boolean) {
+            state.update { it.copy(autoPlay = enabled) }
         }
 
         override suspend fun setAutoPlayNext(enabled: Boolean) {

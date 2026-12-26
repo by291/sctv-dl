@@ -249,6 +249,7 @@ class PlaybackCoordinator internal constructor(
             state.copy(
                 queue = items,
                 speed = prefs.defaultPlaybackSpeed,
+                autoPlay = prefs.autoPlay,
                 autoPlayNext = prefs.autoPlayNext,
                 transientMessage = null,
             )
@@ -259,8 +260,9 @@ class PlaybackCoordinator internal constructor(
             index = safeIndex,
             explicitResumePositionMs = resumePositionMs,
             preferredQuality = null,
-            playWhenReady = true,
+            playWhenReady = prefs.autoPlay,
             applySpeed = prefs.defaultPlaybackSpeed,
+            autoPlay = prefs.autoPlay,
             autoPlayNext = prefs.autoPlayNext,
         )
     }
@@ -367,6 +369,14 @@ class PlaybackCoordinator internal constructor(
     }
 
     /**
+     * Updates whether opening or switching videos begins playback automatically and persists it.
+     */
+    suspend fun setAutoPlay(enabled: Boolean) {
+        _playbackState.update { it.copy(autoPlay = enabled) }
+        preferencesRepository.setAutoPlay(enabled)
+    }
+
+    /**
      * Updates auto-advance-to-next behavior and persists it in user preferences.
      */
     suspend fun setAutoPlayNext(enabled: Boolean) {
@@ -425,8 +435,9 @@ class PlaybackCoordinator internal constructor(
             index = index,
             explicitResumePositionMs = null,
             preferredQuality = null,
-            playWhenReady = true,
+            playWhenReady = state.autoPlay,
             applySpeed = state.speed,
+            autoPlay = state.autoPlay,
             autoPlayNext = state.autoPlayNext,
         )
     }
@@ -566,6 +577,7 @@ class PlaybackCoordinator internal constructor(
                 explicitResumePositionMs = null,
                 playWhenReady = true,
                 applySpeed = state.speed,
+                autoPlay = state.autoPlay,
                 autoPlayNext = state.autoPlayNext,
             )
             return true
@@ -581,6 +593,7 @@ class PlaybackCoordinator internal constructor(
         preferredQuality: DownloadQuality?,
         playWhenReady: Boolean,
         applySpeed: Float,
+        autoPlay: Boolean,
         autoPlayNext: Boolean,
     ) {
         val item = queue[index]
@@ -596,6 +609,7 @@ class PlaybackCoordinator internal constructor(
                 isPlaying = false,
                 isBuffering = false,
                 speed = applySpeed,
+                autoPlay = autoPlay,
                 autoPlayNext = autoPlayNext,
                 hasStandardQuality = false,
                 hasNext = hasPlayableNext(queue, index),
@@ -612,6 +626,7 @@ class PlaybackCoordinator internal constructor(
             explicitResumePositionMs = explicitResumePositionMs,
             playWhenReady = playWhenReady,
             applySpeed = applySpeed,
+            autoPlay = autoPlay,
             autoPlayNext = autoPlayNext,
         )
     }
@@ -624,6 +639,7 @@ class PlaybackCoordinator internal constructor(
         explicitResumePositionMs: Long?,
         playWhenReady: Boolean,
         applySpeed: Float,
+        autoPlay: Boolean,
         autoPlayNext: Boolean,
     ) {
         val historyEntry = watchHistoryRepository.getEntry(item.content.id)
@@ -673,6 +689,7 @@ class PlaybackCoordinator internal constructor(
             durationMs = knownDurationMs,
             bufferedPositionMs = 0L,
             speed = applySpeed,
+            autoPlay = autoPlay,
             autoPlayNext = autoPlayNext,
             activeQuality = resolved.quality,
             hasStandardQuality = computeHasStandardQuality(item),

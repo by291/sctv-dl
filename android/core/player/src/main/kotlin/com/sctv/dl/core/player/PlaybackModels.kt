@@ -41,6 +41,7 @@ data class ActivePlaybackState(
     val durationMs: Long = 0L,
     val bufferedPositionMs: Long = 0L,
     val speed: Float = 1.0f,
+    val autoPlay: Boolean = true,
     val autoPlayNext: Boolean = true,
     val activeQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val hasStandardQuality: Boolean = false,

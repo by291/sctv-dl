@@ -363,6 +363,7 @@ class SearchViewModelTest {
             }
         }
         override suspend fun setDefaultPlaybackSpeed(speed: Float) {}
+        override suspend fun setAutoPlay(enabled: Boolean) {}
         override suspend fun setAutoPlayNext(enabled: Boolean) {}
         override suspend fun setDefaultDownloadQuality(quality: DownloadQuality) {}
         override suspend fun setWifiOnlyDownloads(enabled: Boolean) {}
