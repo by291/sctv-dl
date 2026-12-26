@@ -4,7 +4,7 @@ import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.model.search.QuickJumpAction
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

@@ -25,7 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sctv.dl.core.model.DownloadQuality
-import com.sctv.dl.core.player.ActivePlaybackState
+import com.sctv.dl.core.media.player.ActivePlaybackState
 import java.util.Locale
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)

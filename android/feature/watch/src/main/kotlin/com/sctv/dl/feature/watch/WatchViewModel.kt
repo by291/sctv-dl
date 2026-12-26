@@ -17,10 +17,11 @@ import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.SavedVideoEntry
-import com.sctv.dl.core.player.ActivePlaybackState
-import com.sctv.dl.core.player.PlaybackCoordinator
-import com.sctv.dl.core.player.PlaybackProgress
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.ActivePlaybackState
+import com.sctv.dl.core.media.player.PlaybackCoordinator
+import com.sctv.dl.core.media.player.PlaybackEvent
+import com.sctv.dl.core.media.player.PlaybackProgress
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,7 @@ data class WatchPipState(
 internal interface WatchPlaybackController {
     val playbackState: StateFlow<ActivePlaybackState>
     val playbackProgress: StateFlow<PlaybackProgress>
+    val playbackEvents: Flow<PlaybackEvent>
 
     suspend fun loadQueue(
         items: List<PlaybackQueueItem>,
@@ -92,9 +94,7 @@ internal interface WatchPlaybackController {
     suspend fun playNext()
     suspend fun retryCurrent()
     fun pauseAndPersist()
-    fun clearResumedNotice()
     fun restartFromBeginning()
-    fun clearTransientMessage()
 }
 
 private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackController =
@@ -104,6 +104,9 @@ private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackContro
 
         override val playbackProgress: StateFlow<PlaybackProgress>
             get() = this@asWatchPlaybackController.playbackProgress
+
+        override val playbackEvents: Flow<PlaybackEvent>
+            get() = this@asWatchPlaybackController.playbackEvents
 
         override suspend fun loadQueue(
             items: List<PlaybackQueueItem>,
@@ -138,14 +141,9 @@ private fun PlaybackCoordinator.asWatchPlaybackController(): WatchPlaybackContro
 
         override suspend fun retryCurrent() = this@asWatchPlaybackController.retryCurrent()
 
-        override fun pauseAndPersist() = this@asWatchPlaybackController.pauseAndPersist(persistDelayMs = 300L)
-
-        override fun clearResumedNotice() = this@asWatchPlaybackController.clearResumedNotice()
+        override fun pauseAndPersist() = this@asWatchPlaybackController.pauseAndPersist()
 
         override fun restartFromBeginning() = this@asWatchPlaybackController.restartFromBeginning()
-
-        override fun clearTransientMessage() =
-            this@asWatchPlaybackController.clearTransientMessage()
     }
 
 /**
@@ -403,16 +401,10 @@ class WatchViewModel internal constructor(
             initialValue = emptyMap<String, DownloadTask>() to emptyList(),
         )
 
-    // Strip high-frequency position/buffer fields defensively so WatchUiState never wakes up on
-    // 500ms ticks even if a test fake updates those fields on playbackState.
+    /** One-shot playback events forwarded from [PlaybackCoordinator]. */
+    val playbackEvents: Flow<PlaybackEvent> = playbackController.playbackEvents
+
     private val playbackMetaFlow: Flow<ActivePlaybackState> = playbackController.playbackState
-        .map { state ->
-            state.copy(
-                positionMs = 0L,
-                bufferedPositionMs = 0L,
-            )
-        }
-        .distinctUntilChanged()
 
     // Narrow download updates to the content IDs relevant to the active Watch route so background
     // progress ticks for unrelated downloads do not trigger WatchUiState recompositions.
@@ -1081,19 +1073,9 @@ class WatchViewModel internal constructor(
         }
     }
 
-    /** Dismisses the transient auto-resume snackbar trigger. */
-    fun clearResumedNotice() {
-        playbackController.clearResumedNotice()
-    }
-
     /** Restarts the active episode from `00:00`. */
     fun restartFromBeginning() {
         playbackController.restartFromBeginning()
-    }
-
-    /** Dismisses any transient playback coordinator snackbar message. */
-    fun clearTransientMessage() {
-        playbackController.clearTransientMessage()
     }
 
     /** Pauses playback and immediately flushes watch history before leaving the Watch screen. */

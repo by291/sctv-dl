@@ -2,7 +2,7 @@ package com.sctv.dl.navigation
 
 import androidx.navigation3.runtime.NavKey
 import com.sctv.dl.core.model.search.QuickJumpAction
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import kotlinx.serialization.Serializable
 
 /**

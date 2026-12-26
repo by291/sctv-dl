@@ -37,9 +37,9 @@ import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.ui.theme.SctvTheme
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
-import com.sctv.dl.core.player.EXTRA_OPEN_ACTIVE_WATCH
-import com.sctv.dl.core.player.PlaybackCoordinator
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.EXTRA_OPEN_ACTIVE_WATCH
+import com.sctv.dl.core.media.player.PlaybackCoordinator
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import com.sctv.dl.feature.watch.WatchPipState
 import com.sctv.dl.navigation.SctvAppShell
 import dagger.hilt.android.AndroidEntryPoint
@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                     onUpdatePipState = ::onPipStateReported,
                     onEnterPip = ::enterPipMode,
                     onPausePlayback = {
-                        playbackCoordinator.pauseAndPersist(persistDelayMs = 300L)
+                        playbackCoordinator.pauseAndPersist()
                     },
                     onEnsureNotificationPermission = ::ensureNotificationPermission,
                     onWatchRouteActiveChanged = { active -> isWatchRouteActive = active },

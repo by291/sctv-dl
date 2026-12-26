@@ -13,7 +13,7 @@ dependencies {
     implementation(projects.core.model)
     implementation(projects.core.data)
     implementation(projects.core.download)
-    implementation(projects.core.player)
+    implementation(projects.core.media)
     implementation(projects.core.ui)
 
     implementation(projects.feature.home)

@@ -107,7 +107,8 @@ import com.sctv.dl.core.ui.util.formatBytes
 import com.sctv.dl.core.ui.util.formatDurationMs
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
-import com.sctv.dl.core.player.ui.SctvVideoPlayer
+import com.sctv.dl.core.media.player.PlaybackEvent
+import com.sctv.dl.core.media.player.ui.SctvVideoPlayer
 import com.sctv.dl.feature.watch.components.DateNavigatorBar
 import com.sctv.dl.feature.watch.components.EpisodeListRow
 import com.sctv.dl.feature.watch.components.EpisodesSectionHeader
@@ -177,23 +178,25 @@ fun WatchScreen(
         viewModel.bindArgs(args)
     }
 
-    LaunchedEffect(uiState.playbackState.resumedFromMs) {
-        val resumedMs = uiState.playbackState.resumedFromMs ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
-            message = "已从 ${formatDurationMs(resumedMs)} 恢复播放",
-            actionLabel = "从头播放",
-            duration = SnackbarDuration.Long,
-        )
-        if (result == SnackbarResult.ActionPerformed) {
-            viewModel.restartFromBeginning()
-        }
-        viewModel.clearResumedNotice()
-    }
+    LaunchedEffect(viewModel) {
+        viewModel.playbackEvents.collect { event ->
+            when (event) {
+                is PlaybackEvent.ResumedFrom -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = "已从 ${formatDurationMs(event.positionMs)} 恢复播放",
+                        actionLabel = "从头播放",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restartFromBeginning()
+                    }
+                }
 
-    LaunchedEffect(uiState.playbackState.transientMessage) {
-        val message = uiState.playbackState.transientMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        viewModel.clearTransientMessage()
+                is PlaybackEvent.TransientMessage -> {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
     }
 
     // Close the fullscreen drawer automatically when exiting fullscreen or entering PiP.
@@ -350,7 +353,6 @@ fun WatchScreen(
             progressFlow = viewModel.playbackProgress,
             isLandscapeFullscreen = isFullscreen,
             isInPipMode = isInPipMode,
-            attachVideoSurface = isEntryTransitionSettled || isInPipMode,
             onBack = exitWatch,
             onToggleFullscreen = toggleFullscreen,
             onEnterPip = triggerEnterPip,

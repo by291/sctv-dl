@@ -42,7 +42,7 @@ include(":app")
 include(":core:model")
 include(":core:data")
 include(":core:download")
-include(":core:player")
+include(":core:media")
 include(":core:ui")
 
 // Strictly isolated feature modules (features never depend on each other)

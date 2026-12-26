@@ -64,7 +64,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import com.sctv.dl.core.ui.motion.SctvMotion
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import com.sctv.dl.feature.bookmarks.BookmarksScreen
 import com.sctv.dl.feature.downloads.DownloadsScreen
 import com.sctv.dl.feature.history.HistoryScreen

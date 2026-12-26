@@ -22,9 +22,10 @@ import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.model.search.CachedSearchClip
-import com.sctv.dl.core.player.ActivePlaybackState
-import com.sctv.dl.core.player.PlaybackProgress
-import com.sctv.dl.core.player.PlaybackQueueItem
+import com.sctv.dl.core.media.player.ActivePlaybackState
+import com.sctv.dl.core.media.player.PlaybackEvent
+import com.sctv.dl.core.media.player.PlaybackProgress
+import com.sctv.dl.core.media.player.PlaybackQueueItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1374,6 +1375,7 @@ class WatchViewModelTest {
 
         private val _playbackProgress = MutableStateFlow(PlaybackProgress())
         override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
+        override val playbackEvents: Flow<PlaybackEvent> = kotlinx.coroutines.flow.emptyFlow()
 
         fun emitProgressTick(positionMs: Long, durationMs: Long = 120_000L, bufferedMs: Long = positionMs + 5_000L) {
             _playbackProgress.value = PlaybackProgress(
@@ -1432,13 +1434,11 @@ class WatchViewModelTest {
 
         override fun seekTo(positionMs: Long) {
             _playbackProgress.update { it.copy(positionMs = positionMs) }
-            _playbackState.update { it.copy(positionMs = positionMs) }
         }
 
         override fun seekBy(deltaMs: Long) {
             val next = (_playbackProgress.value.positionMs + deltaMs).coerceAtLeast(0L)
             _playbackProgress.update { it.copy(positionMs = next) }
-            _playbackState.update { it.copy(positionMs = next) }
         }
 
         override suspend fun playIndex(index: Int) {
@@ -1457,17 +1457,8 @@ class WatchViewModelTest {
             _playbackState.update { it.copy(isPlaying = false) }
         }
 
-        override fun clearResumedNotice() {
-            _playbackState.update { it.copy(resumedFromMs = null) }
-        }
-
         override fun restartFromBeginning() {
             _playbackProgress.update { it.copy(positionMs = 0L) }
-            _playbackState.update { it.copy(positionMs = 0L, resumedFromMs = null) }
-        }
-
-        override fun clearTransientMessage() {
-            _playbackState.update { it.copy(transientMessage = null) }
         }
     }
 }

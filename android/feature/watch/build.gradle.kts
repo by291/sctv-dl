@@ -8,7 +8,7 @@ android {
 
 dependencies {
     implementation(projects.core.download)
-    implementation(projects.core.player)
+    implementation(projects.core.media)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.media3.exoplayer)
