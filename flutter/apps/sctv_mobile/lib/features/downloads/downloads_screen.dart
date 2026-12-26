@@ -1,0 +1,674 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gal/gal.dart';
+import 'package:go_router/go_router.dart';
+import 'package:sctv_domain/sctv_domain.dart';
+import 'package:sctv_ui/sctv_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../app/providers.dart';
+import '../../app/routes.dart';
+import 'widgets/download_task_card.dart';
+
+/// Segments displayed in the Downloads manager.
+enum DownloadsTab {
+  /// Active, queued, paused, failed, and canceled transfers.
+  active,
+
+  /// Finished downloads available for offline playback, share, or export.
+  completed,
+}
+
+/// Function signature wrapping native share-sheet invocation for Downloads.
+typedef DownloadShareHandler = Future<ShareResult> Function(ShareParams params);
+
+/// Function signature wrapping Photos save invocation (`gal`) for testability.
+typedef DownloadPhotoSaveHandler = Future<void> Function(String filePath);
+
+/// Injectable share handler defaulting to `SharePlus.instance.share`.
+final downloadShareHandlerProvider = Provider<DownloadShareHandler>((ref) {
+  return SharePlus.instance.share;
+});
+
+/// Injectable iOS photo-library save handler defaulting to `Gal.putVideo`.
+///
+/// Omits `album` so iOS uses add-only Photos access matching
+/// `NSPhotoLibraryAddOnlyUsageDescription`.
+final downloadPhotoSaveHandlerProvider =
+    Provider<DownloadPhotoSaveHandler>((ref) {
+  return (filePath) => Gal.putVideo(filePath);
+});
+
+/// Reactive stream of all persisted and active download task records.
+final downloadsListProvider =
+    StreamProvider.autoDispose<List<DownloadTaskRecord>>((ref) {
+  return ref.watch(downloadRepositoryProvider).watchAll();
+});
+
+/// Offline downloads manager (`下载`) with adaptive segmented switching between
+/// `正在下载` and `已完成`, queue controls, share / iOS Save-to-Photos actions,
+/// and resilient verification of externally removed local files.
+class DownloadsScreen extends ConsumerStatefulWidget {
+  /// Creates a [DownloadsScreen].
+  const DownloadsScreen({super.key});
+
+  @override
+  ConsumerState<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+
+class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
+    with WidgetsBindingObserver {
+  DownloadsTab _selectedTab = DownloadsTab.active;
+
+  // Caches `verifyLocalFileExists` results per `(contentId, file signature)` so
+  // scrolling and live progress ticks never hammer filesystem checks.
+  final Map<String, bool> _fileExistsCache = <String, bool>{};
+  final Map<String, String> _fileCheckSignature = <String, String>{};
+  final Set<String> _pendingFileChecks = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Re-verify completed files when returning from Files or Photos apps.
+    if (state == AppLifecycleState.resumed) {
+      _invalidateAndRecheckCompleted();
+    }
+  }
+
+  void _invalidateAndRecheckCompleted() {
+    _fileCheckSignature.clear();
+    final tasks = ref.read(downloadsListProvider).value;
+    if (tasks != null) {
+      _scheduleFileChecks(tasks);
+    }
+  }
+
+  void _scheduleFileChecks(List<DownloadTaskRecord> tasks) {
+    final activeCompletedIds = <String>{};
+    final downloadRepo = ref.read(downloadRepositoryProvider);
+
+    for (final task in tasks) {
+      if (task.status != DownloadStatus.completed) {
+        continue;
+      }
+      activeCompletedIds.add(task.contentId);
+      final signature =
+          '${task.localFilePath ?? ''}|${task.sharedStoragePath ?? ''}|${task.updatedAtEpochMs}';
+      if (_fileCheckSignature[task.contentId] == signature ||
+          _pendingFileChecks.contains(task.contentId)) {
+        continue;
+      }
+
+      _fileCheckSignature[task.contentId] = signature;
+      _pendingFileChecks.add(task.contentId);
+
+      unawaited(
+        downloadRepo.verifyLocalFileExists(task).then((exists) {
+          _pendingFileChecks.remove(task.contentId);
+          if (!mounted || _fileCheckSignature[task.contentId] != signature) {
+            return;
+          }
+          if (_fileExistsCache[task.contentId] != exists) {
+            setState(() {
+              _fileExistsCache[task.contentId] = exists;
+            });
+          }
+        }).catchError((Object _) {
+          _pendingFileChecks.remove(task.contentId);
+          if (!mounted || _fileCheckSignature[task.contentId] != signature) {
+            return;
+          }
+          if (_fileExistsCache[task.contentId] != false) {
+            setState(() {
+              _fileExistsCache[task.contentId] = false;
+            });
+          }
+        }),
+      );
+    }
+
+    _fileExistsCache.removeWhere((id, _) => !activeCompletedIds.contains(id));
+    _fileCheckSignature
+        .removeWhere((id, _) => !activeCompletedIds.contains(id));
+  }
+
+  String? _resolveReadablePath(DownloadTaskRecord task) {
+    final local = task.localFilePath?.trim();
+    if (local != null && local.isNotEmpty) {
+      return local;
+    }
+    final shared = task.sharedStoragePath?.trim();
+    if (shared != null && shared.isNotEmpty) {
+      return shared;
+    }
+    return null;
+  }
+
+  Future<void> _handleShare(DownloadTaskRecord task) async {
+    final path = _resolveReadablePath(task);
+    if (path == null) {
+      showAdaptiveFeedback(context, message: '无法读取本地视频文件');
+      return;
+    }
+
+    final summaryParts = <String>[
+      task.title,
+      if (task.programmeName.trim().isNotEmpty) task.programmeName.trim(),
+      if (task.broadcastDate != null && task.broadcastDate!.trim().isNotEmpty)
+        task.broadcastDate!.trim(),
+    ];
+
+    try {
+      await ref.read(downloadShareHandlerProvider)(
+        ShareParams(
+          files: <XFile>[XFile(path)],
+          text: summaryParts.join(' · '),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        showAdaptiveFeedback(context, message: '分享失败，请重试');
+      }
+    }
+  }
+
+  Future<void> _handleSaveToPhotos(DownloadTaskRecord task) async {
+    final path = _resolveReadablePath(task);
+    if (path == null) {
+      showAdaptiveFeedback(context, message: '无法读取本地视频文件');
+      return;
+    }
+
+    try {
+      await ref.read(downloadPhotoSaveHandlerProvider)(path);
+      if (mounted) {
+        showAdaptiveFeedback(context, message: '已保存到系统相册');
+      }
+    } on GalException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final message = switch (error.type) {
+        GalExceptionType.permissionDenied => '请在系统设置中允许访问相册以保存视频',
+        GalExceptionType.notEnoughSpace => '存储空间不足，无法保存到相册',
+        GalExceptionType.notSupportedFormat => '不支持该视频格式',
+        GalExceptionType.unexpected => '保存到相册失败，请重试',
+      };
+      showAdaptiveFeedback(context, message: message);
+    } catch (_) {
+      if (mounted) {
+        showAdaptiveFeedback(context, message: '保存到相册失败，请重试');
+      }
+    }
+  }
+
+  Future<void> _handleDeleteCompleted(DownloadTaskRecord task) async {
+    final result = await _showDeleteCompletedDialog(context, task.title);
+    if (result == null || !mounted) {
+      return;
+    }
+
+    _fileExistsCache.remove(task.contentId);
+    _fileCheckSignature.remove(task.contentId);
+    await ref
+        .read(downloadRepositoryProvider)
+        .delete(task.contentId, deleteLocalFile: result);
+    if (mounted) {
+      showAdaptiveFeedback(
+        context,
+        message: result ? '已删除记录及本地文件' : '已移除下载记录',
+      );
+    }
+  }
+
+  Future<void> _handleRetry(String contentId) async {
+    _fileExistsCache.remove(contentId);
+    _fileCheckSignature.remove(contentId);
+    await ref.read(downloadRepositoryProvider).retry(contentId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tasksAsync = ref.watch(downloadsListProvider);
+
+    final allTasks = tasksAsync.value;
+    if (allTasks != null) {
+      _scheduleFileChecks(allTasks);
+    }
+
+    return Scaffold(
+      body: Column(
+        children: <Widget>[
+          _DownloadsHeader(
+            selectedTab: _selectedTab,
+            onTabChanged: (tab) => setState(() => _selectedTab = tab),
+          ),
+          Expanded(
+            child: tasksAsync.when(
+              loading: () => Center(
+                child: isCupertinoPlatform(context)
+                    ? const CupertinoActivityIndicator()
+                    : const CircularProgressIndicator(),
+              ),
+              error: (_, _) => StateMessageView(
+                icon: isCupertinoPlatform(context)
+                    ? CupertinoIcons.exclamationmark_circle
+                    : Icons.error_outline_rounded,
+                title: '无法加载下载列表',
+                message: '请稍后重试。',
+                actionLabel: '重试',
+                onAction: () => ref.invalidate(downloadsListProvider),
+              ),
+              data: (tasks) {
+                final activeTasks = tasks
+                    .where((task) => task.status != DownloadStatus.completed)
+                    .toList(growable: false);
+                final completedTasks = tasks
+                    .where((task) => task.status == DownloadStatus.completed)
+                    .toList(growable: false);
+
+                if (_selectedTab == DownloadsTab.active) {
+                  return _buildActiveList(
+                    context: context,
+                    tasks: activeTasks,
+                  );
+                }
+
+                return _buildCompletedList(
+                  context: context,
+                  tasks: completedTasks,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveList({
+    required BuildContext context,
+    required List<DownloadTaskRecord> tasks,
+  }) {
+    if (tasks.isEmpty) {
+      return StateMessageView(
+        icon: isCupertinoPlatform(context)
+            ? CupertinoIcons.arrow_down_circle
+            : Icons.download_for_offline_outlined,
+        title: '暂无正在下载的任务',
+        message: '在播放页点击下载按钮，或长按剧集进行批量下载。',
+      );
+    }
+
+    final hasRunningOrQueued = tasks.any(
+      (task) =>
+          task.status == DownloadStatus.queued ||
+          task.status == DownloadStatus.downloading,
+    );
+    final hasPaused = tasks.any((task) => task.status == DownloadStatus.paused);
+    final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
+    final repo = ref.read(downloadRepositoryProvider);
+
+    return ListView.separated(
+      physics: adaptiveScrollPhysics(context),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+      itemCount: tasks.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return _ActiveQueueHeader(
+            taskCount: tasks.length,
+            showPauseAll: hasRunningOrQueued,
+            showResumeAll: hasPaused,
+            onPauseAll: () => unawaited(repo.pauseAll()),
+            onResumeAll: () => unawaited(repo.resumeAll()),
+          );
+        }
+
+        final task = tasks[index - 1];
+        return ActiveDownloadTaskCard(
+          task: task,
+          onPause: () => unawaited(repo.pause(task.contentId)),
+          onResume: () => unawaited(repo.resume(task.contentId)),
+          onRetry: () => unawaited(_handleRetry(task.contentId)),
+          onCancel: () {
+            if (task.status == DownloadStatus.failed ||
+                task.status == DownloadStatus.canceled) {
+              unawaited(
+                repo.delete(task.contentId, deleteLocalFile: true),
+              );
+            } else {
+              unawaited(repo.cancel(task.contentId));
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildCompletedList({
+    required BuildContext context,
+    required List<DownloadTaskRecord> tasks,
+  }) {
+    final isCupertino = isCupertinoPlatform(context);
+
+    if (tasks.isEmpty) {
+      return StateMessageView(
+        icon: isCupertino
+            ? CupertinoIcons.checkmark_circle
+            : Icons.offline_pin_outlined,
+        title: '暂无已下载视频',
+        message: isCupertino
+            ? '下载完成后可在「文件 → 四川观察 → SCTV」中查看，支持离线播放。'
+            : '下载完成后将自动保存至 Movies/SCTV，支持离线播放。',
+      );
+    }
+
+    final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
+
+    return AdaptiveRefreshScrollView(
+      onRefresh: () async {
+        _fileCheckSignature.clear();
+        final repo = ref.read(downloadRepositoryProvider);
+        for (final task in tasks) {
+          final exists = await repo.verifyLocalFileExists(task);
+          if (!mounted) {
+            return;
+          }
+          _fileExistsCache[task.contentId] = exists;
+        }
+        if (mounted) {
+          setState(() {});
+        }
+      },
+      slivers: <Widget>[
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+          sliver: SliverList.separated(
+            itemCount: tasks.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final task = tasks[index];
+              // Optimistically treat unverified cards as present for 1 frame so
+              // valid downloads never flicker a missing-file warning on mount.
+              final fileExists = _fileExistsCache[task.contentId] ?? true;
+
+              return CompletedDownloadTaskCard(
+                task: task,
+                fileExists: fileExists,
+                onPlayOffline: () => context.push(
+                  SctvRoutes.watch(
+                    programmeId: task.programmeId,
+                    offlineContentId: task.contentId,
+                  ),
+                ),
+                onRetryMissing: () => unawaited(_handleRetry(task.contentId)),
+                onShare: () => unawaited(_handleShare(task)),
+                onSaveToPhotos: () => unawaited(_handleSaveToPhotos(task)),
+                onDelete: () => unawaited(_handleDeleteCompleted(task)),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DownloadsHeader extends StatelessWidget {
+  const _DownloadsHeader({
+    required this.selectedTab,
+    required this.onTabChanged,
+  });
+
+  final DownloadsTab selectedTab;
+  final ValueChanged<DownloadsTab> onTabChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isCupertino = isCupertinoPlatform(context);
+
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '下载',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: isCupertino
+                  ? CupertinoSlidingSegmentedControl<DownloadsTab>(
+                      groupValue: selectedTab,
+                      onValueChanged: (value) {
+                        if (value != null) {
+                          onTabChanged(value);
+                        }
+                      },
+                      children: const <DownloadsTab, Widget>{
+                        DownloadsTab.active: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text('正在下载'),
+                        ),
+                        DownloadsTab.completed: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text('已完成'),
+                        ),
+                      },
+                    )
+                  : SegmentedButton<DownloadsTab>(
+                      showSelectedIcon: false,
+                      segments: const <ButtonSegment<DownloadsTab>>[
+                        ButtonSegment<DownloadsTab>(
+                          value: DownloadsTab.active,
+                          label: Text('正在下载'),
+                        ),
+                        ButtonSegment<DownloadsTab>(
+                          value: DownloadsTab.completed,
+                          label: Text('已完成'),
+                        ),
+                      ],
+                      selected: <DownloadsTab>{selectedTab},
+                      onSelectionChanged: (selection) {
+                        if (selection.isNotEmpty) {
+                          onTabChanged(selection.first);
+                        }
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveQueueHeader extends StatelessWidget {
+  const _ActiveQueueHeader({
+    required this.taskCount,
+    required this.showPauseAll,
+    required this.showResumeAll,
+    required this.onPauseAll,
+    required this.onResumeAll,
+  });
+
+  final int taskCount;
+  final bool showPauseAll;
+  final bool showResumeAll;
+  final VoidCallback onPauseAll;
+  final VoidCallback onResumeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isCupertino = isCupertinoPlatform(context);
+
+    return Row(
+      children: <Widget>[
+        Text(
+          '$taskCount 项任务',
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const Spacer(),
+        if (showPauseAll)
+          isCupertino
+              ? CupertinoButton(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(32, 32),
+                  onPressed: onPauseAll,
+                  child: const Text('全部暂停', style: TextStyle(fontSize: 13)),
+                )
+              : TextButton(
+                  onPressed: onPauseAll,
+                  child: const Text('全部暂停'),
+                ),
+        if (showResumeAll)
+          isCupertino
+              ? CupertinoButton(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(32, 32),
+                  onPressed: onResumeAll,
+                  child: const Text('全部继续', style: TextStyle(fontSize: 13)),
+                )
+              : TextButton(
+                  onPressed: onResumeAll,
+                  child: const Text('全部继续'),
+                ),
+      ],
+    );
+  }
+}
+
+/// Prompts deletion confirmation with a `同时删除本地视频文件` toggle.
+///
+/// Returns `true`/`false` (the checkbox/switch choice) when confirmed, or
+/// `null` when canceled.
+Future<bool?> _showDeleteCompletedDialog(
+  BuildContext context,
+  String title,
+) {
+  var deleteLocalFile = true;
+
+  if (isCupertinoPlatform(context)) {
+    return showCupertinoDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => CupertinoAlertDialog(
+          title: const Text('删除下载记录'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const SizedBox(height: 6),
+              Text('确定删除「$title」？'),
+              const SizedBox(height: 14),
+              Row(
+                children: <Widget>[
+                  const Expanded(
+                    child: Text(
+                      '同时删除本地视频文件',
+                      textAlign: TextAlign.left,
+                      style: TextStyle(fontSize: 13.5),
+                    ),
+                  ),
+                  CupertinoSwitch(
+                    value: deleteLocalFile,
+                    onChanged: (value) {
+                      setDialogState(() => deleteLocalFile = value);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(deleteLocalFile),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  final colorScheme = Theme.of(context).colorScheme;
+  return showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: const Text('删除下载记录'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text('确定删除「$title」？'),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('同时删除本地视频文件'),
+              value: deleteLocalFile,
+              onChanged: (value) {
+                setDialogState(() => deleteLocalFile = value ?? false);
+              },
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(deleteLocalFile),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    ),
+  );
+}

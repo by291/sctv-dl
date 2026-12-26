@@ -1,11 +1,14 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sctv_ui/sctv_ui.dart';
 
+import '../features/bookmarks/bookmarks_screen.dart';
+import '../features/downloads/downloads_screen.dart';
+import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/search/search_screen.dart';
+import '../features/settings/settings_screen.dart';
 import '../features/watch/watch_screen.dart';
 import 'adaptive_app_shell.dart';
 
@@ -196,10 +199,7 @@ GoRouter createSctvRouter({
                   key: state.pageKey,
                   name: SctvRoutes.bookmarks,
                   child: bookmarksBuilder?.call(context, state) ??
-                      const _PlaceholderDestinationScreen(
-                        title: '我的收藏',
-                        isRootDetail: false,
-                      ),
+                      const BookmarksScreen(),
                 ),
               ),
             ],
@@ -212,10 +212,7 @@ GoRouter createSctvRouter({
                   key: state.pageKey,
                   name: SctvRoutes.downloads,
                   child: downloadsBuilder?.call(context, state) ??
-                      const _PlaceholderDestinationScreen(
-                        title: '下载',
-                        isRootDetail: false,
-                      ),
+                      const DownloadsScreen(),
                 ),
               ),
             ],
@@ -251,10 +248,7 @@ GoRouter createSctvRouter({
           state: state,
           path: SctvRoutes.history,
           child: historyBuilder?.call(context, state) ??
-              const _PlaceholderDestinationScreen(
-                title: '观看历史',
-                isRootDetail: true,
-              ),
+              const HistoryScreen(),
         ),
       ),
       GoRoute(
@@ -275,10 +269,7 @@ GoRouter createSctvRouter({
           state: state,
           path: SctvRoutes.settings,
           child: settingsBuilder?.call(context, state) ??
-              const _PlaceholderDestinationScreen(
-                title: '设置',
-                isRootDetail: true,
-              ),
+              const SettingsScreen(),
         ),
       ),
     ],
@@ -291,40 +282,3 @@ final sctvRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
-
-class _PlaceholderDestinationScreen extends StatelessWidget {
-  const _PlaceholderDestinationScreen({
-    required this.title,
-    required this.isRootDetail,
-  });
-
-  final String title;
-  final bool isRootDetail;
-
-  @override
-  Widget build(BuildContext context) {
-    final isCupertino = isCupertinoPlatform(context);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        leading: isRootDetail && context.canPop()
-            ? IconButton(
-                onPressed: context.pop,
-                icon: Icon(
-                  isCupertino
-                      ? CupertinoIcons.back
-                      : Icons.arrow_back_rounded,
-                ),
-              )
-            : null,
-      ),
-      body: Center(
-        child: Text(
-          title,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-      ),
-    );
-  }
-}
