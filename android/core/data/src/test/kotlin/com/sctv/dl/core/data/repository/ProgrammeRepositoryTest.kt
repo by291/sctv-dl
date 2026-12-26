@@ -4,8 +4,6 @@ import com.sctv.dl.core.data.cache.SingleflightTtlCache
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
-import com.sctv.dl.core.model.search.QuickJumpEngine
-import com.sctv.dl.core.model.search.QuickJumpGroupKind
 import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -102,15 +100,7 @@ class ProgrammeRepositoryTest {
         val morningClip = clips.first { it.content.id == "c2" }
         assertEquals("d-morning", morningClip.dateId)
         assertEquals("2026-12-25", morningClip.broadcastDate)
-
-        val groups = QuickJumpEngine.search(
-            query = "高铁",
-            programmes = fakeUpstream.programmes,
-            cachedClips = clips,
-        )
-        val clipGroup = groups.first { it.kind == QuickJumpGroupKind.CACHED_CLIP }
-        assertEquals(listOf("成渝高铁新进展"), clipGroup.items.map { it.title })
-        assertEquals("四川新闻联播 · 2026-12-25", clipGroup.items.first().subtitle)
+        assertEquals("晨间早报快讯", morningClip.content.title)
     }
 
     @Test

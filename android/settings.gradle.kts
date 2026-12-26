@@ -35,20 +35,9 @@ rootProject.name = "SctvDl"
 // Enables type-safe project references such as projects.core.model across module build scripts.
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-// Application entry module
+// Final 5-module topology: 1 application module + 4 cohesive core modules
 include(":app")
-
-// Core infrastructure and pure-JVM domain modules
 include(":core:model")
 include(":core:data")
 include(":core:media")
 include(":core:ui")
-
-// Strictly isolated feature modules (features never depend on each other)
-include(":feature:home")
-include(":feature:bookmarks")
-include(":feature:watch")
-include(":feature:search")
-include(":feature:downloads")
-include(":feature:history")
-include(":feature:settings")

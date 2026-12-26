@@ -7,7 +7,7 @@ import com.sctv.dl.core.data.network.UpstreamProgrammeDataSource
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
-import com.sctv.dl.core.model.search.CachedSearchClip
+import com.sctv.dl.core.model.CachedSearchClip
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope

@@ -14,7 +14,7 @@ import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
-import com.sctv.dl.core.model.search.CachedSearchClip
+import com.sctv.dl.core.model.CachedSearchClip
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path

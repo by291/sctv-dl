@@ -130,3 +130,14 @@ data class UserPreferences(
     val defaultDownloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val wifiOnlyDownloads: Boolean = false,
 )
+
+/**
+ * Snapshot of a cached broadcast clip supplied by the repository cache for instant offline search.
+ */
+data class CachedSearchClip(
+    val programmeId: String,
+    val programmeName: String,
+    val dateId: String,
+    val broadcastDate: String?,
+    val content: ProgrammeContent,
+)

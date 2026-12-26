@@ -1,8 +1,8 @@
 package com.sctv.dl.navigation
 
 import androidx.navigation3.runtime.NavKey
-import com.sctv.dl.core.model.search.QuickJumpAction
 import com.sctv.dl.core.media.player.PlaybackQueueItem
+import com.sctv.dl.feature.search.engine.QuickJumpAction
 import kotlinx.serialization.Serializable
 
 /**
@@ -18,8 +18,8 @@ sealed interface SctvNavKey : NavKey
  * Transparent base sentinel for the full-screen detail overlay `NavDisplay`.
  *
  * Keeping the persistent top-level `NavigationSuiteScaffold` mounted underneath while pushing
- * `WatchKey` and `SettingsKey` on top of [EmptyDetailKey] avoids tearing down and re-composing
- * `HomeScreen` on every back navigation, eliminating Frame-1 pop jank and bottom-bar snapping.
+ * detail routes on top of [EmptyDetailKey] avoids tearing down and re-composing `HomeScreen` on
+ * every back navigation, eliminating Frame-1 pop jank and bottom-bar snapping.
  */
 @Serializable
 internal data object EmptyDetailKey : SctvNavKey
@@ -36,9 +36,7 @@ data object BookmarksKey : SctvNavKey
 @Serializable
 data object DownloadsKey : SctvNavKey
 
-/**
- * Full-screen watch history detail route reached via Home's Continue Watching "查看全部".
- */
+/** Full-screen watch history detail route reached via Home's Continue Watching "查看全部". */
 @Serializable
 data object HistoryKey : SctvNavKey
 
@@ -126,31 +124,13 @@ data class SctvBackStackState(
     val bookmarksStack: List<SctvNavKey> = listOf(BookmarksKey),
     val downloadsStack: List<SctvNavKey> = listOf(DownloadsKey),
 ) {
-    /**
-     * Active top-level tab guaranteed to belong to [SCTV_TOP_LEVEL_KEYS] even if process
-     * recreation restores a legacy snapshot whose `currentTab` pointed at `HistoryKey`.
-     */
-    val activeTab: SctvNavKey
-        get() = if (currentTab in SCTV_TOP_LEVEL_KEYS) currentTab else HomeKey
-
-    /** Active visible back stack corresponding to [activeTab]. */
+    /** Active visible back stack corresponding to [currentTab]. */
     val currentStack: List<SctvNavKey>
-        get() = stackFor(activeTab)
+        get() = stackFor(currentTab)
 
     /** Topmost route key currently displayed on screen. */
     val currentTopKey: SctvNavKey
-        get() = currentStack.lastOrNull() ?: activeTab
-
-    /**
-     * Top-level bottom bar / navigation rail chrome is visible strictly when viewing one of the
-     * three root tabs and hidden on `WatchKey`, `HistoryKey`, `SearchKey`, and `SettingsKey`.
-     */
-    val showTopLevelNav: Boolean
-        get() = currentTopKey in SCTV_TOP_LEVEL_KEYS
-
-    /** Returns a state normalized so [currentTab] always points to a valid top-level tab. */
-    fun normalized(): SctvBackStackState =
-        if (currentTab in SCTV_TOP_LEVEL_KEYS) this else copy(currentTab = HomeKey)
+        get() = currentStack.lastOrNull() ?: currentTab
 
     /** Returns the preserved back stack for top-level [tab]. */
     fun stackFor(tab: SctvNavKey): List<SctvNavKey> = when (tab) {
@@ -176,18 +156,22 @@ data class SctvBackStackState(
 class SctvBackStackController(
     initialState: SctvBackStackState = SctvBackStackState(),
 ) {
-    var state: SctvBackStackState = initialState.normalized()
+    var state: SctvBackStackState = initialState
         private set
 
     /** Replaces the internal snapshot (used when restoring saved instance state in Compose). */
     fun restore(newState: SctvBackStackState) {
-        state = newState.normalized()
+        state = if (newState.currentTab in SCTV_TOP_LEVEL_KEYS) {
+            newState
+        } else {
+            SctvBackStackState()
+        }
     }
 
     /** Switches to a top-level [tab], keeping every tab's back stack preserved untouched. */
     fun selectTab(tab: SctvNavKey): SctvBackStackState {
         require(tab in SCTV_TOP_LEVEL_KEYS) { "Tab must be a top-level destination: $tab" }
-        if (state.activeTab != tab) {
+        if (state.currentTab != tab) {
             state = state.copy(currentTab = tab)
         }
         return state
@@ -195,7 +179,7 @@ class SctvBackStackController(
 
     /** Pushes [key] onto the active tab's back stack. */
     fun push(key: SctvNavKey): SctvBackStackState {
-        val activeTab = state.activeTab
+        val activeTab = state.currentTab
         val updated = state.stackFor(activeTab) + key
         state = state.withStack(activeTab, updated)
         return state
@@ -206,7 +190,7 @@ class SctvBackStackController(
      * offline `WatchKey` cleanly to online playback so Back returns directly to `Downloads`).
      */
     fun replaceTop(key: SctvNavKey): SctvBackStackState {
-        val activeTab = state.activeTab
+        val activeTab = state.currentTab
         val stack = state.stackFor(activeTab)
         val updated = if (stack.size <= 1) {
             listOf(stack.firstOrNull() ?: activeTab, key)
@@ -222,7 +206,7 @@ class SctvBackStackController(
      * root, returns to [HomeKey]. Returns `false` only when at the [HomeKey] root.
      */
     fun pop(): Boolean {
-        val activeTab = state.activeTab
+        val activeTab = state.currentTab
         val stack = state.stackFor(activeTab)
 
         if (stack.size > 1) {
@@ -249,7 +233,7 @@ class SctvBackStackController(
         val targetKey = activeItem?.toWatchKey()
 
         val targetTab = when {
-            state.currentStack.any { it is WatchKey } -> state.activeTab
+            state.currentStack.any { it is WatchKey } -> state.currentTab
             else -> SCTV_TOP_LEVEL_KEYS.firstOrNull { tab ->
                 state.stackFor(tab).any { it is WatchKey }
             }

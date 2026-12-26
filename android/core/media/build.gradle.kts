@@ -13,7 +13,7 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.ui)
 
-    implementation(libs.androidx.media3.exoplayer)
+    api(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui.compose)

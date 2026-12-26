@@ -30,10 +30,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,6 +57,11 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
@@ -63,31 +70,29 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
-import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.core.media.player.PlaybackQueueItem
+import com.sctv.dl.core.ui.motion.SctvMotion
 import com.sctv.dl.feature.bookmarks.BookmarksScreen
 import com.sctv.dl.feature.downloads.DownloadsScreen
 import com.sctv.dl.feature.history.HistoryScreen
 import com.sctv.dl.feature.home.HomeScreen
 import com.sctv.dl.feature.search.QuickJumpSearchView
 import com.sctv.dl.feature.settings.SettingsScreen
-import com.sctv.dl.feature.watch.WatchPipState
 import com.sctv.dl.feature.watch.WatchRouteArgs
 import com.sctv.dl.feature.watch.WatchScreen
+import com.sctv.dl.system.PipState
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 
 private const val PENDING_OPEN_WATCH_TIMEOUT_MS = 3_000L
-private const val META_IS_SEARCH_ROUTE = "sctv_is_search_route"
+private const val BASE_SHELL_PARALLAX_FACTOR = 0.14f
+private const val BASE_SHELL_SCRIM_ALPHA = 0.12f
 
-private val SEARCH_ROUTE_METADATA: Map<String, Any> = mapOf(META_IS_SEARCH_ROUTE to true)
-
-private fun NavEntry<SctvNavKey>?.isSearchRoute(): Boolean =
-    this?.metadata?.get(META_IS_SEARCH_ROUTE) == true
+private val SEARCH_EXPAND_ORIGIN = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 0.06f)
 
 /**
  * Builds the full-screen detail overlay `NavDisplay` stack by anchoring [EmptyDetailKey] beneath
- * any pushed detail routes (`WatchKey`, `SettingsKey`) from the active tab.
+ * any pushed detail routes (`WatchKey`, `HistoryKey`, `SearchKey`, `SettingsKey`) from the active tab.
  */
 internal fun SctvBackStackState.toDetailOverlayStack(): List<SctvNavKey> =
     listOf(EmptyDetailKey) + currentStack.drop(1)
@@ -128,21 +133,27 @@ private val BackStackStateSaver: Saver<SctvBackStackState, String> = Saver(
     save = { state -> BackStackJson.encodeToString(SctvBackStackState.serializer(), state) },
     restore = { raw ->
         runCatching {
-            BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw).normalized()
+            val decoded = BackStackJson.decodeFromString(SctvBackStackState.serializer(), raw)
+            if (decoded.currentTab in SCTV_TOP_LEVEL_KEYS) decoded else SctvBackStackState()
         }.getOrDefault(SctvBackStackState())
     },
 )
 
 /**
- * Adaptive Navigation 3 application shell connecting all six feature modules.
+ * Adaptive Navigation 3 application shell connecting all feature destinations inside `:app`.
  *
- * Uses a two-layer structure so full-screen detail routes (`WatchKey`, `SettingsKey`) slide
- * smoothly over the persistent [NavigationSuiteScaffold] (bottom bar / navigation rail) without
- * snapping or resizing the navigation chrome during push, pop, or Predictive Back transitions.
- *
- * Each top-level tab keeps its own `rememberDecoratedNavEntries` chain at shell scope so
- * ViewModels, scroll offsets, and search state stay preserved across tab switches and detail
- * push/pop cycles, while popped detail entries dispose their `ViewModelStore` promptly.
+ * Architecture highlights:
+ * - **Two-layer shell**: Persistent [NavigationSuiteScaffold] stays mounted beneath a full-screen
+ *   detail overlay `NavDisplay` so Predictive Back and pop animations reveal top-level tabs at
+ *   locked 60fps without snapping navigation chrome.
+ * - **Lifecycle-aware occlusion**: Top-level tabs receive an [OccludableLifecycleOwner] capped at
+ *   [Lifecycle.State.CREATED] whenever occluded by a detail overlay or PiP, pausing upstream
+ *   `collectAsStateWithLifecycle()` subscriptions while retaining rendered state for Predictive Back.
+ * - **Native Nav3 per-entry transitions**: `SearchKey` declares its own scale-bloom enter/pop
+ *   transition via `NavDisplay.transitionSpec` / `NavDisplay.popTransitionSpec` metadata instead
+ *   of branching on custom string flags.
+ * - **Single back-pause owner**: Popping `WatchKey` (whether via toolbar Back or system/predictive
+ *   Back) pauses playback exactly once inside [SctvAppShell].
  */
 @Composable
 fun SctvAppShell(
@@ -152,7 +163,8 @@ fun SctvAppShell(
     onOpenActiveWatchConsumed: () -> Unit,
     isInPipMode: Boolean,
     onRequestFullscreen: (Boolean) -> Unit,
-    onUpdatePipState: (WatchPipState) -> Unit,
+    onSetImmersiveBars: (Boolean) -> Unit,
+    onUpdatePipState: (PipState) -> Unit,
     onEnterPip: () -> Unit,
     onPausePlayback: () -> Unit,
     onEnsureNotificationPermission: () -> Unit,
@@ -165,7 +177,6 @@ fun SctvAppShell(
     }
     val controller = remember { SctvBackStackController(savedState) }
 
-    // Keep controller synchronized if Android recreates state from Saver.
     if (controller.state != savedState) {
         controller.restore(savedState)
     }
@@ -176,16 +187,11 @@ fun SctvAppShell(
     val latestOnWatchRouteActiveChanged by rememberUpdatedState(onWatchRouteActiveChanged)
     val latestOnPausePlayback by rememberUpdatedState(onPausePlayback)
 
-    val updateState: (SctvBackStackState) -> Unit = { next ->
-        savedState = next
-    }
-
     val navigateByUser: (SctvBackStackState) -> Unit = { next ->
-        // Cancel any deferred cold-launch notification intent once the user navigates explicitly.
         if (latestPendingOpenActiveWatch) {
             latestOnOpenActiveWatchConsumed()
         }
-        updateState(next)
+        savedState = next
     }
 
     val handleBack: () -> Unit = {
@@ -201,8 +207,8 @@ fun SctvAppShell(
         }
     }
 
-    // Consume media-notification return requests once playback state hydrates or an existing
-    // WatchKey can be reactivated; drop stale cold-launch flags after a short grace period.
+    // Consume media-notification return requests once playback hydrates or an existing WatchKey
+    // can be reactivated; drop stale cold-launch flags after a short grace period.
     LaunchedEffect(pendingOpenActiveWatch, activePlaybackItem) {
         if (!pendingOpenActiveWatch) return@LaunchedEffect
 
@@ -210,7 +216,7 @@ fun SctvAppShell(
             controller.state.stackFor(tab).any { it is WatchKey }
         }
         if (activePlaybackItem != null || hasExistingWatchKey) {
-            updateState(controller.openActivePlayback(activePlaybackItem))
+            savedState = controller.openActivePlayback(activePlaybackItem)
             latestOnOpenActiveWatchConsumed()
         } else {
             delay(PENDING_OPEN_WATCH_TIMEOUT_MS)
@@ -223,11 +229,10 @@ fun SctvAppShell(
         latestOnWatchRouteActiveChanged(isWatchRouteActive)
     }
 
-    // NavDisplay handles system back only when the outer stack has > 1 entry; map non-Home tab
-    // roots back to Home before letting the Activity finish.
+    // Map non-Home tab roots back to Home before letting the Activity finish.
     BackHandler(
         enabled = !isInPipMode &&
-            savedState.activeTab != HomeKey &&
+            savedState.currentTab != HomeKey &&
             savedState.currentStack.size == 1,
     ) {
         handleBack()
@@ -235,14 +240,12 @@ fun SctvAppShell(
 
     val detailBackStack = savedState.toDetailOverlayStack()
     val hasDetailOverlay = detailBackStack.size > 1
-    val isHomeVisible = !hasDetailOverlay && !isInPipMode && savedState.activeTab == HomeKey
-    val isBookmarksVisible = !hasDetailOverlay && !isInPipMode && savedState.activeTab == BookmarksKey
+    val isHomeVisible = !hasDetailOverlay && !isInPipMode && savedState.currentTab == HomeKey
+    val isBookmarksVisible = !hasDetailOverlay && !isInPipMode && savedState.currentTab == BookmarksKey
     val latestIsHomeVisible by rememberUpdatedState(isHomeVisible)
     val latestIsBookmarksVisible by rememberUpdatedState(isBookmarksVisible)
 
-    val tabEntryProvider = remember(
-        onEnsureNotificationPermission,
-    ) {
+    val tabEntryProvider = remember(onEnsureNotificationPermission) {
         entryProvider<SctvNavKey> {
             entry<HomeKey> {
                 HomeScreen(
@@ -320,8 +323,7 @@ fun SctvAppShell(
         }
     }
 
-    // Keep each top-level tab's SaveableStateHolder + ViewModelStore anchored at shell scope so
-    // switching tabs or pushing/popping detail screens preserves scroll positions and ViewModels.
+    // Keep each top-level tab's SaveableStateHolder + ViewModelStore anchored at shell scope.
     val decoratedTabEntryByKey = mutableMapOf<SctvNavKey, NavEntry<SctvNavKey>>()
     SCTV_TOP_LEVEL_KEYS.forEach { tab ->
         key(tab) {
@@ -342,6 +344,7 @@ fun SctvAppShell(
 
     val detailEntryProvider = remember(
         onRequestFullscreen,
+        onSetImmersiveBars,
         onUpdatePipState,
         onEnterPip,
         onEnsureNotificationPermission,
@@ -349,15 +352,11 @@ fun SctvAppShell(
     ) {
         entryProvider<SctvNavKey> {
             entry<EmptyDetailKey> {
-                // Transparent sentinel; lets all input and rendering flow to the persistent tab shell.
+                // Transparent sentinel letting input and rendering flow to the persistent tab shell.
             }
 
             entry<WatchKey> { watchKey ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
-                ) {
+                DetailSheetContainer {
                     WatchScreen(
                         args = WatchRouteArgs(
                             programmeId = watchKey.programmeId,
@@ -381,6 +380,7 @@ fun SctvAppShell(
                             )
                         },
                         onRequestFullscreen = onRequestFullscreen,
+                        onSetImmersiveBars = onSetImmersiveBars,
                         onUpdatePipState = onUpdatePipState,
                         onEnterPip = onEnterPip,
                         onEnsureNotificationPermission = onEnsureNotificationPermission,
@@ -388,7 +388,10 @@ fun SctvAppShell(
                 }
             }
 
-            entry<SearchKey>(metadata = SEARCH_ROUTE_METADATA) {
+            entry<SearchKey>(
+                metadata = NavDisplay.transitionSpec { sctvSearchForwardTransition() } +
+                    NavDisplay.popTransitionSpec { sctvSearchPopTransition() },
+            ) {
                 QuickJumpSearchView(
                     onBack = handleBack,
                     onSelectAction = { action ->
@@ -398,11 +401,7 @@ fun SctvAppShell(
             }
 
             entry<HistoryKey> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
-                ) {
+                DetailSheetContainer {
                     HistoryScreen(
                         onResumeEntry = { entry ->
                             navigateByUser(
@@ -421,11 +420,7 @@ fun SctvAppShell(
             }
 
             entry<SettingsKey> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
-                ) {
+                DetailSheetContainer {
                     SettingsScreen(onBack = handleBack)
                 }
             }
@@ -433,9 +428,6 @@ fun SctvAppShell(
     }
 
     val isSlideDetailOverlay = hasDetailOverlay && detailBackStack.lastOrNull() !is SearchKey
-    // Animate underlying tab shell parallax (-14%) and subtle dim scrim (12%) purely on the GPU
-    // draw phase in lockstep with solid-sheet horizontal push/pop (Search expands in-place from
-    // the top pill, so it skips the horizontal parallax shift).
     val detailRevealProgress by animateFloatAsState(
         targetValue = if (isSlideDetailOverlay) 1f else 0f,
         animationSpec = tween(
@@ -457,21 +449,20 @@ fun SctvAppShell(
     )
 
     val adaptiveLayoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
-        currentWindowAdaptiveInfo(),
+        currentWindowAdaptiveInfoV2(),
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Layer 0: Persistent top-level tab shell stays composed and visible beneath detail
-        // overlays so Pop and edge-swipe Predictive Back immediately reveal Home at locked 60fps.
+        // Layer 0: Persistent top-level tab shell capped to CREATED lifecycle whenever occluded.
         val baseLayerModifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
                 alpha = if (isInPipMode) 0f else 1f
-                translationX = -size.width * 0.14f * detailRevealProgress
+                translationX = -size.width * BASE_SHELL_PARALLAX_FACTOR * detailRevealProgress
             }
             .drawWithContent {
                 drawContent()
-                val scrimAlpha = 0.12f * detailRevealProgress
+                val scrimAlpha = BASE_SHELL_SCRIM_ALPHA * detailRevealProgress
                 if (scrimAlpha > 0.001f && !isInPipMode) {
                     drawRect(color = Color.Black.copy(alpha = scrimAlpha))
                 }
@@ -489,68 +480,161 @@ fun SctvAppShell(
             layoutType = adaptiveLayoutType,
             navigationSuiteItems = {
                 TopLevelDestinations.forEach { destination ->
-                    val selected = savedState.activeTab == destination.key
+                    val selected = savedState.currentTab == destination.key
                     item(
                         selected = selected,
                         onClick = { navigateByUser(controller.selectTab(destination.key)) },
                         icon = {
-                            val iconVector = if (selected) {
-                                destination.selectedIcon
-                            } else {
-                                destination.unselectedIcon
-                            }
-                            if (destination.key == DownloadsKey && activeDownloadCount > 0) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge {
-                                            Text(
-                                                text = if (activeDownloadCount > 99) {
-                                                    "99+"
-                                                } else {
-                                                    activeDownloadCount.toString()
-                                                },
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = iconVector,
-                                        contentDescription = destination.label,
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = iconVector,
-                                    contentDescription = destination.label,
-                                )
-                            }
+                            TopLevelTabIcon(
+                                destination = destination,
+                                selected = selected,
+                                activeDownloadCount = activeDownloadCount,
+                            )
                         },
                         label = { Text(text = destination.label) },
                     )
                 }
             },
         ) {
-            // Peer top-level tabs switch using Material 3 Fade Through (quick exit followed by
-            // clean delayed enter) so text never double-exposes while keeping the nav bar still.
             AnimatedContent(
-                targetState = savedState.activeTab,
+                targetState = savedState.currentTab,
                 transitionSpec = { sctvTopLevelFadeThrough() },
                 label = "sctv_top_level_tab_fade_through",
             ) { tab ->
-                latestDecoratedTabEntries.getValue(tab).Content()
+                val isTabForeground = !hasDetailOverlay && !isInPipMode && savedState.currentTab == tab
+                OccludableLifecycleHost(isForeground = isTabForeground) {
+                    latestDecoratedTabEntries.getValue(tab).Content()
+                }
             }
         }
 
-        // Layer 1: Full-screen detail overlay NavDisplay (WatchKey, SettingsKey) sliding cleanly
-        // over the persistent tab shell with native pop and Predictive Back support.
+        // Layer 1: Full-screen detail overlay NavDisplay with native push/pop & Predictive Back.
         NavDisplay(
             entries = detailEntries,
             onBack = handleBack,
-            transitionSpec = { sctvForwardTransition() },
-            popTransitionSpec = { sctvPopTransition() },
+            transitionSpec = { sctvSlideForwardTransition() },
+            popTransitionSpec = { sctvSlidePopTransition() },
             predictivePopTransitionSpec = { swipeEdge -> sctvPredictivePopTransition(swipeEdge) },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+@Composable
+private fun DetailSheetContainer(
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .shadow(elevation = 16.dp, shape = RectangleShape, clip = false),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun TopLevelTabIcon(
+    destination: TopLevelDestinationMeta,
+    selected: Boolean,
+    activeDownloadCount: Int,
+) {
+    val iconVector = if (selected) destination.selectedIcon else destination.unselectedIcon
+    if (destination.key == DownloadsKey && activeDownloadCount > 0) {
+        BadgedBox(
+            badge = {
+                Badge {
+                    Text(
+                        text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
+                    )
+                }
+            },
+        ) {
+            Icon(imageVector = iconVector, contentDescription = destination.label)
+        }
+    } else {
+        Icon(imageVector = iconVector, contentDescription = destination.label)
+    }
+}
+
+/**
+ * Provides a scoped [LocalLifecycleOwner] that mirrors the host lifecycle up to
+ * [Lifecycle.State.RESUMED] while [isForeground] is `true`, and caps at [Lifecycle.State.CREATED]
+ * when occluded behind a detail overlay or PiP so `collectAsStateWithLifecycle()` pauses upstream
+ * Room/Flow subscriptions without discarding last rendered Compose state.
+ */
+@Composable
+private fun OccludableLifecycleHost(
+    isForeground: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val parentOwner = LocalLifecycleOwner.current
+    val childOwner = remember(parentOwner) { OccludableLifecycleOwner() }
+
+    DisposableEffect(parentOwner, childOwner) {
+        val observer = LifecycleEventObserver { source, _ ->
+            childOwner.updateParentState(source.lifecycle.currentState)
+        }
+        parentOwner.lifecycle.addObserver(observer)
+        childOwner.updateParentState(parentOwner.lifecycle.currentState)
+
+        onDispose {
+            parentOwner.lifecycle.removeObserver(observer)
+            childOwner.destroy()
+        }
+    }
+
+    LaunchedEffect(childOwner, isForeground) {
+        childOwner.updateForeground(isForeground)
+    }
+
+    CompositionLocalProvider(LocalLifecycleOwner provides childOwner) {
+        content()
+    }
+}
+
+private class OccludableLifecycleOwner : LifecycleOwner {
+    private val registry = LifecycleRegistry(this)
+    private var parentState: Lifecycle.State = Lifecycle.State.INITIALIZED
+    private var isForeground: Boolean = true
+
+    override val lifecycle: Lifecycle
+        get() = registry
+
+    fun updateParentState(state: Lifecycle.State) {
+        parentState = state
+        syncState()
+    }
+
+    fun updateForeground(foreground: Boolean) {
+        isForeground = foreground
+        syncState()
+    }
+
+    fun destroy() {
+        if (registry.currentState != Lifecycle.State.DESTROYED &&
+            registry.currentState != Lifecycle.State.INITIALIZED
+        ) {
+            registry.currentState = Lifecycle.State.DESTROYED
+        }
+    }
+
+    private fun syncState() {
+        if (registry.currentState == Lifecycle.State.DESTROYED) {
+            return
+        }
+
+        val target = when {
+            parentState == Lifecycle.State.DESTROYED -> Lifecycle.State.DESTROYED
+            parentState == Lifecycle.State.INITIALIZED -> Lifecycle.State.INITIALIZED
+            isForeground -> parentState
+            parentState.isAtLeast(Lifecycle.State.CREATED) -> Lifecycle.State.CREATED
+            else -> parentState
+        }
+
+        if (target != Lifecycle.State.INITIALIZED && target != registry.currentState) {
+            registry.currentState = target
+        }
     }
 }
 
@@ -572,83 +656,72 @@ private fun sctvTopLevelFadeThrough(): ContentTransform =
         ),
     )
 
-private val SEARCH_EXPAND_ORIGIN = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 0.06f)
+/**
+ * Native Nav3 per-entry enter transition for `SearchKey`: blooms in place from the top search pill.
+ */
+private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchForwardTransition(): ContentTransform =
+    ContentTransform(
+        targetContentEnter = scaleIn(
+            initialScale = 0.92f,
+            transformOrigin = SEARCH_EXPAND_ORIGIN,
+            animationSpec = tween(
+                durationMillis = 320,
+                easing = SctvMotion.EmphasizedDecelerate,
+            ),
+        ) + fadeIn(
+            animationSpec = tween(
+                durationMillis = 200,
+                easing = LinearOutSlowInEasing,
+            ),
+        ),
+        initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+        targetContentZIndex = targetState.entries.size.toFloat(),
+    )
 
 /**
- * Native Android detail push transition:
- * - `SearchKey` blooms smoothly in place out of the top search trigger pill (`TransformOrigin` at
- *   top-center) with Emphasized Decelerate and zero dialog flicker.
- * - `WatchKey` / `SettingsKey` enter as 100% opaque solid sheets from the full right edge, paired
- *   with GPU parallax + subtle scrim on the persistent tab shell underneath.
+ * Native Nav3 per-entry pop transition for `SearchKey`: collapses gently back into the top pill.
  */
-private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvForwardTransition(): ContentTransform {
-    val toEntry = targetState.entries.lastOrNull()
-    val targetZIndex = targetState.entries.size.toFloat() +
-        if (toEntry?.isSearchRoute() == false && initialState.entries.lastOrNull().isSearchRoute()) {
-            0.5f
-        } else {
-            0f
-        }
-
-    if (toEntry.isSearchRoute()) {
-        return ContentTransform(
-            targetContentEnter = scaleIn(
-                initialScale = 0.92f,
-                transformOrigin = SEARCH_EXPAND_ORIGIN,
-                animationSpec = tween(
-                    durationMillis = 320,
-                    easing = SctvMotion.EmphasizedDecelerate,
-                ),
-            ) + fadeIn(
-                animationSpec = tween(
-                    durationMillis = 200,
-                    easing = LinearOutSlowInEasing,
-                ),
+private fun AnimatedContentTransitionScope<Scene<*>>.sctvSearchPopTransition(): ContentTransform =
+    ContentTransform(
+        targetContentEnter = EnterTransition.None,
+        initialContentExit = scaleOut(
+            targetScale = 0.92f,
+            transformOrigin = SEARCH_EXPAND_ORIGIN,
+            animationSpec = tween(
+                durationMillis = 260,
+                easing = SctvMotion.EmphasizedDecelerate,
             ),
-            initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-            targetContentZIndex = targetZIndex,
-        )
-    }
+        ) + fadeOut(
+            animationSpec = tween(
+                durationMillis = 180,
+                easing = FastOutLinearInEasing,
+            ),
+        ),
+        targetContentZIndex = targetState.entries.size.toFloat(),
+    )
 
+/**
+ * Default solid-sheet right-to-left push transition for `WatchKey`, `HistoryKey`, and `SettingsKey`.
+ */
+private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlideForwardTransition(): ContentTransform {
     val slideSpec = tween<IntOffset>(
         durationMillis = 360,
         easing = SctvMotion.EmphasizedDecelerate,
     )
+    // Elevate zIndex slightly when replacing SearchKey with WatchKey so the incoming sheet draws on top.
+    val zIndex = targetState.entries.size.toFloat() + 0.5f
     return ContentTransform(
         targetContentEnter = slideInHorizontally(animationSpec = slideSpec) { fullWidth -> fullWidth },
         initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-        targetContentZIndex = targetZIndex,
+        targetContentZIndex = zIndex,
     )
 }
 
 /**
- * Native Android detail pop transition:
- * - `SearchKey` collapses gently back into the top search trigger pill.
- * - `WatchKey` / `SettingsKey` stay drawn ON TOP (`initial zIndex > target zIndex`) as opaque solid
- *   sheets gliding cleanly off the right edge while the underlying tab shell glides back from
- *   parallax and lifts its scrim.
+ * Default solid-sheet left-to-right pop transition keeping the exiting detail screen drawn above
+ * the persistent shell as it glides off screen.
  */
-private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(): ContentTransform {
-    if (initialState.entries.lastOrNull().isSearchRoute()) {
-        return ContentTransform(
-            targetContentEnter = EnterTransition.None,
-            initialContentExit = scaleOut(
-                targetScale = 0.92f,
-                transformOrigin = SEARCH_EXPAND_ORIGIN,
-                animationSpec = tween(
-                    durationMillis = 260,
-                    easing = SctvMotion.EmphasizedDecelerate,
-                ),
-            ) + fadeOut(
-                animationSpec = tween(
-                    durationMillis = 180,
-                    easing = FastOutLinearInEasing,
-                ),
-            ),
-            targetContentZIndex = targetState.entries.size.toFloat(),
-        )
-    }
-
+private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvSlidePopTransition(): ContentTransform {
     val slideSpec = tween<IntOffset>(
         durationMillis = 340,
         easing = SctvMotion.EmphasizedDecelerate,
@@ -661,9 +734,8 @@ private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPopTransition(
 }
 
 /**
- * Android 14–16 Predictive Back transition: keeps the exiting detail surface crisp and solid
- * during the drag preview (scaling toward `90%` and shifting gently off the gesture edge with the
- * SystemUI curve), fading out only past the commit threshold to reveal the persistent shell below.
+ * Android 14–16 Predictive Back transition scaling and shifting the exiting detail sheet cleanly
+ * with the SystemUI curve before fading out past commit threshold.
  */
 private fun AnimatedContentTransitionScope<Scene<SctvNavKey>>.sctvPredictivePopTransition(
     swipeEdge: Int,

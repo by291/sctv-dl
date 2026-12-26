@@ -63,10 +63,5 @@ gradlePlugin {
             id = libs.plugins.sctv.android.room.get().pluginId
             implementationClass = "com.sctv.dl.buildlogic.AndroidRoomConventionPlugin"
         }
-
-        register("androidFeature") {
-            id = libs.plugins.sctv.android.feature.get().pluginId
-            implementationClass = "com.sctv.dl.buildlogic.AndroidFeatureConventionPlugin"
-        }
     }
 }
