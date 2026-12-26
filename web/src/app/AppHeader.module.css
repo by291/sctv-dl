@@ -154,31 +154,22 @@
 }
 
 .drawerButton {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 38px;
+  width: 38px;
   height: 38px;
-  padding: 0;
   border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
   color: var(--text-secondary);
   background-color: transparent;
   border: 1px solid transparent;
   cursor: pointer;
   flex-shrink: 0;
-  white-space: nowrap;
   transition:
     background-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
-}
-
-/* Expand cleanly into a compact pill only when a count badge is present. */
-.drawerButtonWithBadge {
-  gap: 6px;
-  padding: 0 9px 0 10px;
 }
 
 .drawerButton:hover {
@@ -187,18 +178,32 @@
   border-color: var(--border-subtle);
 }
 
+/* Compact corner badge anchored to the top-right shoulder of the icon,
+ * with a subtle cutout ring that blends into the header or hover fill. */
 .countBadge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: var(--radius-pill);
-  font-size: 0.6875rem;
-  font-weight: var(--weight-semibold);
-  background-color: var(--accent-soft);
-  color: var(--accent);
+  font-size: 0.625rem;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--accent);
+  color: var(--text-on-accent);
+  box-shadow: 0 0 0 1.5px var(--bg-surface);
+  pointer-events: none;
+  transition: box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.drawerButton:hover .countBadge {
+  box-shadow: 0 0 0 1.5px var(--bg-surface-subtle);
 }
 
 .themeButton {
@@ -275,13 +280,13 @@
 
 @media (max-width: 520px) {
   .drawerButton {
-    min-width: 36px;
+    width: 36px;
     height: 36px;
   }
 
-  .drawerButtonWithBadge {
-    gap: var(--space-1);
-    padding: 0 var(--space-2);
+  .countBadge {
+    top: 1px;
+    right: 0;
   }
 
   .themeButton {

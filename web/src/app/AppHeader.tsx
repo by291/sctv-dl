@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import { Bookmark, History, Moon, Play, Search, Sun } from 'lucide-react';
 import { flushSync } from 'react-dom';
 
@@ -136,17 +135,14 @@ export function AppHeader({
         <div className={styles.actions}>
           <button
             type="button"
-            className={clsx(
-              styles.drawerButton,
-              savedCount > 0 && styles.drawerButtonWithBadge,
-            )}
+            className={styles.drawerButton}
             onClick={onOpenSaved}
             aria-label={
               savedCount > 0 ? `我的收藏（${savedCount} 条）` : '我的收藏'
             }
             title="我的收藏"
           >
-            <Bookmark size={17} aria-hidden="true" />
+            <Bookmark size={18} aria-hidden="true" />
             {savedCount > 0 && (
               <span className={styles.countBadge} aria-hidden="true">
                 {formatBadgeCount(savedCount)}
@@ -156,17 +152,14 @@ export function AppHeader({
 
           <button
             type="button"
-            className={clsx(
-              styles.drawerButton,
-              historyCount > 0 && styles.drawerButtonWithBadge,
-            )}
+            className={styles.drawerButton}
             onClick={onOpenHistory}
             aria-label={
               historyCount > 0 ? `观看历史（${historyCount} 条）` : '观看历史'
             }
             title="观看历史"
           >
-            <History size={17} aria-hidden="true" />
+            <History size={18} aria-hidden="true" />
             {historyCount > 0 && (
               <span className={styles.countBadge} aria-hidden="true">
                 {formatBadgeCount(historyCount)}
