@@ -14,7 +14,6 @@ class ProgrammeGrid extends StatelessWidget {
     required this.pinnedProgrammeIds,
     required this.onTapProgramme,
     required this.onTogglePin,
-    required this.onLongPressProgramme,
   });
 
   /// Programmes already sorted with pinned entries first.
@@ -28,9 +27,6 @@ class ProgrammeGrid extends StatelessWidget {
 
   /// Invoked when the user taps a card's discreet corner pin button.
   final ValueChanged<Programme> onTogglePin;
-
-  /// Invoked when the user long-presses a programme card to open actions.
-  final ValueChanged<Programme> onLongPressProgramme;
 
   /// Resolves responsive column count from logical screen [width].
   static int columnCountForWidth(double width) {
@@ -96,7 +92,6 @@ class ProgrammeGrid extends StatelessWidget {
                       posterHeight: posterHeight,
                       isPinned: isPinned,
                       onTap: () => onTapProgramme(programme),
-                      onLongPress: () => onLongPressProgramme(programme),
                       onTogglePin: () => onTogglePin(programme),
                     );
                   },
@@ -118,7 +113,6 @@ class _ProgrammeCard extends StatelessWidget {
     required this.posterHeight,
     required this.isPinned,
     required this.onTap,
-    required this.onLongPress,
     required this.onTogglePin,
   });
 
@@ -126,7 +120,6 @@ class _ProgrammeCard extends StatelessWidget {
   final double posterHeight;
   final bool isPinned;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
   final VoidCallback onTogglePin;
 
   @override
@@ -139,10 +132,6 @@ class _ProgrammeCard extends StatelessWidget {
     // the programme name, eliminating extra white card chrome.
     return AdaptivePressCard(
       onTap: onTap,
-      onLongPress: () {
-        HapticFeedback.selectionClick();
-        onLongPress();
-      },
       borderRadius: BorderRadius.circular(12),
       semanticLabel: isPinned ? '${programme.name}，已置顶' : programme.name,
       child: Column(

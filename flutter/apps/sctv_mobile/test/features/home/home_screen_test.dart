@@ -203,7 +203,7 @@ void main() {
     );
 
     testWidgets(
-      'sorts pinned programmes first in 节目广场 and toggles pin via button and long-press menu',
+      'sorts pinned programmes first in 节目广场, toggles pin via corner button, and ignores card long-press',
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
       (tester) async {
         _setViewport(tester, const Size(390, 844));
@@ -239,14 +239,19 @@ void main() {
         );
         expect(find.textContaining('已置顶'), findsOneWidget);
 
-        // Long-press pinned card 1003 -> adaptive CupertinoActionSheet -> 取消置顶.
-        await tester.longPress(
-          find.byKey(const ValueKey<String>('programme-card-1003')),
+        // Card itself exposes no long-press action menu (pinning lives on the corner button).
+        final card1003 = tester.widget<AdaptivePressCard>(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('programme-card-1003')),
+            matching: find.byType(AdaptivePressCard),
+          ),
         );
-        await tester.pumpAndSettle();
+        expect(card1003.onLongPress, isNull);
 
-        expect(find.byType(CupertinoActionSheet), findsOneWidget);
-        await tester.tap(find.text('取消置顶'));
+        // Unpin 1003 via its corner pin button.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('programme-pin-1003')),
+        );
         await tester.pumpAndSettle();
 
         expect(prefsRepo.current.pinnedProgrammeIds, equals(<String>['1001']));

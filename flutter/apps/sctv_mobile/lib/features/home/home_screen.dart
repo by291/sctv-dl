@@ -43,19 +43,6 @@ class HomeScreen extends ConsumerWidget {
       );
     }
 
-    Future<void> handleLongPressProgramme(Programme programme) async {
-      final isPinned = state.pinnedProgrammeIds.contains(programme.id);
-      final actionLabel = isPinned ? '取消置顶' : '置顶节目';
-      final shouldToggle = await _showPinActionMenu(
-        context,
-        programmeName: programme.name,
-        actionLabel: actionLabel,
-      );
-      if (shouldToggle && context.mounted) {
-        await handleTogglePin(programme);
-      }
-    }
-
     return Scaffold(
       body: Column(
         children: <Widget>[
@@ -90,7 +77,6 @@ class HomeScreen extends ConsumerWidget {
                   SctvRoutes.watch(programmeId: programme.id),
                 ),
                 onTogglePin: handleTogglePin,
-                onLongPressProgramme: handleLongPressProgramme,
               ),
             ),
           ),
@@ -109,7 +95,6 @@ class HomeScreen extends ConsumerWidget {
     required VoidCallback onTapSeeAllHistory,
     required ValueChanged<Programme> onTapProgramme,
     required ValueChanged<Programme> onTogglePin,
-    required ValueChanged<Programme> onLongPressProgramme,
   }) {
     final bottomClearance = MediaQuery.paddingOf(context).bottom + 24;
 
@@ -174,56 +159,11 @@ class HomeScreen extends ConsumerWidget {
         pinnedProgrammeIds: state.pinnedProgrammeIds,
         onTapProgramme: onTapProgramme,
         onTogglePin: onTogglePin,
-        onLongPressProgramme: onLongPressProgramme,
       ),
       // Keep the final poster row scrollable clear of iOS's frosted tab bar
       // (AdaptiveAppShell uses extendBody: true on iOS phones).
       SliverToBoxAdapter(child: SizedBox(height: bottomClearance)),
     ];
-  }
-
-  Future<bool> _showPinActionMenu(
-    BuildContext context, {
-    required String programmeName,
-    required String actionLabel,
-  }) async {
-    if (isCupertinoPlatform(context)) {
-      final result = await showCupertinoModalPopup<bool>(
-        context: context,
-        builder: (sheetContext) => CupertinoActionSheet(
-          title: Text(programmeName),
-          actions: <Widget>[
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.of(sheetContext).pop(true),
-              child: Text(actionLabel),
-            ),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(sheetContext).pop(false),
-            child: const Text('取消'),
-          ),
-        ),
-      );
-      return result ?? false;
-    }
-
-    final result = await showAdaptiveModalSheet<bool>(
-      context,
-      title: programmeName,
-      builder: (sheetContext) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          ListTile(
-            leading: const Icon(Icons.push_pin_outlined),
-            title: Text(actionLabel),
-            onTap: () => Navigator.of(sheetContext).pop(true),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-    return result ?? false;
   }
 }
 
