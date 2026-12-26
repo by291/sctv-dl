@@ -3,11 +3,13 @@ package com.sctv.dl.feature.search
 import app.cash.turbine.test
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import com.sctv.dl.core.model.BroadcastDate
 import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -65,6 +68,7 @@ class SearchViewModelTest {
             )
             val viewModel = SearchViewModel(
                 programmeRepository = FakeProgrammeRepository(programmes = programmes),
+                savedVideoRepository = FakeSavedVideoRepository(),
                 watchHistoryRepository = FakeWatchHistoryRepository(history),
                 preferencesRepository = FakePreferencesRepository(
                     initial = UserPreferences(pinnedProgrammeIds = listOf("p2")),
@@ -135,6 +139,7 @@ class SearchViewModelTest {
             )
             val viewModel = SearchViewModel(
                 programmeRepository = programmeRepo,
+                savedVideoRepository = FakeSavedVideoRepository(),
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
@@ -187,6 +192,7 @@ class SearchViewModelTest {
             )
             val viewModel = SearchViewModel(
                 programmeRepository = programmeRepo,
+                savedVideoRepository = FakeSavedVideoRepository(),
                 watchHistoryRepository = FakeWatchHistoryRepository(),
                 preferencesRepository = FakePreferencesRepository(),
                 referenceDateProvider = { fixedDate },
@@ -202,6 +208,45 @@ class SearchViewModelTest {
 
             assertEquals("", viewModel.uiState.value.query)
             assertEquals(baselineCalls, programmeRepo.getProgrammesCalls)
+        }
+
+    @Test
+    fun `surfaces saved videos in zero-query and keyword results reactively`() =
+        runTest(testDispatcher) {
+            val savedRepo = FakeSavedVideoRepository(
+                listOf(
+                    SavedVideoEntry(
+                        contentId = "s1",
+                        programmeId = "p2",
+                        programmeName = "今日视线",
+                        dateId = "d-s1",
+                        broadcastDate = "2026-12-25",
+                        title = "非遗手艺专题报道",
+                        coverUrl = null,
+                        savedAtMs = 500L,
+                    ),
+                ),
+            )
+            val viewModel = SearchViewModel(
+                programmeRepository = FakeProgrammeRepository(programmes = emptyList()),
+                savedVideoRepository = savedRepo,
+                watchHistoryRepository = FakeWatchHistoryRepository(),
+                preferencesRepository = FakePreferencesRepository(),
+                referenceDateProvider = { fixedDate },
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(QuickJumpGroupKind.SAVED),
+                viewModel.uiState.value.groups.map { it.kind },
+            )
+            assertEquals("已收藏", viewModel.uiState.value.groups.single().items.single().badge)
+
+            viewModel.onQueryChange("非遗")
+            assertEquals(
+                listOf("saved:s1"),
+                viewModel.uiState.value.groups.single().items.map { it.id },
+            )
         }
 
     private fun historyEntry(
@@ -257,6 +302,27 @@ class SearchViewModelTest {
 
         override fun clearMetadataCache() {
             _cachedSearchClips.value = emptyList()
+        }
+    }
+
+    private class FakeSavedVideoRepository(
+        entries: List<SavedVideoEntry> = emptyList(),
+    ) : SavedVideoRepository {
+
+        private val flow = MutableStateFlow(entries)
+        override fun observeSavedVideos(): Flow<List<SavedVideoEntry>> = flow
+        override fun observeIsSaved(contentId: String): Flow<Boolean> =
+            flow.map { list -> list.any { it.contentId == contentId } }
+
+        override suspend fun toggle(entry: SavedVideoEntry): Boolean = false
+        override suspend fun save(entry: SavedVideoEntry) {
+            flow.update { listOf(entry) + it }
+        }
+        override suspend fun remove(contentId: String) {
+            flow.update { list -> list.filterNot { it.contentId == contentId } }
+        }
+        override suspend fun clearAll() {
+            flow.value = emptyList()
         }
     }
 

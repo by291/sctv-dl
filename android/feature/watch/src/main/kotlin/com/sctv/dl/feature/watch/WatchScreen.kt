@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
@@ -75,10 +77,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -398,6 +403,7 @@ fun WatchScreen(
                     uiState = uiState,
                     renderPlayer = renderPlayer,
                     onDownloadCurrent = triggerDownloadCurrent,
+                    onToggleBookmarkCurrent = viewModel::toggleBookmarkCurrent,
                     onShareCurrent = shareCurrent,
                     onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
                     viewModel = viewModel,
@@ -407,6 +413,7 @@ fun WatchScreen(
                     uiState = uiState,
                     renderPlayer = renderPlayer,
                     onDownloadCurrent = triggerDownloadCurrent,
+                    onToggleBookmarkCurrent = viewModel::toggleBookmarkCurrent,
                     onShareCurrent = shareCurrent,
                     onSwitchToOnlineProgramme = onSwitchToOnlineProgramme,
                     viewModel = viewModel,
@@ -487,6 +494,7 @@ private fun CompactWatchContent(
     uiState: WatchUiState,
     renderPlayer: @Composable (Modifier) -> Unit,
     onDownloadCurrent: () -> Unit,
+    onToggleBookmarkCurrent: () -> Unit,
     onShareCurrent: () -> Unit,
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
     viewModel: WatchViewModel,
@@ -572,6 +580,7 @@ private fun CompactWatchContent(
                     OnlineEpisodeHeaderAndActions(
                         uiState = uiState,
                         onDownloadCurrent = onDownloadCurrent,
+                        onToggleBookmarkCurrent = onToggleBookmarkCurrent,
                         onShareCurrent = onShareCurrent,
                     )
                 }
@@ -612,6 +621,7 @@ private fun ExpandedWatchContent(
     uiState: WatchUiState,
     renderPlayer: @Composable (Modifier) -> Unit,
     onDownloadCurrent: () -> Unit,
+    onToggleBookmarkCurrent: () -> Unit,
     onShareCurrent: () -> Unit,
     onSwitchToOnlineProgramme: (programmeId: String, dateId: String?, videoId: String?) -> Unit,
     viewModel: WatchViewModel,
@@ -665,6 +675,7 @@ private fun ExpandedWatchContent(
                     OnlineEpisodeHeaderAndActions(
                         uiState = uiState,
                         onDownloadCurrent = onDownloadCurrent,
+                        onToggleBookmarkCurrent = onToggleBookmarkCurrent,
                         onShareCurrent = onShareCurrent,
                     )
                 }
@@ -739,8 +750,11 @@ private fun ExpandedWatchContent(
 private fun OnlineEpisodeHeaderAndActions(
     uiState: WatchUiState,
     onDownloadCurrent: () -> Unit,
+    onToggleBookmarkCurrent: () -> Unit,
     onShareCurrent: () -> Unit,
 ) {
+    val hapticFeedback = LocalHapticFeedback.current
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = uiState.activeTitle.ifBlank { "加载中..." },
@@ -775,15 +789,26 @@ private fun OnlineEpisodeHeaderAndActions(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Portrait/below-player bar intentionally holds ONLY Download and Share.
+        // Equal-width three-button action bar (`下载` / `收藏` / `分享`) ensures toggling
+        // `收藏` <-> `已收藏` never shifts neighboring buttons horizontally.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DownloadActionButton(
                 task = uiState.currentDownloadTask,
                 onClick = onDownloadCurrent,
+                modifier = Modifier.weight(1f),
+            )
+
+            BookmarkActionButton(
+                isSaved = uiState.isCurrentSaved,
+                enabled = uiState.canBookmarkCurrent,
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleBookmarkCurrent()
+                },
                 modifier = Modifier.weight(1f),
             )
 
@@ -794,7 +819,7 @@ private fun OnlineEpisodeHeaderAndActions(
                 modifier = Modifier.weight(1f),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -804,14 +829,68 @@ private fun OnlineEpisodeHeaderAndActions(
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "分享",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkActionButton(
+    isSaved: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (isSaved) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (isSaved) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = containerColor,
+        modifier = modifier.alpha(if (enabled) 1f else 0.52f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isSaved) {
+                    Icons.Rounded.Bookmark
+                } else {
+                    Icons.Rounded.BookmarkBorder
+                },
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = if (isSaved) "已收藏" else "收藏",
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -842,9 +921,9 @@ private fun DownloadActionButton(
             if (pct != null) "下载中 $pct%" else "下载中"
         }
 
-        DownloadStatus.QUEUED -> "等待下载"
+        DownloadStatus.QUEUED -> "等待中"
         DownloadStatus.PAUSED -> "已暂停"
-        else -> "下载视频"
+        else -> "下载"
     }
 
     Surface(
@@ -854,7 +933,7 @@ private fun DownloadActionButton(
         modifier = modifier,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

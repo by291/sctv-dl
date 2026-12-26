@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import com.sctv.dl.core.model.Programme
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.WatchHistoryEntry
 import com.sctv.dl.core.model.search.CachedSearchClip
 import com.sctv.dl.core.model.search.QuickJumpEngine
@@ -46,6 +48,7 @@ data class SearchUiState(
 @HiltViewModel
 class SearchViewModel internal constructor(
     private val programmeRepository: ProgrammeRepository,
+    private val savedVideoRepository: SavedVideoRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val preferencesRepository: PreferencesRepository,
     private val referenceDateProvider: () -> LocalDate,
@@ -54,10 +57,12 @@ class SearchViewModel internal constructor(
     @Inject
     constructor(
         programmeRepository: ProgrammeRepository,
+        savedVideoRepository: SavedVideoRepository,
         watchHistoryRepository: WatchHistoryRepository,
         preferencesRepository: PreferencesRepository,
     ) : this(
         programmeRepository = programmeRepository,
+        savedVideoRepository = savedVideoRepository,
         watchHistoryRepository = watchHistoryRepository,
         preferencesRepository = preferencesRepository,
         referenceDateProvider = { LocalDate.now() },
@@ -65,6 +70,7 @@ class SearchViewModel internal constructor(
 
     private var latestProgrammes: List<Programme> = emptyList()
     private var latestPinnedIds: List<String> = emptyList()
+    private var latestSavedVideos: List<SavedVideoEntry> = emptyList()
     private var latestHistory: List<WatchHistoryEntry> = emptyList()
     private var latestClips: List<CachedSearchClip> = programmeRepository.cachedSearchClips.value
     private var isLoadingProgrammes = false
@@ -101,6 +107,13 @@ class SearchViewModel internal constructor(
         viewModelScope.launch {
             preferencesRepository.preferences.collect { prefs ->
                 latestPinnedIds = prefs.pinnedProgrammeIds
+                recomputeCurrentQuery()
+            }
+        }
+
+        viewModelScope.launch {
+            savedVideoRepository.observeSavedVideos().collect { saved ->
+                latestSavedVideos = saved
                 recomputeCurrentQuery()
             }
         }
@@ -151,6 +164,7 @@ class SearchViewModel internal constructor(
             query = query,
             programmes = latestProgrammes,
             pinnedIds = latestPinnedIds,
+            savedVideos = latestSavedVideos,
             historyEntries = latestHistory,
             cachedClips = latestClips,
             referenceDate = referenceDate,

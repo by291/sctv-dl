@@ -419,7 +419,8 @@ private fun QuickJumpResultRow(
                 shape = CircleShape,
                 color = when {
                     isUnavailable -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    item.kind == QuickJumpGroupKind.PROGRAMME -> MaterialTheme.colorScheme.primaryContainer
+                    item.kind == QuickJumpGroupKind.PROGRAMME ||
+                        item.kind == QuickJumpGroupKind.SAVED -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surfaceContainerHigh
                 },
             ) {
@@ -431,7 +432,8 @@ private fun QuickJumpResultRow(
                     ),
                     color = when {
                         isUnavailable -> MaterialTheme.colorScheme.onSurfaceVariant
-                        item.kind == QuickJumpGroupKind.PROGRAMME -> MaterialTheme.colorScheme.onPrimaryContainer
+                        item.kind == QuickJumpGroupKind.PROGRAMME ||
+                            item.kind == QuickJumpGroupKind.SAVED -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

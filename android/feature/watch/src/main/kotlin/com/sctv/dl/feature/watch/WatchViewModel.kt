@@ -7,6 +7,7 @@ import com.sctv.dl.core.data.media.MediaSourceResolver
 import com.sctv.dl.core.data.repository.DownloadRepository
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import com.sctv.dl.core.download.SctvDownloadManager
 import com.sctv.dl.core.model.BroadcastDate
@@ -15,6 +16,7 @@ import com.sctv.dl.core.model.DownloadQuality
 import com.sctv.dl.core.model.DownloadStatus
 import com.sctv.dl.core.model.DownloadTask
 import com.sctv.dl.core.model.ProgrammeContent
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.player.ActivePlaybackState
 import com.sctv.dl.core.player.PlaybackCoordinator
 import com.sctv.dl.core.player.PlaybackQueueItem
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -157,6 +160,7 @@ data class WatchUiState(
     val offlineTasks: List<DownloadTask> = emptyList(),
     val activeOfflineTask: DownloadTask? = null,
     val downloadTasksByContentId: Map<String, DownloadTask> = emptyMap(),
+    val savedContentIds: Set<String> = emptySet(),
     val isBatchMode: Boolean = false,
     val selectedContentIds: Set<String> = emptySet(),
     val isCalendarOpen: Boolean = false,
@@ -186,14 +190,33 @@ data class WatchUiState(
             }
         }
 
+    /** Active online episode targeted by Download and Bookmark actions below the player. */
+    val activeOnlineContent: ProgrammeContent?
+        get() = if (isOfflineMode) {
+            null
+        } else {
+            scopedCurrentItem?.content ?: contents.firstOrNull { it.playable }
+        }
+
+    /** True when the active online clip is playable and its edition dateId has resolved. */
+    val canBookmarkCurrent: Boolean
+        get() = !isOfflineMode &&
+            !activeDateId.isNullOrBlank() &&
+            activeOnlineContent?.playable == true
+
+    /** True when [activeOnlineContent] is currently saved in the user's local bookmarks. */
+    val isCurrentSaved: Boolean
+        get() {
+            val contentId = activeOnlineContent?.id ?: return false
+            return contentId in savedContentIds
+        }
+
     /** Download task matching the active episode (or first playable clip before load completes). */
     val currentDownloadTask: DownloadTask?
         get() = if (isOfflineMode) {
             activeOfflineTask
         } else {
-            val activeContentId = scopedCurrentItem?.content?.id
-                ?: contents.firstOrNull { it.playable }?.id
-            activeContentId?.let { downloadTasksByContentId[it] }
+            activeOnlineContent?.id?.let { downloadTasksByContentId[it] }
         }
 
     /** Adjacent older broadcast date ID, or `null` when unavailable or at the archive start. */
@@ -260,6 +283,7 @@ private data class LocalWatchState(
 class WatchViewModel internal constructor(
     private val programmeRepository: ProgrammeRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
+    private val savedVideoRepository: SavedVideoRepository,
     private val preferencesRepository: PreferencesRepository,
     private val downloadRepository: DownloadRepository,
     private val mediaSourceResolver: MediaSourceResolver,
@@ -274,6 +298,7 @@ class WatchViewModel internal constructor(
     constructor(
         programmeRepository: ProgrammeRepository,
         watchHistoryRepository: WatchHistoryRepository,
+        savedVideoRepository: SavedVideoRepository,
         preferencesRepository: PreferencesRepository,
         downloadRepository: DownloadRepository,
         mediaSourceResolver: MediaSourceResolver,
@@ -282,6 +307,7 @@ class WatchViewModel internal constructor(
     ) : this(
         programmeRepository = programmeRepository,
         watchHistoryRepository = watchHistoryRepository,
+        savedVideoRepository = savedVideoRepository,
         preferencesRepository = preferencesRepository,
         downloadRepository = downloadRepository,
         mediaSourceResolver = mediaSourceResolver,
@@ -294,7 +320,7 @@ class WatchViewModel internal constructor(
     private val localState = MutableStateFlow(LocalWatchState())
     private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
 
-    /** One-shot buffered notifications for date snaps, downloads, and offline notices. */
+    /** One-shot buffered notifications for date snaps, bookmarks, downloads, and offline notices. */
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val downloadTasksFlow: StateFlow<List<DownloadTask>> = downloadRepository
@@ -313,6 +339,15 @@ class WatchViewModel internal constructor(
             initialValue = emptyList(),
         )
 
+    private val savedContentIdsFlow: StateFlow<Set<String>> = savedVideoRepository
+        .observeSavedVideos()
+        .map { entries -> entries.mapTo(HashSet(entries.size)) { it.contentId } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptySet(),
+        )
+
     private var boundArgs: WatchRouteArgs? = null
     private var loadJob: Job? = null
     private var contentsJob: Job? = null
@@ -324,7 +359,8 @@ class WatchViewModel internal constructor(
         playbackController.playbackState,
         downloadTasksFlow,
         completedDownloadsFlow,
-    ) { local, playback, allTasks, completedDownloads ->
+        savedContentIdsFlow,
+    ) { local, playback, allTasks, completedDownloads, savedIds ->
         val tasksById = allTasks.associateBy { it.contentId }
         val completedTasks = if (local.isOfflineMode) completedDownloads else emptyList()
 
@@ -362,6 +398,7 @@ class WatchViewModel internal constructor(
             offlineTasks = completedTasks,
             activeOfflineTask = activeOfflineTask,
             downloadTasksByContentId = tasksById,
+            savedContentIds = savedIds,
             isBatchMode = local.isBatchMode,
             selectedContentIds = local.selectedContentIds,
             isCalendarOpen = local.isCalendarOpen,
@@ -374,6 +411,35 @@ class WatchViewModel internal constructor(
         started = SharingStarted.Eagerly,
         initialValue = WatchUiState(),
     )
+
+    /**
+     * Toggles local bookmark state for the currently active playable online video and emits a
+     * concise confirmation message.
+     */
+    fun toggleBookmarkCurrent() {
+        val snapshot = uiState.value
+        val content = snapshot.activeOnlineContent ?: return
+        val dateId = snapshot.activeDateId?.takeIf { it.isNotBlank() } ?: return
+        if (snapshot.isOfflineMode || !content.playable) {
+            return
+        }
+
+        viewModelScope.launch {
+            val nowSaved = savedVideoRepository.toggle(
+                SavedVideoEntry(
+                    contentId = content.id,
+                    programmeId = snapshot.programmeId,
+                    programmeName = snapshot.programmeName,
+                    dateId = dateId,
+                    broadcastDate = snapshot.activeCalendarDate,
+                    title = content.title,
+                    coverUrl = content.coverUrl,
+                    savedAtMs = System.currentTimeMillis(),
+                ),
+            )
+            _snackbarMessages.trySend(if (nowSaved) "已收藏视频" else "已取消收藏")
+        }
+    }
 
     /**
      * Binds Navigation 3 route [args] idempotently so configuration changes such as rotation never

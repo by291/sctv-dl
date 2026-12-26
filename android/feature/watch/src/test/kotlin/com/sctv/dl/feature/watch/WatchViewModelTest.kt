@@ -6,6 +6,7 @@ import com.sctv.dl.core.data.media.ResolvedPlaybackSource
 import com.sctv.dl.core.data.repository.DownloadRepository
 import com.sctv.dl.core.data.repository.PreferencesRepository
 import com.sctv.dl.core.data.repository.ProgrammeRepository
+import com.sctv.dl.core.data.repository.SavedVideoRepository
 import com.sctv.dl.core.data.repository.WatchHistoryRepository
 import com.sctv.dl.core.download.SctvDownloadManager
 import com.sctv.dl.core.model.BroadcastDate
@@ -16,6 +17,7 @@ import com.sctv.dl.core.model.Programme
 import com.sctv.dl.core.model.ProgrammeContent
 import com.sctv.dl.core.model.ProgrammeFailure
 import com.sctv.dl.core.model.ProgrammeFailureKind
+import com.sctv.dl.core.model.SavedVideoEntry
 import com.sctv.dl.core.model.ThemeMode
 import com.sctv.dl.core.model.UserPreferences
 import com.sctv.dl.core.model.WatchHistoryEntry
@@ -751,9 +753,72 @@ class WatchViewModelTest {
             assertNull(viewModel.uiState.value.scopedCurrentItem)
         }
 
+    @Test
+    fun `toggleBookmarkCurrent toggles saved state with snackbar feedback and blocks unplayable clips`() =
+        runTest(testDispatcher) {
+            val programmeRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p1", "四川新闻联播", null)),
+                datesByProgramme = mapOf("p1" to listOf(BroadcastDate("d1", "2026-12-26"))),
+                contentsByKey = mapOf(
+                    ("p1" to "d1") to listOf(
+                        clip("c1", "可收藏视频", playable = true),
+                        clip("c-dead", "失效视频", playable = false),
+                    ),
+                ),
+            )
+            val savedRepo = FakeSavedVideoRepository()
+            val playback = FakeWatchPlaybackController()
+            val viewModel = createViewModel(
+                programmeRepository = programmeRepo,
+                savedVideoRepository = savedRepo,
+                playbackController = playback,
+            )
+
+            viewModel.bindArgs(WatchRouteArgs(programmeId = "p1", dateId = "d1", videoId = "c1"))
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.canBookmarkCurrent)
+            assertFalse(viewModel.uiState.value.isCurrentSaved)
+
+            viewModel.snackbarMessages.test {
+                viewModel.toggleBookmarkCurrent()
+                advanceUntilIdle()
+
+                assertEquals("已收藏视频", awaitItem())
+                assertTrue(viewModel.uiState.value.isCurrentSaved)
+
+                viewModel.toggleBookmarkCurrent()
+                advanceUntilIdle()
+
+                assertEquals("已取消收藏", awaitItem())
+                assertFalse(viewModel.uiState.value.isCurrentSaved)
+            }
+
+            // Unplayable edition disables bookmarking cleanly.
+            val unplayableRepo = FakeProgrammeRepository(
+                programmes = listOf(Programme("p2", "老节目", null)),
+                datesByProgramme = mapOf("p2" to listOf(BroadcastDate("d2", "2018-01-01"))),
+                contentsByKey = mapOf(
+                    ("p2" to "d2") to listOf(clip("dead-only", "失效片段", playable = false)),
+                ),
+            )
+            val unplayableVm = createViewModel(
+                programmeRepository = unplayableRepo,
+                savedVideoRepository = savedRepo,
+            )
+            unplayableVm.bindArgs(WatchRouteArgs(programmeId = "p2", dateId = "d2"))
+            advanceUntilIdle()
+
+            assertFalse(unplayableVm.uiState.value.canBookmarkCurrent)
+            unplayableVm.toggleBookmarkCurrent()
+            advanceUntilIdle()
+            assertFalse(unplayableVm.uiState.value.isCurrentSaved)
+        }
+
     private fun createViewModel(
         programmeRepository: ProgrammeRepository = FakeProgrammeRepository(),
         watchHistoryRepository: WatchHistoryRepository = FakeWatchHistoryRepository(),
+        savedVideoRepository: SavedVideoRepository = FakeSavedVideoRepository(),
         preferencesRepository: PreferencesRepository = FakePreferencesRepository(),
         downloadRepository: DownloadRepository = FakeDownloadRepository(),
         mediaSourceResolver: MediaSourceResolver = FakeMediaSourceResolver(downloadRepository),
@@ -762,6 +827,7 @@ class WatchViewModelTest {
     ): WatchViewModel = WatchViewModel(
         programmeRepository = programmeRepository,
         watchHistoryRepository = watchHistoryRepository,
+        savedVideoRepository = savedVideoRepository,
         preferencesRepository = preferencesRepository,
         downloadRepository = downloadRepository,
         mediaSourceResolver = mediaSourceResolver,
@@ -860,6 +926,39 @@ class WatchViewModelTest {
 
         override fun clearMetadataCache() {
             _cachedSearchClips.value = emptyList()
+        }
+    }
+
+    private class FakeSavedVideoRepository : SavedVideoRepository {
+        private val entries = MutableStateFlow<List<SavedVideoEntry>>(emptyList())
+
+        override fun observeSavedVideos(): Flow<List<SavedVideoEntry>> = entries
+
+        override fun observeIsSaved(contentId: String): Flow<Boolean> =
+            entries.map { list -> list.any { it.contentId == contentId } }
+
+        override suspend fun toggle(entry: SavedVideoEntry): Boolean {
+            val exists = entries.value.any { it.contentId == entry.contentId }
+            if (exists) {
+                remove(entry.contentId)
+                return false
+            }
+            save(entry)
+            return true
+        }
+
+        override suspend fun save(entry: SavedVideoEntry) {
+            entries.update { current ->
+                listOf(entry) + current.filterNot { it.contentId == entry.contentId }
+            }
+        }
+
+        override suspend fun remove(contentId: String) {
+            entries.update { current -> current.filterNot { it.contentId == contentId } }
+        }
+
+        override suspend fun clearAll() {
+            entries.value = emptyList()
         }
     }
 
