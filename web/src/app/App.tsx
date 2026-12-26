@@ -2,13 +2,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense, lazy, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 
-import { HomePage } from '@/features/home/HomePage';
 import { WatchPageSkeleton } from '@/features/watch/WatchPageSkeleton';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { RootLayout } from './RootLayout';
 import { HOME_PATH, WATCH_ROUTE_PATTERN } from './routes';
 
-// Split WatchPage (which pulls in `artplayer`) out of the initial Home bundle.
+// Split HomePage (which pulls in `embla-carousel` and `@formkit/auto-animate`)
+// so direct visits to `/programmes/:programmeId` do not download Home-only UI.
+const LazyHomePage = lazy(() =>
+  import('@/features/home/HomePage').then((module) => ({
+    default: module.HomePage,
+  })),
+);
+
+// Split WatchPage (which pulls in `artplayer` and the date-picker calendar)
+// out of the initial Home bundle.
 const LazyWatchPage = lazy(() =>
   import('@/features/watch/WatchPage').then((module) => ({
     default: module.WatchPage,
@@ -24,7 +32,14 @@ export function AppShell() {
     <ErrorBoundary>
       <Routes>
         <Route element={<RootLayout />}>
-          <Route path={HOME_PATH} element={<HomePage />} />
+          <Route
+            path={HOME_PATH}
+            element={
+              <Suspense fallback={null}>
+                <LazyHomePage />
+              </Suspense>
+            }
+          />
           <Route
             path={WATCH_ROUTE_PATTERN}
             element={

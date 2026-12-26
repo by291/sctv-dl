@@ -33,5 +33,32 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // Split stable, always-loaded framework dependencies into dedicated
+        // long-cache vendor chunks while leaving lazy-loaded UI primitives
+        // (Ark UI Dialog/Combobox/DatePicker, ArtPlayer, pinyin-pro, Embla)
+        // inside their respective async chunks.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-query',
+              test: /node_modules[\\/]@tanstack[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-zod',
+              test: /node_modules[\\/]zod[\\/]/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
   },
 });

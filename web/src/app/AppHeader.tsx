@@ -12,6 +12,10 @@ import { HOME_PATH } from './routes';
 export interface AppHeaderProps {
   /** Optional prefetch callback fired on hover or focus of the Quick Jump trigger. */
   onPrefetchSearch?: (() => void) | undefined;
+  /** Optional prefetch callback fired on hover or focus of the Saved Videos button. */
+  onPrefetchSaved?: (() => void) | undefined;
+  /** Optional prefetch callback fired on hover or focus of the Watch History button. */
+  onPrefetchHistory?: (() => void) | undefined;
 }
 
 function getSearchShortcutLabel(): string {
@@ -34,7 +38,11 @@ const THEME_META: Record<ThemePreference, { label: string; nextHint: string }> =
  * Jump trigger pill (`⌘K` / `/`), Saved Videos & Watch History drawer triggers,
  * and 3-state (`system` -> `light` -> `dark`) theme cycler.
  */
-export function AppHeader({ onPrefetchSearch }: AppHeaderProps) {
+export function AppHeader({
+  onPrefetchSearch,
+  onPrefetchSaved,
+  onPrefetchHistory,
+}: AppHeaderProps) {
   const theme = usePreferencesStore((state) => state.theme);
   const openOverlay = useOverlayStore((state) => state.open);
 
@@ -81,6 +89,8 @@ export function AppHeader({ onPrefetchSearch }: AppHeaderProps) {
             aria-label="我的收藏"
             title="我的收藏"
             onClick={() => openOverlay('saved')}
+            onMouseEnter={onPrefetchSaved}
+            onFocus={onPrefetchSaved}
           >
             <Bookmark size={18} aria-hidden="true" />
           </IconButton>
@@ -90,6 +100,8 @@ export function AppHeader({ onPrefetchSearch }: AppHeaderProps) {
             aria-label="观看历史"
             title="观看历史"
             onClick={() => openOverlay('history')}
+            onMouseEnter={onPrefetchHistory}
+            onFocus={onPrefetchHistory}
           >
             <History size={18} aria-hidden="true" />
           </IconButton>

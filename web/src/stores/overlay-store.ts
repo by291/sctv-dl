@@ -12,19 +12,32 @@ export interface OverlayState {
   activeOverlay: ActiveOverlay;
   /** Tracks whether `QuickJumpDialog` has been opened at least once for lazy mounting. */
   searchMounted: boolean;
+  /** Tracks whether `SavedVideosDrawer` has been opened at least once for lazy mounting. */
+  savedMounted: boolean;
+  /** Tracks whether `WatchHistoryDrawer` has been opened at least once for lazy mounting. */
+  historyMounted: boolean;
   open: (overlay: Exclude<ActiveOverlay, null>) => void;
   close: () => void;
   toggle: (overlay: Exclude<ActiveOverlay, null>) => void;
+  reset: () => void;
 }
 
-export const useOverlayStore = create<OverlayState>()((set, get) => ({
-  activeOverlay: null,
+const INITIAL_OVERLAY_STATE = {
+  activeOverlay: null as ActiveOverlay,
   searchMounted: false,
+  savedMounted: false,
+  historyMounted: false,
+};
+
+export const useOverlayStore = create<OverlayState>()((set, get) => ({
+  ...INITIAL_OVERLAY_STATE,
 
   open: (overlay) => {
     set((state) => ({
       activeOverlay: overlay,
       searchMounted: state.searchMounted || overlay === 'search',
+      savedMounted: state.savedMounted || overlay === 'saved',
+      historyMounted: state.historyMounted || overlay === 'history',
     }));
   },
 
@@ -38,6 +51,12 @@ export const useOverlayStore = create<OverlayState>()((set, get) => ({
     set((state) => ({
       activeOverlay: isCurrentlyOpen ? null : overlay,
       searchMounted: state.searchMounted || overlay === 'search',
+      savedMounted: state.savedMounted || overlay === 'saved',
+      historyMounted: state.historyMounted || overlay === 'history',
     }));
+  },
+
+  reset: () => {
+    set({ ...INITIAL_OVERLAY_STATE });
   },
 }));

@@ -150,7 +150,7 @@ describe('HomePage & parallel spotlight', () => {
     renderWithProviders(<AppShell />, { route: '/' });
 
     await waitFor(() => {
-      expect(screen.getByText('四川新闻联播')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '四川新闻联播' })).toBeInTheDocument();
       expect(screen.getByText('2026年12月26日 四川新闻联播 完整版')).toBeInTheDocument();
     });
 

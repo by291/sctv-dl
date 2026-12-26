@@ -49,7 +49,7 @@ beforeEach(() => {
   useFavoritesStore.getState().reset();
   useBookmarksStore.getState().clear();
   useHistoryStore.getState().clear();
-  useOverlayStore.setState({ activeOverlay: null, searchMounted: false });
+  useOverlayStore.getState().reset();
 });
 
 describe('usePreferencesStore', () => {

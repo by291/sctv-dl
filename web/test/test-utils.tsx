@@ -21,7 +21,7 @@ export function resetAllStores(): void {
   useFavoritesStore.getState().reset();
   useBookmarksStore.getState().clear();
   useHistoryStore.getState().clear();
-  useOverlayStore.setState({ activeOverlay: null, searchMounted: false });
+  useOverlayStore.getState().reset();
   useWatchContextStore.setState({ context: null, playerHandle: null });
 }
 

@@ -4,8 +4,6 @@ import { Outlet, useLocation, useMatch } from 'react-router';
 
 import { programmeApi } from '@/api/client';
 import { programmeKeys } from '@/api/queries';
-import { SavedVideosDrawer } from '@/features/library/SavedVideosDrawer';
-import { WatchHistoryDrawer } from '@/features/library/WatchHistoryDrawer';
 import { useShortcuts } from '@/lib/shortcuts';
 import { initThemeSync } from '@/lib/theme';
 import { useOverlayStore } from '@/stores/overlay-store';
@@ -18,13 +16,27 @@ import { WATCH_ROUTE_PATTERN } from './routes';
 const DEFAULT_SEEK_STEP_SECONDS = 10;
 const DEFAULT_VOLUME_STEP = 0.1;
 
-// Split QuickJumpDialog (which pulls in `pinyin-pro`) out of the initial Home
-// bundle and warm it up once idle or on hover/focus so `⌘K` opens instantly.
+// Split overlays (which pull in Ark UI `Dialog`, `Combobox`, `focus-trap`, and
+// `pinyin-pro`) out of the initial shell bundle and prefetch on hover/focus.
 const loadQuickJumpDialog = () => import('@/features/search/QuickJumpDialog');
+const loadSavedVideosDrawer = () => import('@/features/library/SavedVideosDrawer');
+const loadWatchHistoryDrawer = () => import('@/features/library/WatchHistoryDrawer');
 
 const LazyQuickJumpDialog = lazy(() =>
   loadQuickJumpDialog().then((module) => ({
     default: module.QuickJumpDialog,
+  })),
+);
+
+const LazySavedVideosDrawer = lazy(() =>
+  loadSavedVideosDrawer().then((module) => ({
+    default: module.SavedVideosDrawer,
+  })),
+);
+
+const LazyWatchHistoryDrawer = lazy(() =>
+  loadWatchHistoryDrawer().then((module) => ({
+    default: module.WatchHistoryDrawer,
   })),
 );
 
@@ -44,6 +56,8 @@ export function RootLayout() {
 
   const activeOverlay = useOverlayStore((state) => state.activeOverlay);
   const searchMounted = useOverlayStore((state) => state.searchMounted);
+  const savedMounted = useOverlayStore((state) => state.savedMounted);
+  const historyMounted = useOverlayStore((state) => state.historyMounted);
   const openOverlay = useOverlayStore((state) => state.open);
   const toggleOverlay = useOverlayStore((state) => state.toggle);
 
@@ -87,6 +101,14 @@ export function RootLayout() {
 
   const prefetchQuickJump = useCallback(() => {
     void loadQuickJumpDialog();
+  }, []);
+
+  const prefetchSavedDrawer = useCallback(() => {
+    void loadSavedVideosDrawer();
+  }, []);
+
+  const prefetchHistoryDrawer = useCallback(() => {
+    void loadWatchHistoryDrawer();
   }, []);
 
   const isOverlayOpen = activeOverlay !== null;
@@ -215,7 +237,11 @@ export function RootLayout() {
 
   return (
     <>
-      <AppHeader onPrefetchSearch={prefetchQuickJump} />
+      <AppHeader
+        onPrefetchSearch={prefetchQuickJump}
+        onPrefetchSaved={prefetchSavedDrawer}
+        onPrefetchHistory={prefetchHistoryDrawer}
+      />
 
       <Outlet />
 
@@ -225,8 +251,18 @@ export function RootLayout() {
         </Suspense>
       )}
 
-      <SavedVideosDrawer />
-      <WatchHistoryDrawer />
+      {savedMounted && (
+        <Suspense fallback={null}>
+          <LazySavedVideosDrawer />
+        </Suspense>
+      )}
+
+      {historyMounted && (
+        <Suspense fallback={null}>
+          <LazyWatchHistoryDrawer />
+        </Suspense>
+      )}
+
       <AppToaster />
     </>
   );
