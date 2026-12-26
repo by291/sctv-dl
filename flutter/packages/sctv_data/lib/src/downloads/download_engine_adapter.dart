@@ -573,18 +573,11 @@ class BackgroundDownloaderAdapter implements DownloadEngineAdapter {
         return;
       }
 
-      // Remove MediaStore index entry on Android so Gallery does not keep a ghost item.
-      if (_platform == TargetPlatform.android && _downloader != null) {
-        final sharedUri = await _downloader!.uri.pathInSharedStorage(
-          Uri.file(filePath),
-          SharedStorage.video,
-          directory: exportDirectory,
-        );
-        if (sharedUri != null) {
-          await _downloader!.uri.deleteFile(sharedUri);
-        }
-      }
-
+      // Delete only the exact filesystem path returned by moveToSharedStorage
+      // (or iOS Documents/SCTV export). Avoid background_downloader's
+      // pathInSharedStorage lookup on Android because it queries MediaStore by
+      // DISPLAY_NAME alone without filtering RELATIVE_PATH, which could match
+      // an unrelated video with the same filename in DCIM/ or Download/.
       await _deleteFileQuietly(filePath);
     } catch (_) {
       // Deleting an already-removed file must degrade gracefully without throwing.

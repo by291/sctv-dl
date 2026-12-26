@@ -9,8 +9,14 @@ import 'package:sctv_data/sctv_data.dart';
 import 'package:sctv_domain/sctv_domain.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Extracts logical `contentId` from an engine attempt token (`contentId#seq`).
+String _contentIdOf(String engineTaskId) {
+  final idx = engineTaskId.lastIndexOf('#');
+  return idx == -1 ? engineTaskId : engineTaskId.substring(0, idx);
+}
+
 /// Deterministic in-memory [DownloadEngineAdapter] for unit testing queue,
-/// header injection, throttling, export, and external-deletion resilience.
+/// header injection, throttling, export, race safety, and deletion resilience.
 final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   final StreamController<DownloadEngineStatusEvent> _statusController =
       StreamController<DownloadEngineStatusEvent>.broadcast();
@@ -23,6 +29,7 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   final List<String> canceledIds = <String>[];
   final List<String> deletedPaths = <String>[];
   final Map<String, DownloadEngineTask> tasksById = <String, DownloadEngineTask>{};
+  final Map<String, String> latestTaskIdByContentId = <String, String>{};
   final Set<String> existingPaths = <String>{};
 
   bool initialized = false;
@@ -31,6 +38,13 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   bool throwOnFileExists = false;
   bool throwOnExport = false;
   bool resumeShouldFail = false;
+
+  Future<void> Function()? onInitialize;
+  Completer<ExportedFileResult>? pendingExportCompleter;
+  Completer<void>? exportStartedCompleter;
+
+  String latestTaskIdFor(String contentId) =>
+      latestTaskIdByContentId[contentId] ?? contentId;
 
   @override
   Stream<DownloadEngineStatusEvent> get statusEvents => _statusController.stream;
@@ -41,6 +55,9 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
 
   @override
   Future<void> initialize() async {
+    if (onInitialize != null) {
+      await onInitialize!();
+    }
     initialized = true;
   }
 
@@ -48,6 +65,7 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
   Future<bool> enqueue(DownloadEngineTask task) async {
     enqueuedTasks.add(task);
     tasksById[task.taskId] = task;
+    latestTaskIdByContentId[_contentIdOf(task.taskId)] = task.taskId;
     return true;
   }
 
@@ -74,6 +92,14 @@ final class _FakeDownloadEngineAdapter implements DownloadEngineAdapter {
     required DownloadEngineTask task,
     String? stagingFilePath,
   }) async {
+    if (exportStartedCompleter != null && !exportStartedCompleter!.isCompleted) {
+      exportStartedCompleter!.complete();
+    }
+    if (pendingExportCompleter != null) {
+      final result = await pendingExportCompleter!.future;
+      existingPaths.add(result.sharedStoragePath);
+      return result;
+    }
     if (throwOnExport) {
       throw const StorageFailure(message: '导出失败：存储空间不足');
     }
@@ -286,6 +312,287 @@ void main() {
     });
   });
 
+  group('Initialization recovery and concurrency safety', () {
+    test('processes engine events emitted during initialize() without dropping them', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter();
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      const persisted = DownloadTaskRecord(
+        contentId: 'bg-done',
+        programmeId: '1916834567890123456',
+        programmeName: '四川新闻联播',
+        dateId: '1916834567890123999',
+        broadcastDate: '2026-12-25',
+        title: '后台完成视频',
+        coverUrl: null,
+        sourceUrl: 'https://fscgc.scgchc.com/sctv/bg.mp4',
+        qualityLabel: '原画',
+        sanitizedFilename: '2026-12-25_后台完成视频.mp4',
+        status: DownloadStatus.downloading,
+      );
+      await database.downloadTaskDao.upsert(persisted.toCompanion());
+
+      // Simulate BackgroundDownloaderAdapter replaying a completion during startup.
+      fakeEngine.onInitialize = () async {
+        fakeEngine.emitStatus(
+          const DownloadEngineStatusEvent(
+            taskId: 'bg-done#3',
+            status: DownloadEngineTaskStatus.completed,
+          ),
+        );
+      };
+
+      await repository.initialize();
+      await pumpEventQueue();
+
+      final row = await database.downloadTaskDao.getByContentId('bg-done');
+      expect(row?.status, DownloadStatus.completed.name);
+      expect(
+        row?.sharedStoragePath,
+        '/storage/emulated/0/Movies/SCTV/2026-12-25_后台完成视频.mp4',
+      );
+    });
+
+    test('cleans up subscriptions if engine.initialize() throws and succeeds on retry', () async {
+      await repository.dispose();
+      preferencesRepository.dispose();
+      await database.close();
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      database = SctvDatabase(NativeDatabase.memory());
+      preferencesRepository = PreferencesRepository(prefs);
+      fakeEngine = _FakeDownloadEngineAdapter();
+      manager = SctvDownloadManager(
+        database: database,
+        preferencesRepository: preferencesRepository,
+        engine: fakeEngine,
+      );
+      repository = DownloadRepository(
+        manager: manager,
+        database: database,
+      );
+
+      var failOnce = true;
+      fakeEngine.onInitialize = () async {
+        if (failOnce) {
+          failOnce = false;
+          throw const StorageFailure(message: 'init failed');
+        }
+      };
+
+      await expectLater(
+        repository.initialize(),
+        throwsA(isA<StorageFailure>()),
+      );
+
+      await repository.initialize();
+      await repository.enqueue(_buildRequest(contentId: 'after-init-retry'));
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('after-init-retry'),
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('after-init-retry'))?.status,
+        DownloadStatus.completed.name,
+      );
+    });
+
+    test('ignores late canceled and progress events from a superseded attempt after retry', () async {
+      await repository.enqueue(_buildRequest(contentId: 'retry-race'));
+      final firstAttemptId = fakeEngine.latestTaskIdFor('retry-race');
+
+      await repository.retry('retry-race');
+      final secondAttemptId = fakeEngine.latestTaskIdFor('retry-race');
+      expect(secondAttemptId, isNot(firstAttemptId));
+
+      fakeEngine.emitProgress(
+        DownloadEngineProgressEvent(
+          taskId: secondAttemptId,
+          progress: 0.4,
+          totalBytes: 1000,
+          downloadedBytes: 400,
+          speedBytesPerSec: 100000,
+        ),
+      );
+      await pumpEventQueue();
+
+      // Deliver delayed canceled + stale progress events belonging to attempt #1.
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: firstAttemptId,
+          status: DownloadEngineTaskStatus.canceled,
+        ),
+      );
+      fakeEngine.emitProgress(
+        DownloadEngineProgressEvent(
+          taskId: firstAttemptId,
+          progress: 0.1,
+          totalBytes: 1000,
+          downloadedBytes: 100,
+          speedBytesPerSec: 5000,
+        ),
+      );
+      await pumpEventQueue();
+
+      final row = await database.downloadTaskDao.getByContentId('retry-race');
+      expect(row?.status, DownloadStatus.downloading.name);
+      expect(row?.downloadedBytes, 400);
+
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: secondAttemptId,
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('retry-race'))?.status,
+        DownloadStatus.completed.name,
+      );
+    });
+
+    test('ignores late canceled event from superseded attempt even while retry is still queued', () async {
+      await repository.enqueueBatch(<DownloadRequest>[
+        _buildRequest(contentId: 'q1'),
+        _buildRequest(contentId: 'q2'),
+        _buildRequest(contentId: 'q3'),
+      ]);
+      final oldQ1TaskId = fakeEngine.latestTaskIdFor('q1');
+
+      await repository.retry('q1');
+      await pumpEventQueue();
+
+      // q3 promoted into q1's slot; q1 sits in queued waiting for a slot.
+      expect(
+        (await database.downloadTaskDao.getByContentId('q1'))?.status,
+        DownloadStatus.queued.name,
+      );
+      expect(
+        (await database.downloadTaskDao.getByContentId('q3'))?.status,
+        DownloadStatus.downloading.name,
+      );
+
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: oldQ1TaskId,
+          status: DownloadEngineTaskStatus.canceled,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('q1'))?.status,
+        DownloadStatus.queued.name,
+      );
+    });
+
+    test('allows pause, cancel, and delete to proceed while a slow export runs outside the lock', () async {
+      fakeEngine.pendingExportCompleter = Completer<ExportedFileResult>();
+      fakeEngine.exportStartedCompleter = Completer<void>();
+
+      await repository.enqueueBatch(<DownloadRequest>[
+        _buildRequest(contentId: 'export-slow', title: '大文件导出'),
+        _buildRequest(contentId: 'other-active', title: '另一任务'),
+      ]);
+
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('export-slow'),
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await fakeEngine.exportStartedCompleter!.future;
+
+      // Both commands must finish immediately without waiting on pendingExportCompleter.
+      await repository.pause('other-active').timeout(
+            const Duration(milliseconds: 500),
+          );
+      await repository.cancel('export-slow').timeout(
+            const Duration(milliseconds: 500),
+          );
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('other-active'))?.status,
+        DownloadStatus.paused.name,
+      );
+      expect(
+        (await database.downloadTaskDao.getByContentId('export-slow'))?.status,
+        DownloadStatus.canceled.name,
+      );
+
+      // Completing the in-flight export must clean up the exported file and keep canceled state.
+      const leakedPath = '/storage/emulated/0/Movies/SCTV/2026-12-25_大文件导出.mp4';
+      fakeEngine.pendingExportCompleter!.complete(
+        const ExportedFileResult(
+          localFilePath: leakedPath,
+          sharedStoragePath: leakedPath,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        (await database.downloadTaskDao.getByContentId('export-slow'))?.status,
+        DownloadStatus.canceled.name,
+      );
+      expect(fakeEngine.deletedPaths, contains(leakedPath));
+    });
+
+    test('cleans up exported file and keeps row deleted when delete runs mid-export', () async {
+      fakeEngine.pendingExportCompleter = Completer<ExportedFileResult>();
+      fakeEngine.exportStartedCompleter = Completer<void>();
+
+      await repository.enqueue(
+        _buildRequest(contentId: 'export-del', title: '删除中导出'),
+      );
+      fakeEngine.emitStatus(
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('export-del'),
+          status: DownloadEngineTaskStatus.completed,
+        ),
+      );
+      await fakeEngine.exportStartedCompleter!.future;
+
+      await repository.delete('export-del', deleteLocalFile: true).timeout(
+            const Duration(milliseconds: 500),
+          );
+      expect(await database.downloadTaskDao.getByContentId('export-del'), isNull);
+
+      const leakedPath = '/storage/emulated/0/Movies/SCTV/2026-12-25_删除中导出.mp4';
+      fakeEngine.pendingExportCompleter!.complete(
+        const ExportedFileResult(
+          localFilePath: leakedPath,
+          sharedStoragePath: leakedPath,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(await database.downloadTaskDao.getByContentId('export-del'), isNull);
+      expect(fakeEngine.deletedPaths, contains(leakedPath));
+    });
+  });
+
   group('Concurrency queue and lifecycle transitions', () {
     test('enforces max 2 concurrent active downloads and promotes queued tasks on completion', () async {
       final activeCounts = <int>[];
@@ -300,10 +607,10 @@ void main() {
       ]);
       await pumpEventQueue();
 
-      expect(fakeEngine.enqueuedTasks.map((t) => t.taskId), <String>[
-        'clip-1',
-        'clip-2',
-      ]);
+      expect(
+        fakeEngine.enqueuedTasks.map((t) => _contentIdOf(t.taskId)),
+        <String>['clip-1', 'clip-2'],
+      );
       expect(
         (await database.downloadTaskDao.getByContentId('clip-1'))?.status,
         DownloadStatus.downloading.name,
@@ -322,18 +629,17 @@ void main() {
       );
 
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'clip-1',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('clip-1'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
       await pumpEventQueue();
 
-      expect(fakeEngine.enqueuedTasks.map((t) => t.taskId), <String>[
-        'clip-1',
-        'clip-2',
-        'clip-3',
-      ]);
+      expect(
+        fakeEngine.enqueuedTasks.map((t) => _contentIdOf(t.taskId)),
+        <String>['clip-1', 'clip-2', 'clip-3'],
+      );
       expect(
         (await database.downloadTaskDao.getByContentId('clip-1'))?.status,
         DownloadStatus.completed.name,
@@ -348,19 +654,17 @@ void main() {
       );
 
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'clip-2',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('clip-2'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
       await pumpEventQueue();
 
-      expect(fakeEngine.enqueuedTasks.map((t) => t.taskId), <String>[
-        'clip-1',
-        'clip-2',
-        'clip-3',
-        'clip-4',
-      ]);
+      expect(
+        fakeEngine.enqueuedTasks.map((t) => _contentIdOf(t.taskId)),
+        <String>['clip-1', 'clip-2', 'clip-3', 'clip-4'],
+      );
       expect(activeCounts, containsAllInOrder(<int>[0, 4, 3, 2]));
       await countSub.cancel();
     });
@@ -434,14 +738,15 @@ void main() {
 
     test('streams live progress updates while throttling Drift writes to ~450 ms', () async {
       await repository.enqueue(_buildRequest(contentId: 'prog-1'));
+      final taskId = fakeEngine.latestTaskIdFor('prog-1');
       final latestSnapshots = <List<DownloadTaskRecord>>[];
       final sub = repository.watchAll().listen(latestSnapshots.add);
       await pumpEventQueue();
 
       clockMs = 10000;
       fakeEngine.emitProgress(
-        const DownloadEngineProgressEvent(
-          taskId: 'prog-1',
+        DownloadEngineProgressEvent(
+          taskId: taskId,
           progress: 0.25,
           totalBytes: 1000,
           downloadedBytes: 250,
@@ -453,8 +758,8 @@ void main() {
       // Within throttle window: live stream updates immediately, Drift stays at 250.
       clockMs = 10200;
       fakeEngine.emitProgress(
-        const DownloadEngineProgressEvent(
-          taskId: 'prog-1',
+        DownloadEngineProgressEvent(
+          taskId: taskId,
           progress: 0.50,
           totalBytes: 1000,
           downloadedBytes: 500,
@@ -473,8 +778,8 @@ void main() {
       // Past throttle window: Drift persists the newer snapshot.
       clockMs = 10500;
       fakeEngine.emitProgress(
-        const DownloadEngineProgressEvent(
-          taskId: 'prog-1',
+        DownloadEngineProgressEvent(
+          taskId: taskId,
           progress: 0.75,
           totalBytes: 1000,
           downloadedBytes: 750,
@@ -502,8 +807,8 @@ void main() {
         ),
       );
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'android-exp',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('android-exp'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -526,8 +831,8 @@ void main() {
         ),
       );
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'ios-exp',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('ios-exp'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -550,8 +855,8 @@ void main() {
       ]);
 
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'exp-fail-1',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('exp-fail-1'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -576,8 +881,8 @@ void main() {
         ),
       );
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'ext-del',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('ext-del'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -604,8 +909,8 @@ void main() {
       );
 
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'ext-del',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('ext-del'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -620,14 +925,14 @@ void main() {
       await repository.enqueue(_buildRequest(contentId: 'del-keep'));
       await repository.enqueue(_buildRequest(contentId: 'del-wipe'));
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'del-keep',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('del-keep'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
       fakeEngine.emitStatus(
-        const DownloadEngineStatusEvent(
-          taskId: 'del-wipe',
+        DownloadEngineStatusEvent(
+          taskId: fakeEngine.latestTaskIdFor('del-wipe'),
           status: DownloadEngineTaskStatus.completed,
         ),
       );
@@ -643,8 +948,8 @@ void main() {
     });
   });
 
-  group('BackgroundDownloaderAdapter iOS file export', () {
-    test('moves staging file into Documents/SCTV and suffixes duplicate filenames', () async {
+  group('BackgroundDownloaderAdapter filesystem safety', () {
+    test('moves iOS staging file into Documents/SCTV and suffixes duplicate filenames', () async {
       final tempRoot = await Directory.systemTemp.createTemp('sctv_dl_ios_test_');
       addTearDown(() async {
         if (await tempRoot.exists()) {
@@ -664,7 +969,7 @@ void main() {
 
       final firstStaging = File(p.join(stagingDir.path, 'first.mp4'));
       await firstStaging.writeAsString('video-1');
-      final task = const DownloadEngineTask(
+      const task = DownloadEngineTask(
         taskId: 't1',
         url: 'https://fscgc.scgchc.com/sctv/a.mp4',
         filename: '2026-12-25_测试.mp4',
@@ -704,6 +1009,35 @@ void main() {
         await adapter.fileExists(localFilePath: firstResult.localFilePath),
         isFalse,
       );
+      await adapter.dispose();
+    });
+
+    test('Android deleteLocalFile deletes only the exact target path without touching same-name DCIM file', () async {
+      final tempRoot =
+          await Directory.systemTemp.createTemp('sctv_dl_android_del_test_');
+      addTearDown(() async {
+        if (await tempRoot.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
+
+      final sctvFile = File(p.join(tempRoot.path, 'Movies', 'SCTV', 'dup.mp4'));
+      final dcimFile = File(p.join(tempRoot.path, 'DCIM', 'dup.mp4'));
+      await sctvFile.parent.create(recursive: true);
+      await dcimFile.parent.create(recursive: true);
+      await sctvFile.writeAsString('sctv-copy');
+      await dcimFile.writeAsString('camera-copy');
+
+      final adapter = BackgroundDownloaderAdapter(
+        platform: TargetPlatform.android,
+      );
+      await adapter.deleteLocalFile(
+        localFilePath: sctvFile.path,
+        sharedStoragePath: sctvFile.path,
+      );
+
+      expect(await sctvFile.exists(), isFalse);
+      expect(await dcimFile.exists(), isTrue);
       await adapter.dispose();
     });
   });
