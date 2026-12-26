@@ -1,18 +1,17 @@
 package com.sctv.dl.buildlogic
 
 import com.android.build.api.dsl.ApplicationExtension
-import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
-import org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
  * Convention plugin for the `:app` Android application entry module.
  *
  * Uses AGP 9 built-in Kotlin (no `org.jetbrains.kotlin.android`) and locks application ID,
- * versioning, Android 12+ (`minSdk = 31`) baseline, SDK 37 target, Java 17 toolchain, and
- * JUnit 5 unit testing.
+ * versioning, Android 12+ (`minSdk = 31`) baseline, SDK 37 target, Java 17 bytecode targeting
+ * on the unified Gradle Daemon JVM, and JUnit 5 unit testing.
  */
 class AndroidApplicationConventionPlugin : Plugin<Project> {
 
@@ -36,8 +35,8 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 }
 
                 compileOptions {
-                    sourceCompatibility = JavaVersion.VERSION_17
-                    targetCompatibility = JavaVersion.VERSION_17
+                    sourceCompatibility = SCTV_JAVA_VERSION
+                    targetCompatibility = SCTV_JAVA_VERSION
                 }
 
                 buildTypes {
@@ -63,8 +62,11 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 }
             }
 
-            extensions.configure<KotlinBaseExtension> {
-                jvmToolchain(SCTV_JAVA_TOOLCHAIN)
+            // Emit Java 17 bytecode directly on the pinned Daemon JVM rather than requiring a second JDK.
+            extensions.configure<KotlinAndroidProjectExtension> {
+                compilerOptions {
+                    jvmTarget.set(SCTV_JVM_TARGET)
+                }
             }
 
             configureJUnit5()

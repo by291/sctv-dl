@@ -1,18 +1,17 @@
 package com.sctv.dl.buildlogic
 
 import com.android.build.api.dsl.LibraryExtension
-import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
-import org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
  * Convention plugin for Android library modules using AGP 9 built-in Kotlin.
  *
  * Deliberately avoids applying `org.jetbrains.kotlin.android` (forbidden under AGP 9).
- * Standardizes SDK levels (`minSdk = 31`, `compileSdk = 37`), Java 17 compilation,
- * and JUnit 5 host unit test execution.
+ * Standardizes SDK levels (`minSdk = 31`, `compileSdk = 37`), Java 17 bytecode targeting
+ * on the unified Gradle Daemon JVM, and JUnit 5 host unit test execution.
  */
 class AndroidLibraryConventionPlugin : Plugin<Project> {
 
@@ -32,8 +31,8 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                 }
 
                 compileOptions {
-                    sourceCompatibility = JavaVersion.VERSION_17
-                    targetCompatibility = JavaVersion.VERSION_17
+                    sourceCompatibility = SCTV_JAVA_VERSION
+                    targetCompatibility = SCTV_JAVA_VERSION
                 }
 
                 testOptions {
@@ -43,9 +42,12 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                 }
             }
 
-            // AGP 9 registers the `kotlin` extension automatically for Android modules.
-            extensions.configure<KotlinBaseExtension> {
-                jvmToolchain(SCTV_JAVA_TOOLCHAIN)
+            // AGP 9 registers the `kotlin` extension automatically for Android modules;
+            // emit Java 17 bytecode using the pinned Daemon JVM rather than requiring a second JDK.
+            extensions.configure<KotlinAndroidProjectExtension> {
+                compilerOptions {
+                    jvmTarget.set(SCTV_JVM_TARGET)
+                }
             }
 
             configureJUnit5()
