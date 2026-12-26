@@ -59,13 +59,13 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 420px) minmax(0, 1fr) minmax(0, 340px);
+  grid-template-columns: minmax(0, 396px) minmax(0, 1fr) minmax(0, 316px);
   gap: var(--space-6);
   align-items: center;
   /* Reserve 60px side gutters so the 34px prev/next arrows never touch or cover
    * the 16:9 thumbnail or right-hand clip list. */
-  padding: var(--space-6) 60px var(--space-10);
-  min-height: 296px;
+  padding: var(--space-7) 60px var(--space-12);
+  min-height: 304px;
 }
 
 .leadMediaButton {
@@ -382,21 +382,22 @@
   background-color: #ffffff;
 }
 
-@media (max-width: 1180px) {
+/* On compact laptops and narrower viewports, collapse the 3-item side queue so the
+ * spotlight breathes as a clean 2-column hero instead of wrapping below and crowding the fold. */
+@media (max-width: 1380px) {
   .slideGrid {
-    grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
-    gap: var(--space-5);
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    gap: var(--space-8);
+    padding: var(--space-7) 58px var(--space-12);
+    min-height: 296px;
+  }
+
+  .leadTitle {
+    font-size: clamp(1.25rem, 1.8vw, 1.625rem);
   }
 
   .sideQueue {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-    padding-left: 0;
-    padding-top: var(--space-4);
-    border-left: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    display: none;
   }
 }
 
@@ -405,10 +406,7 @@
     grid-template-columns: minmax(0, 1fr);
     padding: var(--space-4) var(--space-4) var(--space-10);
     gap: var(--space-4);
-  }
-
-  .sideQueue {
-    grid-template-columns: 1fr;
+    min-height: 0;
   }
 
   .arrowButton {

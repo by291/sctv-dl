@@ -9,7 +9,7 @@
   height: var(--header-height);
   /* Mirror outer horizontal gutters on HomeView/WatchView `.main` so `.inner`
    * aligns its `var(--container-max)` content rail pixel-for-pixel below. */
-  padding: 0 var(--space-6);
+  padding: 0 var(--page-gutter);
   background-color: var(--bg-glass);
   border-bottom: 1px solid var(--border-subtle);
   backdrop-filter: blur(18px) saturate(160%);
@@ -238,7 +238,7 @@
 
 @media (max-width: 720px) {
   .header {
-    padding: 0 var(--space-4);
+    padding: 0 var(--page-gutter);
   }
 
   .inner {
