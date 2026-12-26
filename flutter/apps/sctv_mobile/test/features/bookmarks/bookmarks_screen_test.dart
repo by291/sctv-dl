@@ -81,6 +81,8 @@ void main() {
         expect(find.byType(ProgressOverlayBar), findsNWidgets(2));
         expect(find.text('12:30 / 30:00'), findsOneWidget);
         expect(find.text('已看完'), findsOneWidget);
+        final completedLabel = tester.widget<Text>(find.text('已看完'));
+        expect(completedLabel.style?.color, equals(SctvExtraColors.light.statusSuccess));
 
         // Tapping a card navigates to /watch with preserved IDs.
         await tester.tap(find.text('成都高新区科技创新专题'));

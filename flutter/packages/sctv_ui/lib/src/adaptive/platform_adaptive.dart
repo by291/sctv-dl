@@ -85,6 +85,7 @@ class AdaptivePressCard extends StatefulWidget {
     this.onLongPress,
     this.borderRadius = const BorderRadius.all(Radius.circular(12)),
     this.color,
+    this.border,
     this.margin = EdgeInsets.zero,
     this.padding = EdgeInsets.zero,
     this.clipBehavior = Clip.antiAlias,
@@ -105,6 +106,9 @@ class AdaptivePressCard extends StatefulWidget {
 
   /// Optional background fill color.
   final Color? color;
+
+  /// Optional subtle outline drawn around the card surface.
+  final BorderSide? border;
 
   /// Outer spacing around the interactive card.
   final EdgeInsetsGeometry margin;
@@ -170,6 +174,9 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
                     decoration: BoxDecoration(
                       color: widget.color,
                       borderRadius: widget.borderRadius,
+                      border: widget.border != null
+                          ? Border.fromBorderSide(widget.border!)
+                          : null,
                     ),
                     child: paddedChild,
                   ),
@@ -181,6 +188,11 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
       );
     }
 
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: widget.borderRadius,
+      side: widget.border ?? BorderSide.none,
+    );
+
     return Padding(
       padding: widget.margin,
       child: Semantics(
@@ -188,10 +200,12 @@ class _AdaptivePressCardState extends State<AdaptivePressCard> {
         label: widget.semanticLabel,
         child: Material(
           color: widget.color ?? Colors.transparent,
-          borderRadius: widget.borderRadius,
+          shape: cardShape,
           clipBehavior: widget.clipBehavior,
           child: InkWell(
-            borderRadius: widget.borderRadius,
+            customBorder: RoundedRectangleBorder(
+              borderRadius: widget.borderRadius,
+            ),
             onTap: widget.onTap,
             onLongPress: widget.onLongPress,
             child: paddedChild,

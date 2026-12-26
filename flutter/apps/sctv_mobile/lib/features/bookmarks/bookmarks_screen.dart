@@ -102,7 +102,7 @@ class BookmarksScreen extends ConsumerWidget {
 
                 return ListView.separated(
                   physics: adaptiveScrollPhysics(context),
-                  padding: EdgeInsets.fromLTRB(12, 8, 12, bottomClearance),
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance),
                   itemCount: entries.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
@@ -164,45 +164,47 @@ class _BookmarksTopBar extends StatelessWidget {
       top: true,
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                '我的收藏',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '我的收藏',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontSize: 20,
+                    height: 26 / 20,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.15,
+                  ),
                 ),
               ),
-            ),
-            if (showClear)
-              if (isCupertino)
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(44, 36),
-                  onPressed: onTapClear,
-                  child: Text(
-                    '清空',
-                    style: TextStyle(
-                      color: colorScheme.error,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
+              if (showClear)
+                if (isCupertino)
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
+                    minimumSize: const Size(44, 36),
+                    onPressed: onTapClear,
+                    child: Text(
+                      '清空',
+                      style: TextStyle(
+                        color: colorScheme.primary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  )
+                else
+                  TextButton(
+                    onPressed: onTapClear,
+                    child: const Text('清空'),
                   ),
-                )
-              else
-                TextButton(
-                  onPressed: onTapClear,
-                  style: TextButton.styleFrom(
-                    foregroundColor: colorScheme.error,
-                  ),
-                  child: const Text('清空'),
-                ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -226,13 +228,23 @@ class _BookmarkSwipeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final extraColors = SctvExtraColors.of(context);
     final isCupertino = isCupertinoPlatform(context);
     final progressInfo = _buildWatchProgressInfo(historyEntry);
 
-    final date = entry.broadcastDate?.trim();
-    final metaLine = (date != null && date.isNotEmpty)
-        ? '${entry.programmeName} · $date'
+    final title = entry.title.trim().isNotEmpty
+        ? entry.title.trim()
         : entry.programmeName;
+    final programmeName = entry.programmeName.trim();
+    final date = entry.broadcastDate?.trim();
+    final metaLine = <String>[
+      if (programmeName.isNotEmpty) programmeName,
+      if (date != null && date.isNotEmpty) date,
+    ].join(' · ');
+
+    final progressColor = progressInfo?.isCompleted == true
+        ? extraColors.statusSuccess
+        : colorScheme.primary;
 
     return Dismissible(
       key: ValueKey<String>('bookmark-dismiss-${entry.contentId}'),
@@ -241,58 +253,52 @@ class _BookmarkSwipeTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: BoxDecoration(
-          color: colorScheme.error,
-          borderRadius: BorderRadius.circular(14),
+          color: colorScheme.errorContainer,
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              isCupertino ? CupertinoIcons.trash : Icons.delete_outline_rounded,
-              size: 18,
-              color: colorScheme.onError,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '取消收藏',
-              style: TextStyle(
-                color: colorScheme.onError,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        child: Icon(
+          isCupertino
+              ? CupertinoIcons.bookmark_fill
+              : Icons.bookmark_remove_rounded,
+          size: 22,
+          color: colorScheme.onErrorContainer,
         ),
       ),
       onDismissed: (_) => onDismissed(),
       child: AdaptivePressCard(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         color: theme.cardColor,
-        padding: const EdgeInsets.all(10),
-        semanticLabel: '${entry.title}，$metaLine',
+        border: BorderSide(color: extraColors.borderSubtle, width: 1),
+        padding: const EdgeInsets.all(12),
+        semanticLabel: metaLine.isNotEmpty ? '$title，$metaLine' : title,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
             SizedBox(
-              width: 120,
+              width: 128,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(10),
                 child: Stack(
                   children: <Widget>[
                     SctvPosterImage(
                       imageUrl: entry.coverUrl,
                       fallbackSeed: entry.programmeId,
                       fallbackLabel: entry.programmeName,
-                      width: 120,
+                      width: 128,
                       aspectRatio: 16 / 9,
                     ),
-                    if (progressInfo != null)
+                    if (progressInfo != null && progressInfo.fraction > 0)
                       Positioned(
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        child: ProgressOverlayBar(progress: progressInfo.fraction),
+                        child: ProgressOverlayBar(
+                          progress: progressInfo.fraction,
+                          height: 3,
+                          trackColor: Colors.black.withValues(alpha: 0.45),
+                          fillColor: progressColor,
+                        ),
                       ),
                   ],
                 ),
@@ -304,36 +310,43 @@ class _BookmarkSwipeTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    entry.title,
+                    title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: 14,
+                      height: 20 / 14,
                       fontWeight: FontWeight.w600,
                       color: colorScheme.onSurface,
-                      height: 1.32,
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    metaLine,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
+                  if (metaLine.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      metaLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        height: 17 / 12,
+                        color: colorScheme.onSurfaceVariant,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   if (progressInfo != null) ...<Widget>[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
                       progressInfo.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelMedium?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        height: 16 / 12,
+                        color: progressColor,
+                        fontWeight: FontWeight.w500,
                         fontFeatures: const <FontFeature>[
                           FontFeature.tabularFigures(),
                         ],
@@ -363,28 +376,42 @@ final class _WatchProgressInfo {
 }
 
 _WatchProgressInfo? _buildWatchProgressInfo(WatchHistoryEntry? entry) {
-  if (entry == null || entry.durationMs <= 0) {
+  if (entry == null) {
     return null;
   }
 
   final safePosition = entry.positionMs < 0 ? 0 : entry.positionMs;
-  final isCompleted = safePosition >= entry.durationMs ||
-      safePosition >= (entry.durationMs * 0.95).round();
-  if (isCompleted) {
-    return const _WatchProgressInfo(
-      fraction: 1.0,
-      label: '已看完',
-      isCompleted: true,
+  if (entry.durationMs > 0) {
+    final isCompleted = safePosition >= entry.durationMs ||
+        safePosition >= (entry.durationMs * 0.95).round();
+    if (isCompleted) {
+      return const _WatchProgressInfo(
+        fraction: 1.0,
+        label: '已看完',
+        isCompleted: true,
+      );
+    }
+    if (safePosition <= 0) {
+      return null;
+    }
+    final fraction = (safePosition / entry.durationMs).clamp(0.0, 1.0);
+    return _WatchProgressInfo(
+      fraction: fraction,
+      label:
+          '${_formatDurationMs(safePosition)} / ${_formatDurationMs(entry.durationMs)}',
+      isCompleted: false,
     );
   }
 
-  final fraction = (safePosition / entry.durationMs).clamp(0.0, 1.0);
-  return _WatchProgressInfo(
-    fraction: fraction,
-    label:
-        '${_formatDurationMs(safePosition)} / ${_formatDurationMs(entry.durationMs)}',
-    isCompleted: false,
-  );
+  if (safePosition > 0) {
+    return _WatchProgressInfo(
+      fraction: 0.0,
+      label: '已观看 ${_formatDurationMs(safePosition)}',
+      isCompleted: false,
+    );
+  }
+
+  return null;
 }
 
 String _formatDurationMs(int ms) {

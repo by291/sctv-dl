@@ -342,7 +342,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
     return ListView.separated(
       physics: adaptiveScrollPhysics(context),
-      padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance),
       itemCount: tasks.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
@@ -431,12 +431,26 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       },
       slivers: <Widget>[
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance),
           sliver: SliverList.separated(
-            itemCount: tasks.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemCount: tasks.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
-              final task = tasks[index];
+              if (index == 0) {
+                final theme = Theme.of(context);
+                return SctvSectionHeader(
+                  title: '离线视频',
+                  count: tasks.length,
+                  trailing: Text(
+                    isCupertino ? '文件 · SCTV' : 'Movies/SCTV',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              }
+
+              final task = tasks[index - 1];
               // Optimistically treat unverified cards as present for 1 frame so
               // valid downloads never flicker a missing-file warning on mount.
               final fileExists = _fileExistsCache[task.contentId] ?? true;
@@ -507,46 +521,51 @@ class _DownloadsHeader extends StatelessWidget {
       top: true,
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    '下载管理',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
+            SizedBox(
+              height: 48,
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '下载管理',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: 20,
+                        height: 26 / 20,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.15,
+                      ),
                     ),
                   ),
-                ),
-                if (isCupertino)
-                  CupertinoButton(
-                    padding: const EdgeInsets.all(6),
-                    minimumSize: const Size(36, 36),
-                    onPressed: onRefresh,
-                    child: Icon(
-                      CupertinoIcons.refresh,
-                      size: 20,
-                      color: colorScheme.onSurfaceVariant,
+                  if (isCupertino)
+                    CupertinoButton(
+                      padding: const EdgeInsets.all(6),
+                      minimumSize: const Size(36, 36),
+                      onPressed: onRefresh,
+                      child: Icon(
+                        CupertinoIcons.refresh,
+                        size: 20,
+                        color: colorScheme.onSurface,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      tooltip: '刷新状态',
+                      onPressed: onRefresh,
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        color: colorScheme.onSurface,
+                      ),
                     ),
-                  )
-                else
-                  IconButton(
-                    tooltip: '刷新状态',
-                    onPressed: onRefresh,
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: 8),
               child: SizedBox(
                 width: double.infinity,
                 child: isCupertino
@@ -613,51 +632,70 @@ class _ActiveQueueHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final isCupertino = isCupertinoPlatform(context);
 
-    return Row(
-      children: <Widget>[
-        Text(
-          '$taskCount 项任务',
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const Spacer(),
-        if (showPauseAll)
-          isCupertino
-              ? CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(32, 32),
-                  onPressed: onPauseAll,
-                  child: const Text('全部暂停', style: TextStyle(fontSize: 13)),
-                )
-              : TextButton(
-                  onPressed: onPauseAll,
-                  child: const Text('全部暂停'),
-                ),
-        if (showResumeAll)
-          isCupertino
-              ? CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(32, 32),
-                  onPressed: onResumeAll,
-                  child: const Text('全部继续', style: TextStyle(fontSize: 13)),
-                )
-              : TextButton(
-                  onPressed: onResumeAll,
-                  child: const Text('全部继续'),
-                ),
-      ],
+    return SctvSectionHeader(
+      title: '下载队列',
+      count: taskCount,
+      trailing: (showPauseAll || showResumeAll)
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (showPauseAll)
+                  isCupertino
+                      ? CupertinoButton(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(32, 32),
+                          onPressed: onPauseAll,
+                          child: const Text(
+                            '全部暂停',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        )
+                      : TextButton(
+                          onPressed: onPauseAll,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(36, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('全部暂停'),
+                        ),
+                if (showResumeAll)
+                  isCupertino
+                      ? CupertinoButton(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(32, 32),
+                          onPressed: onResumeAll,
+                          child: const Text(
+                            '全部继续',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        )
+                      : TextButton(
+                          onPressed: onResumeAll,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(36, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('全部继续'),
+                        ),
+              ],
+            )
+          : null,
     );
   }
 }

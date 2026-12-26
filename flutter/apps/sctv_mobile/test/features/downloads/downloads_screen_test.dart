@@ -86,19 +86,27 @@ void main() {
         await tester.tap(find.text('已完成'));
         await tester.pumpAndSettle();
 
-        expect(find.text('文件 · SCTV'), findsWidgets);
-        expect(find.text('点击离线播放'), findsOneWidget);
-        expect(find.text('保存到相册'), findsOneWidget);
+        expect(find.text('离线视频'), findsOneWidget);
+        expect(find.text('文件 · SCTV'), findsOneWidget);
+        expect(find.text('原画'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('download-save-photo-done-ok')),
+          findsOneWidget,
+        );
 
         // Save to Photos uses injected handler.
-        await tester.tap(find.text('保存到相册'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('download-save-photo-done-ok')),
+        );
         await tester.pumpAndSettle();
         expect(savedPhotoPaths, equals(<String>['/docs/SCTV/done_ok.mp4']));
         expect(find.text('已保存到系统相册'), findsOneWidget);
 
         // Review Focus #5: missing file degrades gracefully and retries.
-        expect(find.text('文件已移除 · 重新下载'), findsOneWidget);
-        await tester.tap(find.text('文件已移除 · 重新下载'));
+        expect(find.text('文件已移除'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('download-missing-retry-done-missing')),
+        );
         await tester.pumpAndSettle();
         expect(downloadRepo.retriedIds, contains('done-missing'));
       },
@@ -158,9 +166,13 @@ void main() {
         await tester.tap(find.text('已完成'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Movies/SCTV'), findsWidgets);
-        expect(find.text('保存到相册'), findsNothing);
-        expect(find.text('文件已移除 · 重新下载'), findsOneWidget);
+        expect(find.text('离线视频'), findsOneWidget);
+        expect(find.text('Movies/SCTV'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('download-save-photo-done-ok')),
+          findsNothing,
+        );
+        expect(find.text('文件已移除'), findsOneWidget);
 
         // Share completed file via injected share handler with anchor bounds.
         final shareFinder =
@@ -212,7 +224,7 @@ void main() {
         await tester.tap(find.text('已完成'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('点击离线播放'));
+        await tester.tap(find.text('可离线播放的完整节目'));
         await tester.pumpAndSettle();
 
         expect(
@@ -240,7 +252,8 @@ void main() {
 
         await tester.tap(find.text('已完成'));
         await tester.pumpAndSettle();
-        expect(find.text('点击离线播放'), findsOneWidget);
+        expect(find.text('原画'), findsOneWidget);
+        expect(find.text('文件已移除'), findsOneWidget);
 
         // Reset counters after initial verification pass.
         downloadRepo.verifyCallsById.clear();
@@ -255,8 +268,8 @@ void main() {
 
         expect(downloadRepo.verifyCallsById['done-ok'], equals(1));
         expect(downloadRepo.verifyCallsById['done-missing'], equals(1));
-        expect(find.text('点击离线播放'), findsNothing);
-        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+        expect(find.text('原画'), findsNothing);
+        expect(find.text('文件已移除'), findsNWidgets(2));
       },
     );
 
@@ -296,14 +309,14 @@ void main() {
         // Resolve fresh check first as missing, then resolve stale check as true.
         secondCheck.complete(false);
         await tester.pumpAndSettle();
-        expect(find.text('点击离线播放'), findsNothing);
-        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+        expect(find.text('原画'), findsNothing);
+        expect(find.text('文件已移除'), findsNWidgets(2));
 
         firstCheck.complete(true);
         await tester.pumpAndSettle();
         // Stale in-flight result must not overwrite the newer verification result.
-        expect(find.text('点击离线播放'), findsNothing);
-        expect(find.text('文件已移除 · 重新下载'), findsNWidgets(2));
+        expect(find.text('原画'), findsNothing);
+        expect(find.text('文件已移除'), findsNWidgets(2));
       },
     );
   });
