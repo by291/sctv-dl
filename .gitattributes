@@ -1,0 +1,30 @@
+# Enforce consistent LF line endings across macOS, Linux, and Windows checkouts
+# regardless of each machine's local core.autocrlf setting.
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF for cmd.exe compatibility.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts and Gradle Unix wrappers must stay LF for bash/WSL.
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Binary assets (never perform line-ending normalization).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.jar binary
+*.zip binary
+*.apk binary
+*.aab binary
+*.keystore binary
+*.jks binary
+*.otf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

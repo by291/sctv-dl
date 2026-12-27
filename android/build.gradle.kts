@@ -1,3 +1,4 @@
+import com.diffplug.spotless.LineEnding
 import dev.detekt.gradle.extensions.DetektExtension
 
 // Top-level plugin declarations keep versions centralized and aligned on one root classpath.
@@ -16,6 +17,8 @@ plugins {
 
 // Unified Kotlin & Gradle Kotlin DSL formatting via Spotless + ktlint.
 spotless {
+    lineEndings = LineEnding.UNIX
+
     kotlin {
         target("**/*.kt")
         targetExclude("**/build/**", "**/.gradle/**")
