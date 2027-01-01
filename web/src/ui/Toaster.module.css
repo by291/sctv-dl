@@ -20,13 +20,19 @@
   translate: var(--x) var(--y);
   scale: var(--scale);
   opacity: var(--opacity);
-  height: var(--height);
   will-change: translate, opacity, scale;
   transition:
     translate 380ms var(--ease-spring),
     scale 380ms var(--ease-spring),
     opacity 240ms var(--ease-out),
     height 300ms var(--ease-out);
+}
+
+/* Only background siblings need Zag's measured `--height` for overlap stacking.
+ * Keeping the frontmost toast at `height: auto` avoids a sub-pixel hover shift
+ * when `offsetHeight` integer rounding differs from fractional-DPI layout. */
+.root[data-sibling] {
+  height: var(--height);
 }
 
 .root[data-has-body='true'] {
