@@ -12,7 +12,7 @@ This document defines the long-term engineering conventions for `sctv-dl`, cover
 2. **Avoid legacy compatibility baggage**
    - When refactoring without a requirement to migrate historical draft data, prefer clean schemas (e.g., Room v1, Drift v1, clean Zustand v5 persisted schemas) instead of accumulating dead fields, fallback shims, and migration glue.
 3. **Prefer proven ecosystem libraries**
-   - Use mature standard libraries and ecosystem packages (Zod, Zustand persistence, TanStack Query, Artplayer / Media3 / `video_player`, Embla, Ark UI, Drift / Room, Freezed, `lru-cache`, `content-disposition`) instead of hand-rolling fragile custom implementations.
+   - Use mature standard libraries and ecosystem packages (Zod, Zustand persistence, TanStack Query, Media Chrome / Media3 / `video_player`, Embla, Ark UI, Drift / Room, Freezed, `lru-cache`, `content-disposition`) instead of hand-rolling fragile custom implementations.
 4. **Preserve clean `core/` + `features/` boundaries**
    - All three stacks separate shared domain models, networking, storage, playback engines, and reusable UI primitives into `core/`, while screen orchestration and feature state live under `features/`. Avoid monolithic files and cross-feature dependency cycles.
 5. **Repository hygiene**

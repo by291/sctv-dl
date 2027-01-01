@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { useShortcuts } from '@/lib/shortcuts';
 import type { ShortcutBinding } from '@/lib/shortcuts';
 import { useOverlayStore } from '@/stores/overlay-store';
-import type { CinemaPlayerHandle } from './artplayer-adapter';
+import type { CinemaPlayerHandle } from './use-cinema-player';
 
 const DEFAULT_SEEK_STEP_SECONDS = 10;
 const DEFAULT_VOLUME_STEP = 0.1;

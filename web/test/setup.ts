@@ -48,4 +48,27 @@ if (typeof window !== 'undefined') {
     configurable: true,
     value: () => {},
   });
+
+  // jsdom's track list stubs on `HTMLMediaElement` omit EventTarget methods
+  // that `media-chrome`'s MediaStore subscribes to.
+  if (typeof HTMLMediaElement !== 'undefined') {
+    const sampleVideo = document.createElement('video') as unknown as Record<string, unknown>;
+    for (const trackProp of ['textTracks', 'audioTracks', 'videoTracks']) {
+      const value = sampleVideo[trackProp] as { addEventListener?: unknown } | undefined;
+      if (value && typeof value.addEventListener !== 'function') {
+        Object.defineProperty(HTMLMediaElement.prototype, trackProp, {
+          configurable: true,
+          get() {
+            return {
+              length: 0,
+              [Symbol.iterator]: () => [][Symbol.iterator](),
+              addEventListener: () => {},
+              removeEventListener: () => {},
+              dispatchEvent: () => false,
+            };
+          },
+        });
+      }
+    }
+  }
 }

@@ -1,3 +1,5 @@
+import 'media-chrome/lang/zh-CN';
+
 import { sanitizeVideoFilename } from '@sctv/core';
 import type { ProgrammeContent } from '@sctv/core';
 import clsx from 'clsx';
@@ -8,9 +10,11 @@ import {
   Download,
   Film,
   Link2,
+  Play,
   RotateCcw,
   SkipForward,
 } from 'lucide-react';
+import { MediaController, MediaLoadingIndicator } from 'media-chrome/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
 
@@ -20,17 +24,14 @@ import { useBookmarksStore } from '@/stores/bookmarks-store';
 import { Button } from '@/ui/Button';
 import { Skeleton } from '@/ui/Skeleton';
 import { appToaster } from '@/ui/Toaster';
-import type { CinemaPlayerFactory, CinemaPlayerHandle } from './artplayer-adapter';
 import styles from './CinemaPlayer.module.css';
 import { triggerBrowserDownload } from './download-utils';
+import { PlayerControlBar } from './PlayerControlBar';
+import { PlayerOverlays } from './PlayerOverlays';
 import { useCinemaPlayer } from './use-cinema-player';
+import type { CinemaPlayerHandle } from './use-cinema-player';
 
-export type {
-  CinemaPlayerFactory,
-  CinemaPlayerHandle,
-  CinemaPlayerInstance,
-  CinemaQuality,
-} from './artplayer-adapter';
+export type { CinemaPlayerHandle, CinemaQuality } from './use-cinema-player';
 
 export interface CinemaPlayerProps {
   /** React 19 native ref prop exposing imperative playback controls. */
@@ -47,7 +48,6 @@ export interface CinemaPlayerProps {
   onDownloadSingle?: ((content: ProgrammeContent, filename: string) => void) | undefined;
   streamUrlBuilder?: ((videoUrl: string) => string) | undefined;
   downloadUrlBuilder?: ((videoUrl: string, filename: string) => string) | undefined;
-  createPlayer?: CinemaPlayerFactory | undefined;
   className?: string | undefined;
 }
 
@@ -57,8 +57,8 @@ const defaultDownloadUrlBuilder = (url: string, filename: string) =>
   programmeApi.buildVideoDownloadUrl(url, filename);
 
 /**
- * 16:9 Artplayer stage paired with an elevated info, bookmark, copy-link, and
- * download toolbar card below.
+ * 16:9 Media Chrome video stage paired with an elevated info, bookmark,
+ * copy-link, and download toolbar card below.
  */
 export function CinemaPlayer({
   ref,
@@ -74,7 +74,6 @@ export function CinemaPlayer({
   onDownloadSingle,
   streamUrlBuilder = defaultStreamUrlBuilder,
   downloadUrlBuilder = defaultDownloadUrlBuilder,
-  createPlayer,
   className,
 }: CinemaPlayerProps) {
   const [linkCopied, setLinkCopied] = useState(false);
@@ -91,7 +90,7 @@ export function CinemaPlayer({
     };
   }, []);
 
-  const { containerRef, isPlayable, mediaError, retryPlayback } = useCinemaPlayer({
+  const player = useCinemaPlayer({
     programmeId,
     programmeName,
     dateId,
@@ -100,7 +99,6 @@ export function CinemaPlayer({
     hasNext,
     onNext,
     streamUrlBuilder,
-    createPlayer,
     handleRef: ref,
   });
 
@@ -112,12 +110,12 @@ export function CinemaPlayer({
   }, [content, broadcastDate]);
 
   const handleRetryClick = () => {
-    if (!isPlayable) {
+    if (!player.isPlayable) {
       onRetry?.();
       return;
     }
 
-    retryPlayback();
+    player.retryPlayback();
   };
 
   const handleDownloadVideo = () => {
@@ -144,7 +142,7 @@ export function CinemaPlayer({
     [content, savedEntries],
   );
 
-  const canBookmark = Boolean(content && isPlayable && dateId);
+  const canBookmark = Boolean(content && player.isPlayable && dateId);
 
   const handleToggleBookmark = () => {
     if (!content || !canBookmark) {
@@ -195,13 +193,111 @@ export function CinemaPlayer({
   };
 
   const formattedPubTime = formatPublishTime(content?.pubTime, 'full');
-  const showUnavailableOverlay = Boolean(content && !isPlayable);
-  const showErrorOverlay = Boolean(content && isPlayable && mediaError);
+  const showUnavailableOverlay = Boolean(content && !player.isPlayable);
+  const showErrorOverlay = Boolean(content && player.isPlayable && player.mediaError);
+  const showCenterPlayButton =
+    player.isPaused && !player.isBuffering && !showErrorOverlay && player.notice === null;
 
   return (
     <div className={clsx(styles.root, className)}>
       <div className={styles.stage}>
-        {content && isPlayable && <div ref={containerRef} className={styles.playerMount} />}
+        {content && player.isPlayable && player.activeSrc && (
+          <MediaController
+            ref={player.setControllerEl}
+            className={styles.mediaController}
+            lang="zh-CN"
+            autohide="2"
+            noHotkeys
+            gesturesDisabled
+            noAutohide={player.overlays.hasActiveOverlay}
+          >
+            <video
+              key={player.videoKey ?? undefined}
+              ref={player.videoRef}
+              slot="media"
+              src={player.activeSrc}
+              poster={content.coverUrl ?? undefined}
+              playsInline
+              preload="metadata"
+              className={styles.video}
+              onClick={player.handleVideoClick}
+              onDoubleClick={player.handleVideoDoubleClick}
+              onContextMenu={player.overlays.handleVideoContextMenu}
+              onLoadedMetadata={player.handleLoadedMetadata}
+              onTimeUpdate={player.handleTimeUpdate}
+              onPlay={player.handlePlay}
+              onPause={player.handlePause}
+              onVolumeChange={player.handleVolumeChange}
+              onWaiting={player.handleWaiting}
+              onPlaying={player.handlePlaying}
+              onCanPlay={player.handleCanPlay}
+              onEnded={player.handleEnded}
+              onRateChange={player.handleRateChange}
+              onError={player.handleError}
+            />
+
+            <MediaLoadingIndicator slot="centered-chrome" className={styles.loadingIndicator} />
+
+            {showCenterPlayButton && (
+              <button
+                type="button"
+                slot="centered-chrome"
+                className={styles.centerPlayButton}
+                aria-label="播放视频"
+                onClick={player.handleCenterPlayClick}
+              >
+                <Play size={26} fill="currentColor" aria-hidden="true" />
+              </button>
+            )}
+
+            <PlayerOverlays
+              notice={player.notice}
+              contextMenu={player.overlays.contextMenu}
+              videoInfo={player.overlays.videoInfo}
+              isShortcutsOpen={player.overlays.isShortcutsOpen}
+              isPaused={player.isPaused}
+              isMuted={player.isMuted}
+              isFullscreen={player.isFullscreen}
+              onTogglePlay={() => {
+                player.overlays.closeAll();
+                player.togglePlay();
+              }}
+              onToggleMute={() => {
+                player.overlays.closeAll();
+                player.toggleMute();
+              }}
+              onToggleFullscreen={() => {
+                player.overlays.closeAll();
+                player.toggleFullscreen();
+              }}
+              onCopyLink={() => {
+                player.overlays.closeAll();
+                void handleCopyPageLink();
+              }}
+              onDownload={() => {
+                player.overlays.closeAll();
+                handleDownloadVideo();
+              }}
+              onOpenVideoInfo={player.overlays.openVideoInfo}
+              onOpenShortcuts={player.overlays.openShortcutsPanel}
+              onCloseOverlayPanel={player.overlays.closeOverlayPanel}
+            />
+
+            <PlayerControlBar
+              activeQuality={player.activeQuality}
+              hasSdQuality={player.hasSdQuality}
+              playbackRate={player.playbackRate}
+              autoPlay={player.autoPlay}
+              autoPlayNext={player.autoPlayNext}
+              openMenu={player.overlays.openMenu}
+              onToggleMenu={player.overlays.toggleMenu}
+              onSwitchQuality={player.switchQuality}
+              onSelectPlaybackRate={player.selectPlaybackRate}
+              onToggleAutoPlay={player.toggleAutoPlay}
+              onToggleAutoPlayNext={player.toggleAutoPlayNext}
+            />
+          </MediaController>
+        )}
 
         {!content && !loading && (
           <div className={styles.emptyStage}>
@@ -278,7 +374,7 @@ export function CinemaPlayer({
                 variant="primary"
                 pill
                 size="sm"
-                disabled={!isPlayable}
+                disabled={!player.isPlayable}
                 leftIcon={<Download size={15} aria-hidden="true" />}
                 onClick={handleDownloadVideo}
               >

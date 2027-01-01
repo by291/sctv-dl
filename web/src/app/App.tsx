@@ -15,7 +15,7 @@ const LazyHomePage = lazy(() =>
   })),
 );
 
-// Split WatchPage (which pulls in `artplayer` and the date-picker calendar)
+// Split WatchPage (which pulls in `media-chrome` and the date-picker calendar)
 // out of the initial Home bundle.
 const LazyWatchPage = lazy(() =>
   import('@/features/watch/WatchPage').then((module) => ({

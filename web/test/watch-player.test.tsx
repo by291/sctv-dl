@@ -2,23 +2,13 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProgrammeContent } from '@sctv/core';
-import type { Option as ArtplayerOption } from 'artplayer';
 import { createRef, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  DESKTOP_DOUBLE_CLICK_DELAY_MS,
-  SETTING_NAME_AUTO_PLAY,
-  SETTING_NAME_AUTO_PLAY_NEXT,
-  attachDesktopClickDisambiguator,
-} from '@/features/watch/artplayer-adapter';
 import { CinemaPlayer } from '@/features/watch/CinemaPlayer';
-import type {
-  CinemaPlayerFactory,
-  CinemaPlayerHandle,
-  CinemaPlayerInstance,
-} from '@/features/watch/CinemaPlayer';
+import type { CinemaPlayerHandle } from '@/features/watch/CinemaPlayer';
 import { dispatchPacedDownloads } from '@/features/watch/download-utils';
+import { formatAverageBitrate, formatByteSize } from '@/features/watch/player-stats';
 import { useWatchShortcuts } from '@/features/watch/use-watch-shortcuts';
 import { useShortcuts } from '@/lib/shortcuts';
 import { useBookmarksStore } from '@/stores/bookmarks-store';
@@ -37,120 +27,35 @@ const HD_CONTENT: ProgrammeContent = {
   playable: true,
 };
 
-interface MockPlayerControl {
-  instance: CinemaPlayerInstance;
-  option: ArtplayerOption;
-  emit: (event: string) => void;
-  setTime: (seconds: number, duration?: number) => void;
-  syncSettingSwitch: ReturnType<typeof vi.fn<(name: string, nextValue: boolean) => void>>;
-  switchQuality: ReturnType<typeof vi.fn<(url: string) => void>>;
-  togglePlay: ReturnType<typeof vi.fn<() => void>>;
-  toggleFullscreen: ReturnType<typeof vi.fn<() => void>>;
-  destroy: ReturnType<typeof vi.fn<() => void>>;
-}
+function setupVideoElementMocks(video: HTMLVideoElement, initialDuration = 120) {
+  let paused = true;
+  let duration = initialDuration;
 
-function createFakePlayerFactory() {
-  const created: MockPlayerControl[] = [];
+  Object.defineProperty(video, 'duration', {
+    configurable: true,
+    get: () => duration,
+    set: (next: number) => {
+      duration = next;
+    },
+  });
 
-  const factory: CinemaPlayerFactory = (option) => {
-    const handlers = new Map<string, Array<(...args: unknown[]) => void>>();
-    let currentTime = 0;
-    let duration = 120;
-    let volume = 0.8;
-    let muted = false;
-    let playing = false;
-    let playbackRate = 1;
-    let fullscreen = false;
+  Object.defineProperty(video, 'paused', {
+    configurable: true,
+    get: () => paused,
+  });
 
-    const video = document.createElement('video');
-    const syncSettingSwitch = vi.fn<(name: string, nextValue: boolean) => void>();
-    const switchQuality = vi.fn<(url: string) => void>();
-    const togglePlay = vi.fn<() => void>(() => {
-      playing = !playing;
-    });
-    const toggleFullscreen = vi.fn<() => void>(() => {
-      fullscreen = !fullscreen;
-    });
-    const destroy = vi.fn<() => void>();
+  const playSpy = vi.spyOn(video, 'play').mockImplementation(() => {
+    paused = false;
+    fireEvent.play(video);
+    return Promise.resolve();
+  });
 
-    const instance: CinemaPlayerInstance = {
-      get video() {
-        return video;
-      },
-      get currentTime() {
-        return currentTime;
-      },
-      get duration() {
-        return duration;
-      },
-      get volume() {
-        return volume;
-      },
-      get muted() {
-        return muted;
-      },
-      get playing() {
-        return playing;
-      },
-      get playbackRate() {
-        return playbackRate;
-      },
-      set playbackRate(rate: number) {
-        playbackRate = rate;
-      },
-      get fullscreen() {
-        return fullscreen;
-      },
-      set fullscreen(next: boolean) {
-        fullscreen = next;
-      },
-      setCurrentTime(seconds: number) {
-        currentTime = seconds;
-      },
-      setVolume(nextVolume: number) {
-        volume = nextVolume;
-      },
-      setMuted(nextMuted: boolean) {
-        muted = nextMuted;
-      },
-      play() {
-        playing = true;
-      },
-      togglePlay,
-      toggleFullscreen,
-      switchQuality,
-      syncSettingSwitch,
-      on(event, handler) {
-        const list = handlers.get(event) ?? [];
-        list.push(handler);
-        handlers.set(event, list);
-      },
-      destroy,
-    };
+  const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {
+    paused = true;
+    fireEvent.pause(video);
+  });
 
-    created.push({
-      instance,
-      option,
-      emit(event) {
-        for (const fn of handlers.get(event) ?? []) {
-          fn();
-        }
-      },
-      setTime(seconds, nextDuration = duration) {
-        currentTime = seconds;
-        duration = nextDuration;
-      },
-      syncSettingSwitch,
-      switchQuality,
-      togglePlay,
-      toggleFullscreen,
-      destroy,
-    });
-
-    return instance;
-  };
-
-  return { factory, created };
+  return { playSpy, pauseSpy };
 }
 
 beforeEach(() => {
@@ -163,42 +68,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('attachDesktopClickDisambiguator', () => {
-  it('toggles play after delay on single click and toggles fullscreen without pausing on double click', () => {
-    vi.useFakeTimers();
-
-    const video = document.createElement('video');
-    const togglePlay = vi.fn<() => void>();
-    const toggleFullscreen = vi.fn<() => void>();
-
-    const detach = attachDesktopClickDisambiguator(video, {
-      togglePlay,
-      toggleFullscreen,
-    });
-
-    fireEvent.click(video);
-    expect(togglePlay).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS + 10);
-    expect(togglePlay).toHaveBeenCalledTimes(1);
-
-    // Double click cancels the single-click play timer and toggles fullscreen.
-    fireEvent.click(video);
-    fireEvent.click(video);
-    vi.advanceTimersByTime(DESKTOP_DOUBLE_CLICK_DELAY_MS + 10);
-
-    expect(togglePlay).toHaveBeenCalledTimes(1);
-    expect(toggleFullscreen).toHaveBeenCalledTimes(1);
-
-    detach();
-  });
-});
-
 describe('dispatchPacedDownloads', () => {
   it('dispatches downloads sequentially spaced by intervalMs and supports cancellation', () => {
     vi.useFakeTimers();
+
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const onComplete = vi.fn<(total: number) => void>();
+    const onComplete = vi.fn<(count: number) => void>();
 
     const cancel = dispatchPacedDownloads(
       [
@@ -217,10 +92,21 @@ describe('dispatchPacedDownloads', () => {
   });
 });
 
-describe('CinemaPlayer', () => {
-  it('resumes saved position, records history without videoUrl, syncs external preferences, and exposes ref handle', async () => {
+describe('player-stats formatting', () => {
+  it('formats byte sizes and average stream bitrates accurately', () => {
+    expect(formatByteSize(null)).toBe('--');
+    expect(formatByteSize(512 * 1024)).toBe('512 KB');
+    expect(formatByteSize(186.4 * 1024 * 1024)).toBe('186.4 MB');
+
+    expect(formatAverageBitrate(null, 120)).toBe('--');
+    expect(formatAverageBitrate(10 * 1024 * 1024, 120)).toBe('699 kbps');
+    expect(formatAverageBitrate(30 * 1024 * 1024, 120)).toBe('2.10 Mbps');
+  });
+});
+
+describe('CinemaPlayer (Media Chrome)', () => {
+  it('resumes saved position, syncs preferences, switches quality, displays shortcut OSD, and recovers from errors', async () => {
     const user = userEvent.setup();
-    const { factory, created } = createFakePlayerFactory();
     const playerRef = createRef<CinemaPlayerHandle>();
     const onNext = vi.fn<() => void>();
 
@@ -237,7 +123,7 @@ describe('CinemaPlayer', () => {
       durationSeconds: 120,
     });
 
-    renderWithProviders(
+    const { container } = renderWithProviders(
       <CinemaPlayer
         ref={playerRef}
         programmeId="1"
@@ -247,20 +133,20 @@ describe('CinemaPlayer', () => {
         content={HD_CONTENT}
         hasNext
         onNext={onNext}
-        createPlayer={factory}
       />,
     );
 
-    const player = created[0]!;
-    expect(player).toBeDefined();
+    const video = container.querySelector('video')!;
+    expect(video).toBeInTheDocument();
 
-    // `loadedmetadata` restores saved position 42s.
-    act(() => {
-      player.emit('video:loadedmetadata');
-    });
-    expect(player.instance.currentTime).toBe(42);
+    const { playSpy, pauseSpy } = setupVideoElementMocks(video, 120);
 
-    // External preference updates sync playbackRate + Artplayer setting switches.
+    // `loadedmetadata` restores saved position 42s and starts autoplay.
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(42);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    // External preference updates sync playbackRate directly onto `<video>`.
     act(() => {
       usePreferencesStore.getState().update({
         playbackRate: 1.5,
@@ -268,28 +154,157 @@ describe('CinemaPlayer', () => {
         autoPlayNext: false,
       });
     });
-    expect(player.instance.playbackRate).toBe(1.5);
-    expect(player.syncSettingSwitch).toHaveBeenCalledWith(SETTING_NAME_AUTO_PLAY, false);
-    expect(player.syncSettingSwitch).toHaveBeenCalledWith(SETTING_NAME_AUTO_PLAY_NEXT, false);
+    expect(video.playbackRate).toBe(1.5);
 
     // Imperative React 19 ref handle steers playback cleanly.
-    playerRef.current?.seekBy(10);
-    expect(player.instance.currentTime).toBe(52);
-    playerRef.current?.togglePlay();
-    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+    // Play/pause omits OSD notice (center play icon is already clear).
+    act(() => {
+      playerRef.current?.togglePlay();
+    });
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Seek, volume, and mute display crisp centered text OSD notices.
+    act(() => {
+      playerRef.current?.seekBy(10);
+    });
+    expect(video.currentTime).toBe(52);
+    expect(screen.getByRole('status')).toHaveTextContent('快进 10 秒 · 00:52 / 02:00');
+
+    video.volume = 0.8;
+    act(() => {
+      playerRef.current?.adjustVolume(0.1);
+    });
+    expect(video.volume).toBeCloseTo(0.9, 5);
+    expect(screen.getByRole('status')).toHaveTextContent('音量 90%');
+
+    act(() => {
+      playerRef.current?.toggleMute();
+    });
+    expect(video.muted).toBe(true);
+    expect(screen.getByRole('status')).toHaveTextContent('已静音');
+
+    act(() => {
+      playerRef.current?.toggleMute();
+    });
+    expect(video.muted).toBe(false);
+    expect(screen.getByRole('status')).toHaveTextContent('取消静音 · 音量 90%');
+
+    // Quality menu switches HD -> SD while keeping current playback timestamp.
+    await user.click(screen.getByRole('button', { name: '切换清晰度' }));
+    await user.click(screen.getByRole('menuitemradio', { name: '标清' }));
+    expect(video.getAttribute('src')).toContain(encodeURIComponent(HD_CONTENT.standardVideoUrl!));
+
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(52);
+
+    // Standalone playback rate menu updates playback speed and closes cleanly.
+    await user.click(screen.getByRole('button', { name: '播放倍速' }));
+    await user.click(screen.getByRole('menuitemradio', { name: '2x' }));
+    expect(usePreferencesStore.getState().playbackRate).toBe(2);
+    expect(video.playbackRate).toBe(2);
+
+    // Settings menu exposes autoPlay and autoPlayNext toggles.
+    await user.click(screen.getByRole('button', { name: '播放设置' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: '自动播放' }));
+    expect(usePreferencesStore.getState().autoPlay).toBe(true);
 
     // Bookmark toggle writes clean VideoRef into bookmarks store.
     await user.click(screen.getByRole('button', { name: /收藏/ }));
     expect(useBookmarksStore.getState().has(HD_CONTENT.id)).toBe(true);
 
-    // Media error shows recovery overlay; clicking Retry remounts player.
-    act(() => {
-      player.emit('video:error');
-    });
+    // Right-click opens custom player context menu and live video info card (with HEAD bitrate/size probe).
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, {
+        status: 200,
+        headers: {
+          'content-length': String(15 * 1024 * 1024),
+          'content-type': 'video/mp4',
+        },
+      }),
+    );
+
+    fireEvent.contextMenu(video, { clientX: 120, clientY: 100 });
+    expect(screen.getByRole('menu', { name: '播放器菜单' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: '视频信息' }));
+
+    const infoRegion = screen.getByRole('region', { name: '视频信息' });
+    expect(infoRegion).toBeInTheDocument();
+    expect(await screen.findByText('15.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('1.05 Mbps')).toBeInTheDocument();
+    expect(screen.getByText('fscgc.scgchc.com')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/media/video?url='),
+      expect.objectContaining({ method: 'HEAD' }),
+    );
+
+    await user.click(screen.getByRole('button', { name: '关闭视频信息' }));
+    expect(screen.queryByRole('region', { name: '视频信息' })).not.toBeInTheDocument();
+
+    // Standalone shortcuts panel opens without triggering extra network requests.
+    fireEvent.contextMenu(video, { clientX: 120, clientY: 100 });
+    await user.click(screen.getByRole('menuitem', { name: '快捷键说明' }));
+    expect(screen.getByRole('region', { name: '快捷键说明' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '关闭快捷键说明' }));
+    expect(screen.queryByRole('region', { name: '快捷键说明' })).not.toBeInTheDocument();
+
+    // Media error shows recovery overlay; clicking Retry remounts `<video>`.
+    fireEvent.error(video);
     expect(screen.getByText('视频播放失败')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(created).toHaveLength(2);
+    expect(screen.queryByText('视频播放失败')).not.toBeInTheDocument();
+    expect(container.querySelector('video')).not.toBe(video);
+  });
+
+  it('toggles play immediately on single click and restores prior play state on double-click fullscreen', () => {
+    usePreferencesStore.getState().update({ autoPlay: false });
+
+    const { container } = renderWithProviders(
+      <CinemaPlayer
+        programmeId="1"
+        programmeName="四川新闻联播"
+        dateId="10790"
+        broadcastDate="2026-12-26"
+        content={HD_CONTENT}
+      />,
+    );
+
+    const video = container.querySelector('video')!;
+    const controller = container.querySelector('media-controller') as HTMLElement;
+    const { playSpy, pauseSpy } = setupVideoElementMocks(video, 120);
+    const requestFullscreenSpy = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(controller, 'requestFullscreen', {
+      configurable: true,
+      value: requestFullscreenSpy,
+    });
+
+    // Single click toggles play immediately with zero delay.
+    fireEvent.click(video, { button: 0, detail: 1 });
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(video.paused).toBe(false);
+
+    // Double click enters fullscreen and keeps playback running.
+    fireEvent.click(video, { button: 0, detail: 1 });
+    fireEvent.click(video, { button: 0, detail: 2 });
+    fireEvent.doubleClick(video, { button: 0, detail: 2 });
+
+    expect(requestFullscreenSpy).toHaveBeenCalledTimes(1);
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(video.paused).toBe(false);
+
+    // Clicking `<video>` while the context menu is open dismisses the menu
+    // without accidentally pausing playback.
+    fireEvent.contextMenu(video, { clientX: 100, clientY: 80 });
+    expect(screen.getByRole('menu', { name: '播放器菜单' })).toBeInTheDocument();
+
+    fireEvent.pointerDown(video);
+    fireEvent.click(video, { button: 0, detail: 1 });
+    expect(screen.queryByRole('menu', { name: '播放器菜单' })).not.toBeInTheDocument();
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(video.paused).toBe(false);
   });
 });
 

@@ -81,7 +81,7 @@ web/src/
 ├── styles/      # tokens.css, reset.css, animations.css
 └── features/
     ├── home/    # HomePage, SpotlightCarousel (Embla), ContinueWatching, ProgrammeGallery (@formkit/auto-animate)
-    ├── watch/   # WatchPage, CinemaPlayer (Artplayer), use-cinema-player, use-playback-progress, EpisodesSection, DateNavigator, HistoricalCalendarPopover, download-utils
+    ├── watch/   # WatchPage, CinemaPlayer (Media Chrome), use-cinema-player, use-watch-shortcuts, use-playback-progress, EpisodesSection, DateNavigator, HistoricalCalendarPopover, download-utils
     ├── library/ # SavedVideosDrawer, WatchHistoryDrawer (built on VideoDrawer + two-step clear confirm)
     └── search/  # QuickJumpDialog (lazy-loaded chunk, Ark UI Dialog + Combobox), quick-jump-engine, query-parser, pinyin-match
 ```
@@ -90,8 +90,8 @@ web/src/
 - **Persisted stores (`stores/`)**: Unified `VideoRef` payload under `.v2` keys (`sctv.preferences.v2`, `sctv.favorites.v2`, `sctv.bookmarks.v2`, `sctv.history.v2`), validated with Zod on read and automatically synced across browser tabs via `storage` events calling `rehydrate()`. Transient drawers/dialogs are coordinated exclusively by `useOverlayStore` (`'search' | 'saved' | 'history' | null`) so overlays never stack.
 - **Theme system (`lib/theme.ts`)**: Supports `system | light | dark` (defaulting to `system`), tracks `prefers-color-scheme`, uses an inline boot script in `web/index.html` to set `data-theme` before first paint (eliminating FOUC), and animates manual toggles with View Transitions when `prefers-reduced-motion` is not active.
 - **Native routing & `<Link>` semantics**: Canonical routes are `/` and `/programmes/:programmeId?dateId=&date=&video=&refresh=1`. All navigation triggers use React Router `<Link>` so middle-click, Cmd/Ctrl-click, and copy-link work natively.
-- **Player & keyboard shortcuts**: `artplayer-adapter.ts` encapsulates desktop single/double-click disambiguation and external preference synchronization; `use-playback-progress.ts` throttles saves every 4 seconds and flushes immediately on pause/end/unmount. `tinykeys` manages global shortcuts (`⌘K`/`Ctrl+K` or `/` for Quick Jump; `Space`, `←/→`, `↑/↓`, `M`, `F` for playback; `Esc` to exit batch mode or close overlays), automatically suppressed inside inputs and dialogs.
-- **Code splitting & performance**: `QuickJumpDialog` (with `pinyin-pro`) and `WatchPage` (with `artplayer`) are lazily split into on-demand chunks. Bookmarks and history drawers enable `lazyMount` + `unmountOnExit` so closed drawers incur zero subscriptions.
+- **Player & keyboard shortcuts**: `CinemaPlayer` renders standard HTML5 `<video>` inside `media-chrome/react`; `use-cinema-player.ts` manages quality switching (`原画 / 标清`), playback-rate & preference sync, desktop single/double-click disambiguation, and centered text OSD notices; `use-playback-progress.ts` throttles saves every 4 seconds and flushes immediately on pause/end/unmount. `tinykeys` manages shortcuts (`⌘K`/`Ctrl+K` or `/` in `RootLayout`; `Space`, `←/→`, `↑/↓`, `M`, `F` in `use-watch-shortcuts.ts`; `Esc` in `EpisodesSection`), automatically suppressed inside inputs and overlays.
+- **Code splitting & performance**: `QuickJumpDialog` (with `pinyin-pro`) and `WatchPage` (with `media-chrome`) are lazily split into on-demand chunks. Bookmarks and history drawers enable `lazyMount` + `unmountOnExit` so closed drawers incur zero subscriptions.
 
 ---
 

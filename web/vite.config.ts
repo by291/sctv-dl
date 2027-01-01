@@ -37,7 +37,7 @@ export default defineConfig({
       output: {
         // Split stable, always-loaded framework dependencies into dedicated
         // long-cache vendor chunks while leaving lazy-loaded UI primitives
-        // (Ark UI Dialog/Combobox/DatePicker, ArtPlayer, pinyin-pro, Embla)
+        // (Ark UI Dialog/Combobox/DatePicker, Media Chrome, pinyin-pro, Embla)
         // inside their respective async chunks.
         codeSplitting: {
           groups: [

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { formatPlaybackTime } from '@/lib/format-time';
 import { useHistoryStore } from '@/stores/history-store';
 import { appToaster } from '@/ui/Toaster';
-import type { CinemaPlayerInstance } from './artplayer-adapter';
 
 const PROGRESS_SAVE_INTERVAL_MS = 4_000;
 const MINIMUM_RESUME_SECONDS = 5;
@@ -112,8 +111,8 @@ export function usePlaybackProgress({
     }
   }, [persistProgress]);
 
-  const restoreResumePosition = useCallback((instance: CinemaPlayerInstance, contentId: string) => {
-    const duration = instance.duration;
+  const restoreResumePosition = useCallback((video: HTMLVideoElement, contentId: string) => {
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
     lastPositionRef.current.duration = duration;
 
     if (hasResumedRef.current) {
@@ -132,7 +131,7 @@ export function usePlaybackProgress({
     ) {
       const maxSeek = duration > 0 ? Math.max(0, duration - 1) : savedEntry.positionSeconds;
       const targetSeconds = Math.min(savedEntry.positionSeconds, maxSeek);
-      instance.setCurrentTime(targetSeconds);
+      video.currentTime = targetSeconds;
       lastPositionRef.current.time = targetSeconds;
 
       appToaster.create({
