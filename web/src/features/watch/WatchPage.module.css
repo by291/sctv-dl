@@ -73,7 +73,7 @@
 }
 
 .spin {
-  animation: sctv-spin 0.9s linear infinite;
+  animation: var(--anim-spin) 0.9s linear infinite;
 }
 
 .stageRow {

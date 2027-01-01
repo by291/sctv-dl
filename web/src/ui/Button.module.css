@@ -123,12 +123,6 @@
 }
 
 .spinner {
-  animation: sctv-spin 0.8s linear infinite;
+  animation: var(--anim-spin) 0.8s linear infinite;
   flex-shrink: 0;
-}
-
-@keyframes sctv-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

@@ -44,14 +44,15 @@
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
   transform-origin: var(--transform-origin, top center);
+  will-change: transform, opacity;
 }
 
 .content[data-state='open'] {
-  animation: sctv-pop-in 150ms var(--ease-spring);
+  animation: var(--anim-pop-in) var(--duration-normal) var(--ease-sheet) both;
 }
 
 .content[data-state='closed'] {
-  animation: sctv-pop-out 100ms var(--ease-out);
+  animation: var(--anim-pop-out) var(--duration-fast) var(--ease-out) forwards;
 }
 
 .datePicker {
@@ -69,7 +70,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  animation: sctv-fade-in 140ms var(--ease-out);
+  animation: var(--anim-fade-in) var(--duration-fast) var(--ease-out) both;
 }
 
 .view[hidden] {

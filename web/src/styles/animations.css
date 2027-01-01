@@ -1,7 +1,23 @@
 /*
  * Shared keyframe animations imported once in `main.tsx` so feature CSS modules
  * reuse canonical motion primitives instead of re-declaring identical keyframes.
+ *
+ * CSS Modules scope bare `animation-name` identifiers locally, so callers in
+ * `*.module.css` must reference these global keyframes via the `--anim-*`
+ * custom properties below (e.g. `animation: var(--anim-fade-in) 220ms ...`).
  */
+:root {
+  --anim-fade-in: sctv-fade-in;
+  --anim-fade-out: sctv-fade-out;
+  --anim-slide-in-right: sctv-slide-in-right;
+  --anim-slide-out-right: sctv-slide-out-right;
+  --anim-dialog-in: sctv-dialog-in;
+  --anim-dialog-out: sctv-dialog-out;
+  --anim-pop-in: sctv-pop-in;
+  --anim-pop-out: sctv-pop-out;
+  --anim-spin: sctv-spin;
+  --anim-shimmer: sctv-shimmer;
+}
 
 @keyframes sctv-fade-in {
   from {
@@ -23,41 +39,63 @@
 
 @keyframes sctv-slide-in-right {
   from {
-    transform: translateX(100%);
+    transform: translate3d(100%, 0, 0);
   }
   to {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sctv-slide-out-right {
   from {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateX(100%);
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes sctv-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sctv-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.97);
   }
 }
 
 @keyframes sctv-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.99);
+    transform: translate3d(0, -6px, 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes sctv-pop-out {
   from {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translateY(-4px) scale(0.99);
+    transform: translate3d(0, -5px, 0) scale(0.97);
   }
 }
 

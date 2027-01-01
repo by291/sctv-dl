@@ -9,7 +9,7 @@
     var(--skeleton-base) 75%
   );
   background-size: 200% 100%;
-  animation: sctv-shimmer 1.45s var(--ease-out) infinite;
+  animation: var(--anim-shimmer) 1.45s var(--ease-out) infinite;
 }
 
 .sm {
@@ -30,13 +30,4 @@
 
 .circle {
   border-radius: var(--radius-pill);
-}
-
-@keyframes sctv-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
 }

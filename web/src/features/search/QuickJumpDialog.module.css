@@ -3,16 +3,17 @@
   inset: 0;
   z-index: var(--z-modal);
   background-color: var(--bg-overlay);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  will-change: opacity;
 }
 
 .backdrop[data-state='open'] {
-  animation: sctv-fade-in var(--duration-normal) var(--ease-out);
+  animation: var(--anim-fade-in) var(--duration-normal) var(--ease-out) both;
 }
 
 .backdrop[data-state='closed'] {
-  animation: sctv-fade-out var(--duration-fast) var(--ease-out);
+  animation: var(--anim-fade-out) var(--duration-fast) var(--ease-out) forwards;
 }
 
 .positioner {
@@ -38,15 +39,16 @@
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   outline: none;
+  transform-origin: center top;
   will-change: transform, opacity;
 }
 
 .panel[data-state='open'] {
-  animation: sctv-pop-in 120ms var(--ease-out);
+  animation: var(--anim-dialog-in) var(--duration-normal) var(--ease-sheet) both;
 }
 
 .panel[data-state='closed'] {
-  animation: sctv-pop-out 90ms var(--ease-out);
+  animation: var(--anim-dialog-out) var(--duration-fast) var(--ease-sheet) forwards;
 }
 
 .srOnly {

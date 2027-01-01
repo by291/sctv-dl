@@ -364,7 +364,7 @@
   box-shadow: var(--shadow-lg);
   color: #ffffff;
   line-height: var(--leading-normal);
-  animation: sctv-pop-in 110ms var(--ease-out);
+  animation: var(--anim-pop-in) var(--duration-fast) var(--ease-out) both;
 }
 
 .contextMenuItem {
@@ -422,7 +422,7 @@
   color: #ffffff;
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
-  animation: sctv-pop-in 120ms var(--ease-out);
+  animation: var(--anim-pop-in) var(--duration-fast) var(--ease-out) both;
 }
 
 .infoHeader {

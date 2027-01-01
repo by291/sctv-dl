@@ -279,7 +279,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  animation: sctv-pop-in 130ms var(--ease-out);
+  animation: var(--anim-pop-in) var(--duration-fast) var(--ease-out) both;
 }
 
 .checkbox[data-disabled] {
