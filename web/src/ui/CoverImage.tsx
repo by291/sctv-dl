@@ -102,6 +102,27 @@ export interface CoverImageProps {
   className?: string | undefined;
 }
 
+const MAX_LOADED_URL_CACHE = 500;
+// Remember cover URLs that already finished decoding in this session so
+// remounted cards (drawers, route revisits, mode switches) paint immediately
+// without flashing through `opacity: 0` fade-in again.
+const loadedCoverUrls = new Set<string>();
+
+function rememberLoadedCover(url: string): void {
+  if (loadedCoverUrls.has(url)) {
+    return;
+  }
+
+  if (loadedCoverUrls.size >= MAX_LOADED_URL_CACHE) {
+    const oldest = loadedCoverUrls.values().next().value;
+    if (oldest !== undefined) {
+      loadedCoverUrls.delete(oldest);
+    }
+  }
+
+  loadedCoverUrls.add(url);
+}
+
 /**
  * Resilient media cover frame. When `src` is absent or returns an HTTP error,
  * smoothly displays a deterministic studio-gradient poster card with watermark
@@ -125,7 +146,8 @@ export function CoverImage({
 
   const normalizedSrc = typeof src === 'string' && src.length > 0 ? src : null;
   const shouldShowFallback = normalizedSrc === null || failedSrc === normalizedSrc;
-  const isLoaded = normalizedSrc !== null && loadedSrc === normalizedSrc;
+  const isLoaded =
+    normalizedSrc !== null && (loadedSrc === normalizedSrc || loadedCoverUrls.has(normalizedSrc));
   const palette = pickStudioPalette(title);
   const frameClassName = clsx(styles.frame, RADIUS_CLASS[radius], className);
 
@@ -171,8 +193,14 @@ export function CoverImage({
             referrerPolicy="no-referrer"
             className={styles.image}
             data-loaded={isLoaded ? 'true' : 'false'}
-            onLoad={() => setLoadedSrc(normalizedSrc)}
-            onError={() => setFailedSrc(normalizedSrc)}
+            onLoad={() => {
+              rememberLoadedCover(normalizedSrc);
+              setLoadedSrc(normalizedSrc);
+            }}
+            onError={() => {
+              loadedCoverUrls.delete(normalizedSrc);
+              setFailedSrc(normalizedSrc);
+            }}
           />
         </>
       )}

@@ -107,28 +107,31 @@ export const EpisodeRow = memo(function EpisodeRow({
     </>
   );
 
-  // In normal mode, playable rows render `<Link>` so Cmd/Ctrl+click and
-  // right-click copy work natively; in batch mode or when unplayable, use a button.
+  // Keep `rowContent` mounted directly inside `<li>` and render the interactive
+  // trigger as a stretched overlay so toggling batch mode switches `<Link>` <->
+  // `<button>` without remounting thumbnails, covers, or playing indicators.
   const triggerNode =
     isPlayable && !batchMode && href ? (
-      <Link to={href} aria-label={`播放 ${item.title}`} className={styles.playAction}>
-        {rowContent}
-      </Link>
+      <Link to={href} aria-label={`播放 ${item.title}`} className={styles.rowTrigger} />
+    ) : isPlayable ? (
+      <button
+        type="button"
+        aria-label={batchMode ? `切换选择 ${item.title}` : `播放 ${item.title}`}
+        className={styles.rowTrigger}
+        onClick={() => {
+          if (batchMode) {
+            onToggleSelection(item.id, !isSelected);
+          }
+        }}
+      />
     ) : (
-      <div className={!isPlayable ? styles.unavailableHost : undefined}>
+      <div className={clsx(styles.rowTrigger, styles.unavailableHost)}>
         <button
           type="button"
-          disabled={!isPlayable}
+          disabled
           aria-label={batchMode ? `切换选择 ${item.title}` : `播放 ${item.title}`}
-          className={styles.playAction}
-          onClick={() => {
-            if (isPlayable && batchMode) {
-              onToggleSelection(item.id, !isSelected);
-            }
-          }}
-        >
-          {rowContent}
-        </button>
+          className={styles.rowTriggerButton}
+        />
       </div>
     );
 
@@ -162,6 +165,10 @@ export const EpisodeRow = memo(function EpisodeRow({
       data-playable={isPlayable ? 'true' : 'false'}
       data-active={isActive ? 'true' : undefined}
     >
+      <div className={styles.rowContent}>{rowContent}</div>
+
+      {interactiveAction}
+
       {batchMode && (
         <Checkbox.Root
           checked={isSelected}
@@ -177,8 +184,6 @@ export const EpisodeRow = memo(function EpisodeRow({
           <Checkbox.HiddenInput aria-label={`选择 ${item.title}`} />
         </Checkbox.Root>
       )}
-
-      {interactiveAction}
     </li>
   );
 });

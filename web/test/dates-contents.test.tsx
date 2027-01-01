@@ -133,16 +133,22 @@ describe('EpisodesSection', () => {
     expect(screen.getByText('00:30 / 02:00')).toBeInTheDocument();
     expect(screen.getByText('暂不可用')).toBeInTheDocument();
 
+    const coverImgBefore = screen.getByRole('img', { name: SAMPLE_CONTENTS[0]!.title });
+
     // Enter batch mode -> select all playable -> dispatch batch download.
     await user.click(screen.getByRole('button', { name: '批量下载' }));
+    // Toggling batch mode must not remount episode thumbnails (prevents cover flash).
+    expect(screen.getByRole('img', { name: SAMPLE_CONTENTS[0]!.title })).toBe(coverImgBefore);
+
     await user.click(screen.getByRole('button', { name: '全选' }));
     await user.click(screen.getByRole('button', { name: '下载已选 (2)' }));
 
     expect(onBatchDownload).toHaveBeenCalledTimes(1);
     expect(onBatchDownload.mock.calls[0]?.[0].map((item) => item.id)).toEqual(['c1', 'c2']);
 
-    // Exits batch mode automatically after confirming download.
+    // Exits batch mode automatically after confirming download without remounting thumbnails.
     expect(screen.getByRole('button', { name: '批量下载' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: SAMPLE_CONTENTS[0]!.title })).toBe(coverImgBefore);
 
     // Re-enter batch mode and press Escape to exit cleanly.
     await user.click(screen.getByRole('button', { name: '批量下载' }));

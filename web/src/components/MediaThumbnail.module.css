@@ -18,7 +18,9 @@
 :global(a:hover) .playOverlay,
 :global(a:focus-visible) .playOverlay,
 :global(button:hover) .playOverlay,
-:global(button:focus-visible) .playOverlay {
+:global(button:focus-visible) .playOverlay,
+:global([data-playable='true']:hover) .playOverlay,
+:global([data-playable='true']:has(:focus-visible)) .playOverlay {
   opacity: 1;
 }
 
@@ -35,7 +37,9 @@
 :global(a:hover) .playCircle,
 :global(a:focus-visible) .playCircle,
 :global(button:hover) .playCircle,
-:global(button:focus-visible) .playCircle {
+:global(button:focus-visible) .playCircle,
+:global([data-playable='true']:hover) .playCircle,
+:global([data-playable='true']:has(:focus-visible)) .playCircle {
   transform: scale(1);
 }
 
