@@ -83,7 +83,7 @@ web/src/
     ├── home/    # HomePage, SpotlightCarousel (Embla), ContinueWatching, ProgrammeGallery (@formkit/auto-animate)
     ├── watch/   # WatchPage, CinemaPlayer (Media Chrome), use-cinema-player, use-watch-shortcuts, use-playback-progress, EpisodesSection, DateNavigator, HistoricalCalendarPopover, download-utils
     ├── library/ # SavedVideosDrawer, WatchHistoryDrawer (built on VideoDrawer + two-step clear confirm)
-    └── search/  # QuickJumpDialog (lazy-loaded chunk, Ark UI Dialog + Combobox), quick-jump-engine, query-parser, pinyin-match
+    └── search/  # QuickJumpDialog (Ark UI Dialog + Combobox), quick-jump-engine, query-parser, pinyin-match
 ```
 
 ### 4.2 Key Frontend Architecture Decisions
@@ -91,7 +91,7 @@ web/src/
 - **Theme system (`lib/theme.ts`)**: Supports `system | light | dark` (defaulting to `system`), tracks `prefers-color-scheme`, uses an inline boot script in `web/index.html` to set `data-theme` before first paint (eliminating FOUC), and animates manual toggles with View Transitions when `prefers-reduced-motion` is not active.
 - **Native routing & `<Link>` semantics**: Canonical routes are `/` and `/programmes/:programmeId?dateId=&date=&video=&refresh=1`. All navigation triggers use React Router `<Link>` so middle-click, Cmd/Ctrl-click, and copy-link work natively.
 - **Player & keyboard shortcuts**: `CinemaPlayer` renders standard HTML5 `<video>` inside `media-chrome/react`; `use-cinema-player.ts` manages quality switching (`原画 / 标清`), playback-rate & preference sync, desktop single/double-click disambiguation, and centered text OSD notices; `use-playback-progress.ts` throttles saves every 4 seconds and flushes immediately on pause/end/unmount. `tinykeys` manages shortcuts (`⌘K`/`Ctrl+K` or `/` in `RootLayout`; `Space`, `←/→`, `↑/↓`, `M`, `F` in `use-watch-shortcuts.ts`; `Esc` in `EpisodesSection`), automatically suppressed inside inputs and overlays.
-- **Code splitting & performance**: `QuickJumpDialog` (with `pinyin-pro`) and `WatchPage` (with `media-chrome`) are lazily split into on-demand chunks. Bookmarks and history drawers enable `lazyMount` + `unmountOnExit` so closed drawers incur zero subscriptions.
+- **Code splitting & performance**: `HomePage` and `WatchPage` (with `media-chrome`) are lazily split into route chunks, while `QuickJumpDialog` and library drawers are statically bundled so first open is instant without chunk-fetch stutter. Dialog/drawer roots still use `lazyMount` + `unmountOnExit` so closed overlays render zero DOM and hold zero store subscriptions.
 
 ---
 

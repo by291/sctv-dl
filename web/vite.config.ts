@@ -35,25 +35,40 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       output: {
-        // Split stable, always-loaded framework dependencies into dedicated
-        // long-cache vendor chunks while leaving lazy-loaded UI primitives
-        // (Ark UI Dialog/Combobox/DatePicker, Media Chrome, pinyin-pro, Embla)
-        // inside their respective async chunks.
+        // Split stable third-party libraries into dedicated long-cache vendor
+        // chunks (`immutable` cache headers) so app deploys never invalidate
+        // heavy dependencies, while keeping Watch-only libraries (`media-chrome`,
+        // calendar date-picker) isolated to the lazy WatchPage route.
         codeSplitting: {
           groups: [
             {
               name: 'vendor-react',
               test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/,
-              priority: 30,
+              priority: 40,
             },
             {
               name: 'vendor-query',
               test: /node_modules[\\/]@tanstack[\\/]/,
-              priority: 25,
+              priority: 35,
             },
             {
               name: 'vendor-zod',
               test: /node_modules[\\/]zod[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-pinyin',
+              test: /node_modules[\\/]pinyin-pro[\\/]/,
+              priority: 28,
+            },
+            {
+              name: 'vendor-player',
+              test: /node_modules[\\/](media-chrome|ce-la-react)[\\/]/,
+              priority: 26,
+            },
+            {
+              name: 'vendor-ark',
+              test: /node_modules[\\/](@ark-ui[\\/]react[\\/](?!.*date-picker)|@zag-js[\\/](?!date-picker[\\/]|date-utils[\\/])[^\\/]+[\\/]|@floating-ui[\\/])/,
               priority: 20,
             },
           ],

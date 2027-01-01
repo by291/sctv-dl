@@ -10,15 +10,6 @@ import { IconButton } from '@/ui/IconButton';
 import styles from './AppHeader.module.css';
 import { HOME_PATH } from './routes';
 
-export interface AppHeaderProps {
-  /** Optional prefetch callback fired on hover or focus of the Quick Jump trigger. */
-  onPrefetchSearch?: (() => void) | undefined;
-  /** Optional prefetch callback fired on hover or focus of the Saved Videos button. */
-  onPrefetchSaved?: (() => void) | undefined;
-  /** Optional prefetch callback fired on hover or focus of the Watch History button. */
-  onPrefetchHistory?: (() => void) | undefined;
-}
-
 function getSearchShortcutLabel(): string {
   if (typeof navigator === 'undefined') {
     return '⌘K';
@@ -39,11 +30,7 @@ const THEME_META: Record<ThemePreference, { label: string; nextHint: string }> =
  * Jump trigger pill (`⌘K` / `/`), Saved Videos & Watch History drawer triggers,
  * and 3-state (`system` -> `light` -> `dark`) theme cycler.
  */
-export function AppHeader({
-  onPrefetchSearch,
-  onPrefetchSaved,
-  onPrefetchHistory,
-}: AppHeaderProps) {
+export function AppHeader() {
   const location = useLocation();
   const theme = usePreferencesStore((state) => state.theme);
   const openOverlay = useOverlayStore((state) => state.open);
@@ -86,8 +73,6 @@ export function AppHeader({
             type="button"
             className={styles.searchTrigger}
             onClick={() => openOverlay('search')}
-            onMouseEnter={onPrefetchSearch}
-            onFocus={onPrefetchSearch}
             aria-label={`快速搜索（节目、视频或日期，快捷键 ${shortcutLabel}）`}
             aria-haspopup="dialog"
           >
@@ -105,8 +90,6 @@ export function AppHeader({
             aria-label="我的收藏"
             title="我的收藏"
             onClick={() => openOverlay('saved')}
-            onMouseEnter={onPrefetchSaved}
-            onFocus={onPrefetchSaved}
           >
             <Bookmark size={18} aria-hidden="true" />
           </IconButton>
@@ -116,8 +99,6 @@ export function AppHeader({
             aria-label="观看历史"
             title="观看历史"
             onClick={() => openOverlay('history')}
-            onMouseEnter={onPrefetchHistory}
-            onFocus={onPrefetchHistory}
           >
             <History size={18} aria-hidden="true" />
           </IconButton>

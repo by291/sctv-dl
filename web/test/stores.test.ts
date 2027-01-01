@@ -254,7 +254,6 @@ describe('cross-tab sync & overlay store', () => {
 
     useOverlayStore.getState().toggle('search');
     expect(useOverlayStore.getState().activeOverlay).toBe('search');
-    expect(useOverlayStore.getState().searchMounted).toBe(true);
 
     useOverlayStore.getState().toggle('search');
     expect(useOverlayStore.getState().activeOverlay).toBeNull();

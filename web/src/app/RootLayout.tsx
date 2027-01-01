@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router';
 
 import { programmeApi } from '@/api/client';
 import { programmeKeys } from '@/api/queries';
+import { SavedVideosDrawer } from '@/features/library/SavedVideosDrawer';
+import { WatchHistoryDrawer } from '@/features/library/WatchHistoryDrawer';
+import { QuickJumpDialog } from '@/features/search/QuickJumpDialog';
 import { useShortcuts } from '@/lib/shortcuts';
 import { initThemeSync } from '@/lib/theme';
 import { useOverlayStore } from '@/stores/overlay-store';
@@ -11,43 +14,16 @@ import { subscribeCrossTabSync } from '@/stores/persist';
 import { AppToaster } from '@/ui/Toaster';
 import { AppHeader } from './AppHeader';
 
-// Split overlays (which pull in Ark UI `Dialog`, `Combobox`, `focus-trap`, and
-// `pinyin-pro`) out of the initial shell bundle and prefetch on hover/focus.
-const loadQuickJumpDialog = () => import('@/features/search/QuickJumpDialog');
-const loadSavedVideosDrawer = () => import('@/features/library/SavedVideosDrawer');
-const loadWatchHistoryDrawer = () => import('@/features/library/WatchHistoryDrawer');
-
-const LazyQuickJumpDialog = lazy(() =>
-  loadQuickJumpDialog().then((module) => ({
-    default: module.QuickJumpDialog,
-  })),
-);
-
-const LazySavedVideosDrawer = lazy(() =>
-  loadSavedVideosDrawer().then((module) => ({
-    default: module.SavedVideosDrawer,
-  })),
-);
-
-const LazyWatchHistoryDrawer = lazy(() =>
-  loadWatchHistoryDrawer().then((module) => ({
-    default: module.WatchHistoryDrawer,
-  })),
-);
-
 /**
  * Shared route shell rendered across Home and Watch pages:
  * - Syncs persisted theme (`system | light | dark`) and cross-tab storage events
- * - Hosts `AppHeader`, `<Outlet />`, lazy `QuickJumpDialog`, library drawers, and `AppToaster`
+ * - Hosts `AppHeader`, `<Outlet />`, `QuickJumpDialog`, library drawers, and `AppToaster`
  * - Binds app-wide navigation shortcuts via `tinykeys` (`$mod+k` and `/`)
  */
 export function RootLayout() {
   const location = useLocation();
 
   const activeOverlay = useOverlayStore((state) => state.activeOverlay);
-  const searchMounted = useOverlayStore((state) => state.searchMounted);
-  const savedMounted = useOverlayStore((state) => state.savedMounted);
-  const historyMounted = useOverlayStore((state) => state.historyMounted);
   const openOverlay = useOverlayStore((state) => state.open);
   const toggleOverlay = useOverlayStore((state) => state.toggle);
 
@@ -92,29 +68,6 @@ export function RootLayout() {
     };
   }, []);
 
-  // Warm up the lazy QuickJumpDialog + `pinyin-pro` chunk once idle.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadQuickJumpDialog();
-    }, 1200);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, []);
-
-  const prefetchQuickJump = useCallback(() => {
-    void loadQuickJumpDialog();
-  }, []);
-
-  const prefetchSavedDrawer = useCallback(() => {
-    void loadSavedVideosDrawer();
-  }, []);
-
-  const prefetchHistoryDrawer = useCallback(() => {
-    void loadWatchHistoryDrawer();
-  }, []);
-
   const isOverlayOpen = activeOverlay !== null;
 
   useShortcuts(
@@ -140,31 +93,13 @@ export function RootLayout() {
 
   return (
     <>
-      <AppHeader
-        onPrefetchSearch={prefetchQuickJump}
-        onPrefetchSaved={prefetchSavedDrawer}
-        onPrefetchHistory={prefetchHistoryDrawer}
-      />
+      <AppHeader />
 
       <Outlet />
 
-      {searchMounted && (
-        <Suspense fallback={null}>
-          <LazyQuickJumpDialog programmes={programmes} />
-        </Suspense>
-      )}
-
-      {savedMounted && (
-        <Suspense fallback={null}>
-          <LazySavedVideosDrawer />
-        </Suspense>
-      )}
-
-      {historyMounted && (
-        <Suspense fallback={null}>
-          <LazyWatchHistoryDrawer />
-        </Suspense>
-      )}
+      <QuickJumpDialog programmes={programmes} />
+      <SavedVideosDrawer />
+      <WatchHistoryDrawer />
 
       <AppToaster />
     </>
