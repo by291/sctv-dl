@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Programme, SpotlightSlide } from '@sctv/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { programmeApi } from '@/api/client';
 import { AppShell } from '@/app/App';
 import { AppHeader } from '@/app/AppHeader';
 import { buildWatchPath, buildWatchSearchString, parseWatchSearchParams } from '@/app/routes';
+import { getSavedHomeScrollY } from '@/lib/scroll-memory';
 import { SavedVideosDrawer } from '@/features/library/SavedVideosDrawer';
 import { WatchHistoryDrawer } from '@/features/library/WatchHistoryDrawer';
 import { useBookmarksStore } from '@/stores/bookmarks-store';
@@ -180,6 +181,63 @@ describe('HomePage & parallel spotlight', () => {
 
     const cards = screen.getAllByRole('article');
     expect(cards[0]).toHaveAttribute('data-programme-id', '2');
+  });
+
+  it('restores Home scroll position when returning from WatchPage and scrolls to top on header brand click', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(programmeApi, 'getProgrammes').mockResolvedValue(SAMPLE_PROGRAMMES);
+    vi.spyOn(programmeApi, 'getSpotlight').mockResolvedValue(SAMPLE_SPOTLIGHT);
+    vi.spyOn(programmeApi, 'getDates').mockResolvedValue([]);
+
+    let mockScrollY = 0;
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => mockScrollY,
+    });
+
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg1?: unknown) => {
+      if (typeof arg1 === 'object' && arg1 !== null && 'top' in arg1) {
+        mockScrollY = Number((arg1 as ScrollToOptions).top ?? 0);
+      }
+    });
+
+    try {
+      renderWithProviders(<AppShell />, { route: '/' });
+
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: '观看 今日视点' })).toBeInTheDocument();
+      });
+
+      // Scroll down on HomePage and verify scroll memory records the offset.
+      mockScrollY = 640;
+      fireEvent.scroll(window);
+      expect(getSavedHomeScrollY()).toBe(640);
+
+      // Enter WatchPage -> WatchPage scrolls cleanly to top (0) without clobbering saved Home scroll.
+      await user.click(screen.getByRole('link', { name: '观看 今日视点' }));
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: '返回' })).toBeInTheDocument();
+      });
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: 'instant' });
+      expect(getSavedHomeScrollY()).toBe(640);
+
+      // Return to HomePage via WatchPage back link -> restores saved scroll position (640).
+      await user.click(screen.getByRole('link', { name: '返回' }));
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: '观看 今日视点' })).toBeInTheDocument();
+      });
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 640, left: 0, behavior: 'instant' });
+
+      // Clicking brand logo while already on Home scrolls smoothly back to top and resets memory.
+      await user.click(screen.getByRole('link', { name: '返回观察四川首页' }));
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: 'smooth' });
+      expect(getSavedHomeScrollY()).toBe(0);
+    } finally {
+      if (originalScrollY) {
+        Object.defineProperty(window, 'scrollY', originalScrollY);
+      }
+    }
   });
 });
 

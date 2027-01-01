@@ -1,6 +1,7 @@
 import { Bookmark, History, Monitor, Moon, Play, Search, Sun } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
+import { resetSavedHomeScrollY, scrollWindowTo } from '@/lib/scroll-memory';
 import { applyThemePreference, getNextThemePreference } from '@/lib/theme';
 import { useOverlayStore } from '@/stores/overlay-store';
 import { usePreferencesStore } from '@/stores/preferences-store';
@@ -43,6 +44,7 @@ export function AppHeader({
   onPrefetchSaved,
   onPrefetchHistory,
 }: AppHeaderProps) {
+  const location = useLocation();
   const theme = usePreferencesStore((state) => state.theme);
   const openOverlay = useOverlayStore((state) => state.open);
 
@@ -53,11 +55,25 @@ export function AppHeader({
     applyThemePreference(getNextThemePreference(theme));
   };
 
+  const handleBrandClick = () => {
+    if (location.pathname === HOME_PATH) {
+      resetSavedHomeScrollY();
+      if (window.scrollY > 0) {
+        scrollWindowTo(0, 'smooth');
+      }
+    }
+  };
+
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
         <div className={styles.leading}>
-          <Link to={HOME_PATH} className={styles.brand} aria-label="返回观察四川首页">
+          <Link
+            to={HOME_PATH}
+            className={styles.brand}
+            aria-label="返回观察四川首页"
+            onClick={handleBrandClick}
+          >
             <span className={styles.brandMark} aria-hidden="true">
               <Play size={15} fill="currentColor" strokeWidth={2.2} />
             </span>

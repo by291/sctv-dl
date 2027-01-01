@@ -77,14 +77,28 @@ export function RootLayout() {
 
   const programmes = programmesQuery.data ?? [];
 
-  // Keep `<html data-theme>` and cross-tab Zustand stores synchronized cleanly.
+  // Keep `<html data-theme>`, cross-tab Zustand stores, and manual SPA scroll
+  // restoration synchronized cleanly (preventing premature browser POP clamps).
   useEffect(() => {
     const stopTheme = initThemeSync();
     const stopCrossTab = subscribeCrossTabSync();
 
+    const hasHistoryScrollRestoration =
+      typeof window !== 'undefined' && 'scrollRestoration' in window.history;
+    const previousScrollRestoration = hasHistoryScrollRestoration
+      ? window.history.scrollRestoration
+      : null;
+
+    if (hasHistoryScrollRestoration) {
+      window.history.scrollRestoration = 'manual';
+    }
+
     return () => {
       stopTheme();
       stopCrossTab();
+      if (hasHistoryScrollRestoration && previousScrollRestoration !== null) {
+        window.history.scrollRestoration = previousScrollRestoration;
+      }
     };
   }, []);
 

@@ -4,6 +4,7 @@ import type { RenderOptions } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 
+import { resetSavedHomeScrollY } from '@/lib/scroll-memory';
 import { useBookmarksStore } from '@/stores/bookmarks-store';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import { useHistoryStore } from '@/stores/history-store';
@@ -23,6 +24,7 @@ export function resetAllStores(): void {
   useHistoryStore.getState().clear();
   useOverlayStore.getState().reset();
   useWatchContextStore.setState({ context: null, playerHandle: null });
+  resetSavedHomeScrollY();
 }
 
 export function createTestQueryClient(): QueryClient {

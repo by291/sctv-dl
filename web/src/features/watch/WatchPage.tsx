@@ -2,13 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import { sanitizeVideoFilename } from '@sctv/core';
 import type { ProgrammeContent } from '@sctv/core';
 import { ArrowLeft, Pin, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 
 import { programmeApi } from '@/api/client';
 import { programmesQueryOptions } from '@/api/queries';
 import { HOME_PATH } from '@/app/routes';
 import { getErrorMessage } from '@/lib/error';
+import { scrollWindowTo } from '@/lib/scroll-memory';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import { useWatchContextStore } from '@/stores/watch-context-store';
 import { Button } from '@/ui/Button';
@@ -52,6 +53,14 @@ function WatchPageContent({ programmeId }: { programmeId: string }) {
   const cancelBatchDownloadRef = useRef<(() => void) | null>(null);
 
   const edition = useWatchEdition(programmeId, programmeName);
+
+  // Always start a newly opened programme at the top of the viewport without
+  // jumping scroll when switching episodes within the same programme.
+  useLayoutEffect(() => {
+    if (programmeId) {
+      scrollWindowTo(0, 'instant');
+    }
+  }, [programmeId]);
 
   // Cancel any in-flight paced batch downloads when unmounting.
   useEffect(() => {
