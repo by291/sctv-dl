@@ -9,6 +9,7 @@ import { scoreTextMatch } from '@/features/search/pinyin-match';
 import { parseSearchQuery } from '@/features/search/query-parser';
 import { buildQuickJumpGroups } from '@/features/search/quick-jump-engine';
 import { QuickJumpDialog } from '@/features/search/QuickJumpDialog';
+import { useShortcuts } from '@/lib/shortcuts';
 import { useBookmarksStore } from '@/stores/bookmarks-store';
 import { useHistoryStore } from '@/stores/history-store';
 import { useOverlayStore } from '@/stores/overlay-store';
@@ -29,6 +30,32 @@ function LocationEcho() {
       {location.search}
     </output>
   );
+}
+
+function QuickJumpShortcutHarness() {
+  const toggle = useOverlayStore((state) => state.toggle);
+  const open = useOverlayStore((state) => state.open);
+
+  useShortcuts(
+    {
+      '$mod+k': {
+        allowInEditable: true,
+        handler: (event) => {
+          event.preventDefault();
+          toggle('search');
+        },
+      },
+      '/': {
+        handler: (event) => {
+          event.preventDefault();
+          open('search');
+        },
+      },
+    },
+    true,
+  );
+
+  return <QuickJumpDialog programmes={PROGRAMMES} />;
 }
 
 beforeEach(() => {
@@ -199,6 +226,26 @@ describe('QuickJumpDialog (Ark UI Dialog + Combobox)', () => {
     await user.click(options[0]!);
 
     expect(screen.getByTestId('current-location')).toHaveTextContent('/programmes/1');
+    expect(useOverlayStore.getState().activeOverlay).toBeNull();
+  });
+
+  it('toggles closed on $mod+k while focus is inside the Quick Jump search input', async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<QuickJumpShortcutHarness />);
+
+    // First Ctrl+K opens Quick Jump and focuses its search input.
+    await user.keyboard('{Control>}k{/Control}');
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('combobox', { name: '快速跳转搜索' });
+    input.focus();
+
+    // Non-allowInEditable `/` still types normally into the input without interfering.
+    await user.type(input, '/');
+    expect(input).toHaveValue('/');
+
+    // Second Ctrl+K inside the focused input is still intercepted and closes Quick Jump.
+    await user.keyboard('{Control>}k{/Control}');
     expect(useOverlayStore.getState().activeOverlay).toBeNull();
   });
 });

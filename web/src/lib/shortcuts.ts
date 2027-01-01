@@ -117,6 +117,12 @@ export function useShortcuts(
       };
     }
 
-    return tinykeys(window, keyMap);
+    return tinykeys(window, keyMap, {
+      // tinykeys v4 ignores events from inputs/textareas/contenteditable by
+      // default before invoking handlers, which would block `allowInEditable`
+      // bindings such as `$mod+k` while Quick Jump's input is focused.
+      // Let `useShortcuts` enforce per-binding `isEditableTarget` instead.
+      ignore: (event) => event.repeat || event.isComposing,
+    });
   }, [enabled, chordSignature]);
 }
