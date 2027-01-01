@@ -18,6 +18,10 @@ html {
   font-variant-numeric: tabular-nums;
   /* Keep focus scrolling and hash anchors clear of the fixed top header. */
   scroll-padding-top: var(--header-height);
+  /* Reserve the vertical scrollbar gutter on classic-scrollbar platforms
+   * (e.g. Windows) so the fixed header and centered containers never shift
+   * horizontally between scrollable routes, viewport-fit routes, and modals. */
+  scrollbar-gutter: stable;
 }
 
 body {
