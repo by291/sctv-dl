@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
-import { Outlet, useLocation, useMatch } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 
 import { programmeApi } from '@/api/client';
 import { programmeKeys } from '@/api/queries';
@@ -8,13 +8,8 @@ import { useShortcuts } from '@/lib/shortcuts';
 import { initThemeSync } from '@/lib/theme';
 import { useOverlayStore } from '@/stores/overlay-store';
 import { subscribeCrossTabSync } from '@/stores/persist';
-import { useWatchContextStore } from '@/stores/watch-context-store';
 import { AppToaster } from '@/ui/Toaster';
 import { AppHeader } from './AppHeader';
-import { WATCH_ROUTE_PATTERN } from './routes';
-
-const DEFAULT_SEEK_STEP_SECONDS = 10;
-const DEFAULT_VOLUME_STEP = 0.1;
 
 // Split overlays (which pull in Ark UI `Dialog`, `Combobox`, `focus-trap`, and
 // `pinyin-pro`) out of the initial shell bundle and prefetch on hover/focus.
@@ -40,19 +35,14 @@ const LazyWatchHistoryDrawer = lazy(() =>
   })),
 );
 
-function getActivePlayer() {
-  return useWatchContextStore.getState().playerHandle;
-}
-
 /**
  * Shared route shell rendered across Home and Watch pages:
  * - Syncs persisted theme (`system | light | dark`) and cross-tab storage events
  * - Hosts `AppHeader`, `<Outlet />`, lazy `QuickJumpDialog`, library drawers, and `AppToaster`
- * - Binds declarative global shortcuts via `tinykeys` (`$mod+k`, `/`, and Watch playback keys)
+ * - Binds app-wide navigation shortcuts via `tinykeys` (`$mod+k` and `/`)
  */
 export function RootLayout() {
   const location = useLocation();
-  const isWatchRoute = Boolean(useMatch(WATCH_ROUTE_PATTERN));
 
   const activeOverlay = useOverlayStore((state) => state.activeOverlay);
   const searchMounted = useOverlayStore((state) => state.searchMounted);
@@ -126,7 +116,6 @@ export function RootLayout() {
   }, []);
 
   const isOverlayOpen = activeOverlay !== null;
-  const mediaEnabled = isWatchRoute && !isOverlayOpen;
 
   useShortcuts(
     {
@@ -142,106 +131,6 @@ export function RootLayout() {
             handler: (event) => {
               event.preventDefault();
               openOverlay('search');
-            },
-          }
-        : null,
-      Space: mediaEnabled
-        ? {
-            ignoreInteractiveSpace: true,
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.togglePlay();
-              }
-            },
-          }
-        : null,
-      ArrowLeft: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.seekBy(-DEFAULT_SEEK_STEP_SECONDS);
-              }
-            },
-          }
-        : null,
-      ArrowRight: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.seekBy(DEFAULT_SEEK_STEP_SECONDS);
-              }
-            },
-          }
-        : null,
-      ArrowUp: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.adjustVolume(DEFAULT_VOLUME_STEP);
-              }
-            },
-          }
-        : null,
-      ArrowDown: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.adjustVolume(-DEFAULT_VOLUME_STEP);
-              }
-            },
-          }
-        : null,
-      m: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.toggleMute();
-              }
-            },
-          }
-        : null,
-      M: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.toggleMute();
-              }
-            },
-          }
-        : null,
-      f: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.toggleFullscreen();
-              }
-            },
-          }
-        : null,
-      F: mediaEnabled
-        ? {
-            handler: (event) => {
-              const player = getActivePlayer();
-              if (player) {
-                event.preventDefault();
-                player.toggleFullscreen();
-              }
             },
           }
         : null,

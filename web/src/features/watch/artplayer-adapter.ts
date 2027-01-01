@@ -1,8 +1,6 @@
 import Artplayer from 'artplayer';
 import type { Option as ArtplayerOption } from 'artplayer';
 
-import type { WatchPlayerHandle } from '@/stores/watch-context-store';
-
 export const PLAYBACK_THEME_ACCENT = '#d92d3b';
 export const DESKTOP_DOUBLE_CLICK_DELAY_MS = 220;
 
@@ -29,7 +27,18 @@ export const SWITCH_OFF_ICON =
   '</svg>';
 
 export type CinemaQuality = 'hd' | 'sd';
-export type CinemaPlayerHandle = WatchPlayerHandle;
+
+/**
+ * Imperative control handle exposed by `CinemaPlayer` via React 19 `ref`
+ * for watch-page keyboard shortcuts and programmatic playback tests.
+ */
+export interface CinemaPlayerHandle {
+  togglePlay: () => void;
+  seekBy: (deltaSeconds: number) => void;
+  adjustVolume: (delta: number) => void;
+  toggleMute: () => void;
+  toggleFullscreen: () => void;
+}
 
 /**
  * Minimal adapter over an underlying player instance (Artplayer in production,

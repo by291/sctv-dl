@@ -23,7 +23,7 @@ export function resetAllStores(): void {
   useBookmarksStore.getState().clear();
   useHistoryStore.getState().clear();
   useOverlayStore.getState().reset();
-  useWatchContextStore.setState({ context: null, playerHandle: null });
+  useWatchContextStore.setState({ context: null });
   resetSavedHomeScrollY();
 }
 

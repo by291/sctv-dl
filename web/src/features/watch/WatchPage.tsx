@@ -11,7 +11,6 @@ import { HOME_PATH } from '@/app/routes';
 import { getErrorMessage } from '@/lib/error';
 import { scrollWindowTo } from '@/lib/scroll-memory';
 import { useFavoritesStore } from '@/stores/favorites-store';
-import { useWatchContextStore } from '@/stores/watch-context-store';
 import { Button } from '@/ui/Button';
 import { IconButton } from '@/ui/IconButton';
 import { StateView } from '@/ui/StateView';
@@ -22,6 +21,7 @@ import { DateNavigator } from './DateNavigator';
 import { dispatchPacedDownloads, triggerBrowserDownload } from './download-utils';
 import { EpisodesSection } from './EpisodesSection';
 import { useWatchEdition } from './use-watch-edition';
+import { useWatchShortcuts } from './use-watch-shortcuts';
 import styles from './WatchPage.module.css';
 
 /**
@@ -50,7 +50,10 @@ function WatchPageContent({ programmeId }: { programmeId: string }) {
   const togglePin = useFavoritesStore((state) => state.toggle);
   const isPinned = pinnedIds.includes(programmeId);
 
+  const playerRef = useRef<CinemaPlayerHandle | null>(null);
   const cancelBatchDownloadRef = useRef<(() => void) | null>(null);
+
+  useWatchShortcuts(playerRef);
 
   const edition = useWatchEdition(programmeId, programmeName);
 
@@ -78,12 +81,6 @@ function WatchPageContent({ programmeId }: { programmeId: string }) {
     },
     [edition],
   );
-
-  // Register the active CinemaPlayer handle in `useWatchContextStore` so
-  // `RootLayout`'s global shortcuts can control playback cleanly.
-  const bindPlayerHandle = useCallback((handle: CinemaPlayerHandle | null) => {
-    useWatchContextStore.getState().setPlayerHandle(handle);
-  }, []);
 
   const handlePlayNext = useCallback(() => {
     if (edition.nextPlayableContent) {
@@ -212,7 +209,7 @@ function WatchPageContent({ programmeId }: { programmeId: string }) {
           <div className={styles.stageRow}>
             <div className={styles.playerColumn}>
               <CinemaPlayer
-                ref={bindPlayerHandle}
+                ref={playerRef}
                 programmeId={programmeId}
                 programmeName={programmeName}
                 dateId={edition.resolvedDateId ?? ''}

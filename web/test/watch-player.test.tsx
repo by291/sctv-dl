@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProgrammeContent } from '@sctv/core';
 import type { Option as ArtplayerOption } from 'artplayer';
-import { createRef } from 'react';
+import { createRef, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -19,9 +19,11 @@ import type {
   CinemaPlayerInstance,
 } from '@/features/watch/CinemaPlayer';
 import { dispatchPacedDownloads } from '@/features/watch/download-utils';
+import { useWatchShortcuts } from '@/features/watch/use-watch-shortcuts';
 import { useShortcuts } from '@/lib/shortcuts';
 import { useBookmarksStore } from '@/stores/bookmarks-store';
 import { useHistoryStore } from '@/stores/history-store';
+import { useOverlayStore } from '@/stores/overlay-store';
 import { usePreferencesStore } from '@/stores/preferences-store';
 import { renderWithProviders, resetAllStores } from './test-utils';
 
@@ -324,5 +326,47 @@ describe('useShortcuts (tinykeys)', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     await user.keyboard('/');
     expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+});
+
+function WatchShortcutHarness({ player }: { player: CinemaPlayerHandle }) {
+  const playerRef = useRef<CinemaPlayerHandle | null>(player);
+  useWatchShortcuts(playerRef);
+  return <div>watch-shortcuts</div>;
+}
+
+describe('useWatchShortcuts', () => {
+  it('routes playback keys to playerRef and yields while an overlay is open', async () => {
+    const user = userEvent.setup();
+    const player: CinemaPlayerHandle = {
+      togglePlay: vi.fn<() => void>(),
+      seekBy: vi.fn<(deltaSeconds: number) => void>(),
+      adjustVolume: vi.fn<(delta: number) => void>(),
+      toggleMute: vi.fn<() => void>(),
+      toggleFullscreen: vi.fn<() => void>(),
+    };
+
+    renderWithProviders(<WatchShortcutHarness player={player} />);
+
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}mf');
+
+    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+    expect(player.seekBy).toHaveBeenNthCalledWith(1, -10);
+    expect(player.seekBy).toHaveBeenNthCalledWith(2, 10);
+    expect(player.adjustVolume).toHaveBeenNthCalledWith(1, 0.1);
+    expect(player.adjustVolume).toHaveBeenNthCalledWith(2, -0.1);
+    expect(player.toggleMute).toHaveBeenCalledTimes(1);
+    expect(player.toggleFullscreen).toHaveBeenCalledTimes(1);
+
+    // Opening Quick Jump or a drawer disables Watch playback shortcuts.
+    act(() => {
+      useOverlayStore.getState().open('search');
+    });
+
+    await user.keyboard(' mf');
+    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+    expect(player.toggleMute).toHaveBeenCalledTimes(1);
+    expect(player.toggleFullscreen).toHaveBeenCalledTimes(1);
   });
 });
